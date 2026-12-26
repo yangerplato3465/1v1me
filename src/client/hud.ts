@@ -3,7 +3,7 @@ import { clamp } from '../sim/math';
 import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, SUMMONERS, SUMMONER_SLOTS, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilityDef, type AbilitySlot } from '../sim/defs';
 import { attackSpeedOf, canRankUp, shieldOf, type Unit } from '../sim/world';
 import { VERSION } from '../net/version';
-import { COLORS, FONT, MONO, SUMMONER_COLORS } from './theme';
+import { COLORS, FONT, MONO, SUMMONER_COLORS, resourceColor } from './theme';
 
 export interface HudInfo {
   fps: number;
@@ -85,6 +85,14 @@ function describeReach(a: AbilityDef): string {
       return `${a.radius} radius`;
     case 'deathMark':
       return `${a.range} targeted · recast to swap`;
+    case 'steelTempest':
+      return `${a.range} thrust · 3rd: ${a.tornado.range} whirlwind`;
+    case 'windWall':
+      return `blocks missiles ${a.duration} s`;
+    case 'sweepingBlade':
+      return `${a.range} dash through a target`;
+    case 'lastBreath':
+      return `${a.range} · needs an airborne enemy`;
   }
 }
 
@@ -294,10 +302,11 @@ export class Hud {
     if (hasMana) {
       const manaFrac = alive ? clamp(player.mana / maxMana, 0, 1) : 0;
       g.rect(barX, manaY, barW, manaH).fill(0x0a0f0c).stroke({ width: 1, color: 0x2c3833 });
-      g.rect(barX, manaY, barW * manaFrac, manaH).fill(player.def.resource === 'energy' ? COLORS.energy : COLORS.mana);
+      g.rect(barX, manaY, barW * manaFrac, manaH).fill(resourceColor(player.def));
       this.manaText.text = `${alive ? Math.round(player.mana) : 0} / ${Math.round(maxMana)}`;
       this.manaText.position.set(barX + barW / 2, manaY + manaH / 2);
-      this.manaRegen.text = `+${manaRegen.toFixed(1)}`;
+      // Flow fills by walking, not over time.
+      this.manaRegen.text = player.def.resource === 'flow' ? (player.mana >= maxMana - 1e-6 ? 'shield ready' : '') : `+${manaRegen.toFixed(1)}`;
       this.manaRegen.position.set(barX + barW - 4, manaY + manaH / 2);
     }
 
@@ -330,10 +339,14 @@ export class Hud {
     g.rect(bx, by, bw * Math.min(progress, wf), bh).fill(COLORS.windup);
     if (progress > wf) g.rect(bx + bw * wf, by, bw * (progress - wf), bh).fill(0xdfe7ee);
     const stacks = player.statuses.find((s) => s.kind === 'attackSpeed');
+    const storm = player.statuses.find((s) => s.kind === 'gatheringStorm');
+    const q = player.def.abilities.Q;
     const passive =
       stacks?.kind === 'attackSpeed' && player.def.passive
         ? ` · ${player.def.passive.name} ×${stacks.stacks} (${stacks.remaining.toFixed(1)}s)`
-        : '';
+        : storm?.kind === 'gatheringStorm' && q?.kind === 'steelTempest'
+          ? ` · ${q.name} ${storm.stacks}/${q.stacksForTornado}${storm.stacks >= q.stacksForTornado ? ' · WHIRLWIND READY' : ''} (${storm.remaining.toFixed(1)}s)`
+          : '';
     this.attackState.text = `Auto attack · ${attackSpeed.toFixed(2)}/s · ${state}${passive}`;
     this.attackState.position.set(bx, by - 21);
 

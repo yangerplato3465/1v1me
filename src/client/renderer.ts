@@ -4,23 +4,30 @@ import {
   Color,
   DirectionalLight,
   Fog,
+  DoubleSide,
   HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
   PCFShadowMap,
+  PlaneGeometry,
   Scene,
   type WebGLRenderer,
 } from 'three';
-import { MISSILE_HEIGHT } from '../sim/defs';
+import { MISSILE_HEIGHT, atRank } from '../sim/defs';
 import { add, angleOf, dist, normalize, scale, sub, type Vec } from '../sim/math';
 import {
+  isAirborne,
   isChampion,
   isMinion,
   isStructure,
   shieldOf,
+  stormStacks,
   type GameView,
   type Projectile,
   type Shadow,
   type SimEvent,
   type Unit,
+  type WindWall,
 } from '../sim/world';
 import type { Camera } from './camera';
 import type { Controls, MarkerKind } from './controls';
@@ -28,7 +35,7 @@ import { barOrder, makeBar, type UnitBar } from './overlay';
 import { buildMap, type MapScene } from './three/map';
 import { MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
 import { ChampionModel, MinionModel, TurretModel, championLook, shadowLook, type UnitModel } from './three/models';
-import { WayfinderModel, loadWayfinder } from './three/wayfinder';
+import { GLTF_CHAMPIONS, GltfChampionModel, loadChampionModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
 import { COLORS, FONT, SUMMONER_COLORS, modelHeight, teamColor, teamLight } from './theme';
 
@@ -44,6 +51,11 @@ const SHADOW_COLOR = 0x2a1740;
 const DEATH_MARK_COLOR = 0xff2e4d;
 const SLOW_COLOR = 0x7fd3ff;
 const SLASH_SECONDS = 0.3;
+const THRUST_SECONDS = 0.25;
+const WIND_COLOR = 0xcfe8ff;
+const WALL_HEIGHT = 260;
+/** How high a knocked-up unit rises at the top of its arc, in world units. */
+const AIRBORNE_LIFT = 120;
 /** Enemy turret range shows up when you come this close to it. */
 const TURRET_RING_NOTICE = 450;
 /** Auto-attacks and bolts fly at about chest height. */
@@ -66,6 +78,14 @@ interface SlashRing {
   pos: Vec;
   radius: number;
   color: number;
+  age: number;
+}
+
+interface Thrust {
+  pos: Vec;
+  dir: Vec;
+  range: number;
+  width: number;
   age: number;
 }
 
@@ -101,6 +121,8 @@ export class Renderer {
   private readonly models = new Map<number, UnitModel>();
   private readonly shadowModels = new Map<number, ChampionModel>();
   private readonly missiles = new Map<number, MissileView>();
+  private readonly wallMeshes = new Map<number, Mesh>();
+  private thrusts: Thrust[] = [];
   /** Screen-space overlay layers. */
   private readonly bars = new Container();
   private readonly air = new Graphics();
@@ -120,7 +142,8 @@ export class Renderer {
     private readonly controls: Controls,
     private readonly playerId: number,
   ) {
-    void loadWayfinder().catch(() => {}); // start fetching the model before anyone spawns
+    // Start fetching the models before anyone spawns.
+    for (const spec of Object.values(GLTF_CHAMPIONS)) void loadChampionModel(spec).catch(() => {});
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = PCFShadowMap;
     gl.toneMapping = ACESFilmicToneMapping;
@@ -212,6 +235,31 @@ export class Renderer {
         this.slashes.push({ pos: ev.pos, radius: ev.radius, color: u ? teamLight(u.team) : COLORS.text, age: 0 });
         break;
       }
+      case 'thrust':
+        this.thrusts.push({ pos: ev.pos, dir: ev.dir, range: ev.range, width: ev.width, age: 0 });
+        break;
+      case 'knockup': {
+        const u = this.world.units.get(ev.unitId);
+        if (u && isChampion(u)) this.float('AIRBORNE', u.pos, WIND_COLOR, 22);
+        break;
+      }
+      case 'blocked':
+        this.sparks.push({ pos: ev.pos, color: WIND_COLOR, age: 0 });
+        break;
+      case 'flowShield': {
+        const u = this.world.units.get(ev.unitId);
+        if (u) {
+          this.sparks.push({ pos: { ...u.pos }, color: WIND_COLOR, age: 0 });
+          if (ev.unitId === this.playerId) this.float(`SHIELD ${Math.round(ev.amount)}`, u.pos, WIND_COLOR, 20);
+        }
+        break;
+      }
+      case 'lastBreath': {
+        this.blinks.push({ from: ev.from, to: ev.to, color: WIND_COLOR, age: 0 });
+        this.sparks.push({ pos: ev.to, color: ULT_COLOR, age: 0 });
+        this.slashes.push({ pos: ev.to, radius: 160, color: ULT_COLOR, age: 0 });
+        break;
+      }
       case 'levelUp': {
         const u = this.world.units.get(ev.unitId);
         if (!u) break;
@@ -269,6 +317,7 @@ export class Renderer {
     this.drawGroundFx(renderPos, projectilePos, shadowPos, dt);
     this.drawUnits(renderPos, dt);
     this.drawShadows(shadowPos, dt);
+    this.drawWalls();
     this.drawMissiles(renderPos, projectilePos, dt);
     this.drawAir(renderPos, dt);
     this.drawFloats(dt);
@@ -313,6 +362,7 @@ export class Renderer {
       if (u.statuses.some((st) => st.kind === 'exhausted')) g.ring(p, u.def.radius + 12, 7, SUMMONER_COLORS.exhaust, 0.75);
       if (shieldOf(u) > 0) g.disc(p, u.def.radius + 4, SUMMONER_COLORS.barrier, 0.15).ring(p, u.def.radius + 4, 6, SUMMONER_COLORS.barrier, 0.85);
       if (u.statuses.some((st) => st.kind === 'slow')) g.disc(p, u.def.radius + 2, SLOW_COLOR, 0.18);
+      if (isAirborne(u)) g.ring(p, u.def.radius + 10 + pulse * 4, 6, WIND_COLOR, 0.8);
     }
 
     // Each skillshot's shadow on the floor, as wide as it hits: where it really is, under the
@@ -360,12 +410,53 @@ export class Renderer {
           .filter((u) => u.team !== player.team && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range + u.def.radius)
           .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
         if (target && dist(mouse, target.pos) <= 250 + target.def.radius) g.ring(renderPos(target), target.def.radius + 12, 8, DEATH_MARK_COLOR, 0.9);
+      } else if (aimed?.kind === 'steelTempest' && (dir.x !== 0 || dir.y !== 0)) {
+        if (player.dash?.sweep) {
+          g.disc(pp, aimed.dashRadius, color, 0.12).ring(pp, aimed.dashRadius, 5, color, 0.8);
+        } else if (stormStacks(player) >= aimed.stacksForTornado) {
+          drawLane(g, pp, dir, aimed.tornado.range, aimed.tornado.width, WIND_COLOR, 0.22, 0.9);
+        } else {
+          drawLane(g, pp, dir, aimed.range, aimed.width, color, 0.22, 0.9);
+        }
+      } else if (aimed?.kind === 'windWall' && (dir.x !== 0 || dir.y !== 0)) {
+        const width = atRank(aimed.width, Math.max(1, player.ranks[slot!]));
+        const center = add(pp, scale(dir, aimed.distance));
+        const half = scale({ x: -dir.y, y: dir.x }, width / 2);
+        g.line(add(center, half), sub(center, half), 18, WIND_COLOR, 0.75, true);
+      } else if (aimed?.kind === 'sweepingBlade' || aimed?.kind === 'lastBreath') {
+        g.ring(pp, aimed.range, 5, aimed.kind === 'lastBreath' ? ULT_COLOR : color, 0.6);
+        const target = [...this.world.units.values()]
+          .filter(
+            (u) =>
+              u.team !== player.team &&
+              this.world.isAlive(u) &&
+              !isStructure(u) &&
+              dist(pp, u.pos) <= aimed.range + u.def.radius &&
+              (aimed.kind === 'lastBreath'
+                ? isChampion(u) && isAirborne(u)
+                : !u.statuses.some((st) => st.kind === 'sweptBy' && st.sourceId === player.id)),
+          )
+          .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
+        if (target && (aimed.kind === 'lastBreath' || dist(mouse, target.pos) <= 250 + target.def.radius)) {
+          const tp = renderPos(target);
+          g.ring(tp, target.def.radius + 12, 8, aimed.kind === 'lastBreath' ? ULT_COLOR : color, 0.9);
+          if (aimed.kind === 'sweepingBlade') {
+            const d = normalize(sub(tp, pp));
+            g.line(pp, add(pp, scale(d, aimed.dashDistance)), 6, color, 0.6);
+          }
+        }
       } else if (aimed?.kind === 'blink') {
         const dest = add(pp, scale(dir, Math.min(aimed.range, dist(pp, mouse))));
         g.ring(pp, aimed.range, 5, color, 0.6);
         g.disc(dest, player.def.radius, color, 0.25).ring(dest, player.def.radius, 5, color, 0.9);
         if (aimed.bolt) g.ring(dest, aimed.bolt.range, 3, color, 0.2);
       }
+    }
+
+    this.thrusts = this.thrusts.filter((t) => (t.age += dt) < THRUST_SECONDS);
+    for (const t of this.thrusts) {
+      const k = t.age / THRUST_SECONDS;
+      drawLane(g, t.pos, t.dir, t.range * (0.7 + 0.3 * k), t.width * (1 - 0.5 * k), WIND_COLOR, 0.45 * (1 - k), 0.9 * (1 - k));
     }
 
     this.slashes = this.slashes.filter((r) => (r.age += dt) < SLASH_SECONDS);
@@ -414,8 +505,8 @@ export class Renderer {
           ? new TurretModel(u.def, u.team)
           : isMinion(u)
             ? new MinionModel(u.def, u.team)
-            : u.def.id === 'wayfinder'
-              ? new WayfinderModel(u.def, championLook(u.team))
+            : GLTF_CHAMPIONS[u.def.id]
+              ? new GltfChampionModel(GLTF_CHAMPIONS[u.def.id], u.def, championLook(u.team))
               : new ChampionModel(u.def, championLook(u.team));
         this.models.set(u.id, model);
         this.scene.add(model.root);
@@ -428,7 +519,11 @@ export class Renderer {
       const alive = this.world.isAlive(u);
       model.hovered = this.controls.hoverId === u.id;
       model.update(u, p, alive, dt);
-      const head = this.camera.worldToScreen(p, modelHeight(u.def) + BAR_LIFT);
+      // Knocked up: up and back down in an arc over the airborne time.
+      const air = u.statuses.find((st) => st.kind === 'airborne');
+      const lift = air?.kind === 'airborne' && alive ? AIRBORNE_LIFT * Math.sin(Math.PI * Math.min(1, 1 - air.remaining / air.total)) : 0;
+      model.root.position.y = lift;
+      const head = this.camera.worldToScreen(p, modelHeight(u.def) + BAR_LIFT + lift);
       this.unitBars.get(u.id)!.update(u, alive, head, this.camera.worldToScreen(p));
     }
   }
@@ -452,6 +547,30 @@ export class Renderer {
       }
       // Fade out over the last second.
       model.pose(shadowPos(sh), owner.facing, Math.min(1, sh.remaining) * (sh.swapped ? 0.55 : 0.8), dt);
+    }
+  }
+
+  // --- wind walls ------------------------------------------------------------
+
+  /** Each wind wall as a pale standing sheet across its width, fading out at the end. */
+  private drawWalls(): void {
+    const live = new Set(this.world.walls.map((w) => w.id));
+    for (const [id, mesh] of this.wallMeshes) {
+      if (live.has(id)) continue;
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      (mesh.material as MeshBasicMaterial).dispose();
+      this.wallMeshes.delete(id);
+    }
+    for (const w of this.world.walls) {
+      let mesh = this.wallMeshes.get(w.id);
+      if (!mesh) {
+        mesh = makeWall(w);
+        this.wallMeshes.set(w.id, mesh);
+        this.scene.add(mesh);
+      }
+      const fade = Math.min(1, w.remaining / 0.4, (w.total - w.remaining) / 0.15 + 0.2);
+      (mesh.material as MeshBasicMaterial).opacity = 0.42 * fade;
     }
   }
 
@@ -560,6 +679,7 @@ function missileLook(p: Projectile, owner: Unit | undefined): MissileLook {
     if (owner && isMinion(owner)) return 'minion';
     return p.source === 'attack' ? 'attack' : 'bolt';
   }
+  if (p.knockup) return 'tornado';
   if (p.slot === 'W' && owner?.def.id === 'wayfinder') return 'orb';
   if (p.slot === 'R') return 'barrage';
   if (owner?.def.id === 'shadeblade' || p.fromShadow) return 'shuriken';
@@ -582,4 +702,22 @@ function drawLane(g: GroundPainter, origin: Vec, dir: Vec, length: number, width
     color,
     edge,
   );
+}
+
+/** A wind wall's sheet: a vertical plane across the wall, bowed slightly toward the enemy. */
+function makeWall(w: WindWall): Mesh {
+  const geometry = new PlaneGeometry(w.width, WALL_HEIGHT, 12, 1);
+  const pos = geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) / (w.width / 2);
+    pos.setZ(i, (1 - x * x) * 40); // bow forward (away from the caster) in the middle
+  }
+  geometry.computeVertexNormals();
+  const material = new MeshBasicMaterial({ color: WIND_COLOR, transparent: true, opacity: 0.4, side: DoubleSide, depthWrite: false });
+  const mesh = new Mesh(geometry, material);
+  // The plane's normal (+Z) should point along the wall's facing; sim (x, y) is three (x, z).
+  mesh.position.set(w.pos.x, WALL_HEIGHT / 2, w.pos.y);
+  mesh.rotation.y = Math.atan2(w.dir.x, w.dir.y);
+  mesh.renderOrder = 2;
+  return mesh;
 }

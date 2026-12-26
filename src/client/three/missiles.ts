@@ -4,6 +4,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   CapsuleGeometry,
+  ConeGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -34,7 +35,7 @@ function glow(color: number, opacity: number, additive = true): MeshBasicMateria
   return m;
 }
 
-export type MissileLook = 'turret' | 'minion' | 'attack' | 'bolt' | 'skillshot' | 'orb' | 'barrage' | 'shuriken';
+export type MissileLook = 'turret' | 'minion' | 'attack' | 'bolt' | 'skillshot' | 'orb' | 'barrage' | 'shuriken' | 'tornado';
 
 export interface MissileColors {
   main: number;
@@ -50,7 +51,7 @@ export const ULT_COLOR = 0xffd166;
  */
 export class MissileView {
   readonly root = new Group();
-  private readonly spinner: Mesh | null = null;
+  private readonly spinner: Mesh | Group | null = null;
 
   constructor(readonly look: MissileLook, p: Projectile, colors: MissileColors) {
     const add = (g: BufferGeometry, m: MeshBasicMaterial) => {
@@ -100,6 +101,18 @@ export class MissileView {
         add(sphere(30), glow(colors.main, 0.3));
         break;
       }
+      case 'tornado': {
+        // A whirlwind funnel standing on the ground, narrow at the foot, as wide as it hits at the top.
+        const w = p.kind === 'skillshot' ? p.width : 180;
+        const funnel = new Group();
+        const outer = new Mesh(geo(`tor-o${w}`, () => new ConeGeometry(w * 0.55, 300, 10, 1, true).rotateX(Math.PI).translate(0, 100, 0)), glow(0xcfe8ff, 0.28));
+        const inner = new Mesh(geo(`tor-i${w}`, () => new ConeGeometry(w * 0.3, 260, 7, 1, true).rotateX(Math.PI).translate(0, 80, 0)), glow(0xffffff, 0.35));
+        inner.rotation.y = 0.6;
+        funnel.add(outer, inner);
+        this.root.add(funnel);
+        this.spinner = funnel;
+        break;
+      }
       case 'skillshot': {
         const w = p.kind === 'skillshot' ? p.width : 60;
         // A streak: a wide team-colored trail and a hot white core, with a bright head.
@@ -115,7 +128,7 @@ export class MissileView {
   update(x: number, y: number, height: number, angle: number, dt: number): void {
     this.root.position.set(x, height, y);
     this.root.rotation.y = -angle;
-    if (this.spinner) this.spinner.rotation.y += dt * 25;
+    if (this.spinner) this.spinner.rotation.y += dt * (this.look === 'tornado' ? 14 : 25);
   }
 
   dispose(): void {

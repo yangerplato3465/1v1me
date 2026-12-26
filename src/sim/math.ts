@@ -38,3 +38,18 @@ export function segmentCircleHit(a: Vec, b: Vec, c: Vec, r: number): number | nu
   const closest = { x: a.x + ab.x * t, y: a.y + ab.y * t };
   return dist(closest, c) <= r ? t : null;
 }
+
+/**
+ * If segment a→b crosses segment c→d, returns how far along a→b (0..1) it crosses;
+ * otherwise null. Parallel segments never cross.
+ */
+export function segmentsCross(a: Vec, b: Vec, c: Vec, d: Vec): number | null {
+  const r = sub(b, a);
+  const s = sub(d, c);
+  const denom = r.x * s.y - r.y * s.x;
+  if (Math.abs(denom) < 1e-9) return null;
+  const ac = sub(c, a);
+  const t = (ac.x * s.y - ac.y * s.x) / denom;
+  const u = (ac.x * r.y - ac.y * r.x) / denom;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
+}

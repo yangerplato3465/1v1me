@@ -10,7 +10,7 @@ import {
   type Welcome,
 } from '../net/protocol';
 import { clamp, dist, lerpVec, normalize, sub, type Vec } from '../sim/math';
-import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit } from '../sim/world';
+import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit, type WindWall } from '../sim/world';
 import { CosmeticMissiles } from './cosmetic';
 import { Predictor } from './prediction';
 import type { Session } from './session';
@@ -37,6 +37,8 @@ const PREDICTED_EVENTS = new Set<SimEvent['type']>([
   'blink',
   'swap',
   'slash',
+  'thrust',
+  'lastBreath',
 ]);
 
 interface Frame {
@@ -50,6 +52,7 @@ class MirrorView implements GameView {
   units = new Map<number, Unit>();
   projectiles: Projectile[] = [];
   shadows: Shadow[] = [];
+  walls: WindWall[] = [];
 
   isAlive(u: Unit): boolean {
     return u.respawnIn <= 0;
@@ -248,6 +251,7 @@ export class OnlineSession implements Session {
     this.view.units = new Map(s.units.map((u) => [u.id, fromUnitSnapshot(u)]));
     this.serverProjectiles = s.projectiles;
     this.serverShadows = s.shadows;
+    this.view.walls = s.walls ?? [];
     this.showProjectiles();
     this.frames.push({
       tick: s.tick,

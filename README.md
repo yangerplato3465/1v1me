@@ -280,6 +280,29 @@ magic damage are treated the same.
 Prediction covers the blink and your casts. Hits, marks, cooldown refunds, mana refunds
 and passive stacks come from the server.
 
+## Champion: Exiled Blade
+
+A melee skirmisher whose kit mirrors **Yasuo's** (rank-1 numbers from the LoL wiki; Yasuo's 60
+base AD plus 20 for items). Yasuo's doubled critical strike chance is left out, since there
+are no crits yet. His resource is **Flow** (0–100), which fills as he moves, so his abilities
+cost nothing.
+
+| Key | Ability | What it does |
+|---|---|---|
+| Passive | Wanderer's Resolve | Flow fills by 1 per 59 units moved (52 from level 7, 46 from 13). At full Flow, the next damage from an enemy champion spends it on a 125–600 shield (by level) for 1 s |
+| Q | Gale Thrust | 0.35 s thrust, 450 long and 80 wide: 104 to each enemy. A hit gives a stack for 6 s; at 2 stacks the next cast throws a 1150-range whirlwind that pierces and knocks up for 1 s. Bonus attack speed shortens its 4 s cooldown and cast time (up to 67%). Cast during Drifting Cut: a 215-radius circle where the dash ends (which knocks up with 2 stacks) |
+| W | Squall Wall | A 320-wide wall 300 in front of him for 4 s that destroys enemy missiles (not turret shots) |
+| E | Drifting Cut | Dash 475 through a targeted enemy minion or champion: 64, +25% per recent dash (up to +50%, 5 s). The same enemy can't be targeted again for 10 s. 0.5 s cooldown |
+| R | Final Gale | Blink to an airborne enemy champion within 1400, keep it airborne for 1 s more and hit it for 230; fills Flow |
+
+Airborne units can't move, attack, cast or Flash; whatever they were doing is interrupted.
+The wall's distance from him is an estimate, and so are R's cooldowns (80/55/30, the long-standing values).
+
+The model is `art/exiledblade.blend` (exported to `public/models/exiledblade.glb`): the
+Wayfinder's skeleton with a new body, built for the top-down camera with a wide hat, a red
+scarf (the team color) and an oversized blade, and with its own Idle, Attack, Cast (the
+thrust) and Dash clips.
+
 ## Champion: Shadeblade
 
 A melee assassin whose kit mirrors **Zed's** (rank-1 numbers from the LoL wiki, which grow with rank and level;

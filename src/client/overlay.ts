@@ -1,7 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import type { Vec } from '../sim/math';
 import { isChampion, isMinion, isStructure, shieldOf, type Unit } from '../sim/world';
-import { COLORS, FONT, hpColor } from './theme';
+import { COLORS, FONT, hpColor, resourceColor } from './theme';
 
 /** Gap in screen pixels between the top of a unit's model and its health bar. */
 const BAR_GAP_PX = 10;
@@ -67,7 +67,7 @@ class ChampionBar implements UnitBar {
     for (let hp = 100; hp < scaleTo; hp += 100) {
       b.rect(-bw / 2 + (bw * hp) / scaleTo, by, 1, bh).fill({ color: 0x000000, alpha: 0.5 });
     }
-    if (maxMana > 0) b.rect(-bw / 2, by + bh + 1, (bw * unit.mana) / maxMana, 3).fill(unit.def.resource === 'energy' ? COLORS.energy : COLORS.mana);
+    if (maxMana > 0) b.rect(-bw / 2, by + bh + 1, (bw * unit.mana) / maxMana, 3).fill(resourceColor(unit.def));
     // Level, in a box at the left end of the bar, like LoL.
     b.roundRect(-bw / 2 - 24, by - 3, 20, bh + 8, 3).fill({ color: 0x0b0b0b, alpha: 0.9 }).stroke({ width: 1, color: COLORS.gold, alpha: 0.8 });
     this.level.text = String(unit.level);

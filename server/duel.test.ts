@@ -71,13 +71,14 @@ describe('DuelRoom', () => {
   });
 
   it('spawns the champion picked in champion select, and falls back for unknown ids', async () => {
-    const zed = track(await client().create(ROOM_NAME, { practice: true, champ: 'shadeblade' }));
-    const { unitId } = await zed.welcome;
-    expect(unitIn(await until(zed.latest), unitId)!.champ).toBe('shadeblade');
-    const odd = track(await client().create(ROOM_NAME, { practice: true, champ: 'marksman' }));
+    const picked = track(await client().create(ROOM_NAME, { practice: true, champ: 'wayfinder' }));
+    const { unitId } = await picked.welcome;
+    expect(unitIn(await until(picked.latest), unitId)!.champ).toBe('wayfinder');
+    // Shadeblade is no longer in champion select, so asking for it falls back too.
+    const odd = track(await client().create(ROOM_NAME, { practice: true, champ: 'shadeblade' }));
     const odd_ = await odd.welcome;
     expect(unitIn(await until(odd.latest), odd_.unitId)!.champ).toBe('wayfinder');
-    await Promise.all([zed.room.leave(), odd.room.leave()]);
+    await Promise.all([picked.room.leave(), odd.room.leave()]);
   });
 
   it('drops malformed commands', async () => {

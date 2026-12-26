@@ -25,6 +25,13 @@ async function startSession(mode: Mode, settings: Settings, code?: string): Prom
   return OnlineSession.connect(defaultServerUrl(), { mode, code, predict, champ: champ.id, summoners: settings.summoners });
 }
 
+/** The line under each champion's name in champion select. */
+const ROLES: Record<string, string> = {
+  wayfinder: 'Ranged · poke',
+  exiledblade: 'Melee · skirmisher',
+  shadeblade: 'Melee · assassin',
+};
+
 function setupChampionSelect(settings: Settings): void {
   const row = document.getElementById('champions')!;
   const buttons = PLAYABLE.map((champ) => {
@@ -34,7 +41,7 @@ function setupChampionSelect(settings: Settings): void {
     button.dataset.champ = champ.id;
     button.textContent = champ.name;
     const small = document.createElement('small');
-    small.textContent = champ.attackProjectileSpeed > 0 ? 'Ranged · poke' : 'Melee · assassin';
+    small.textContent = ROLES[champ.id] ?? (champ.attackProjectileSpeed > 0 ? 'Ranged' : 'Melee');
     button.append(small);
     row.append(button);
     return button;

@@ -1,6 +1,6 @@
 import { ABILITY_SLOTS, DEFAULT_SUMMONERS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import { statsAt, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit } from '../sim/world';
+import { statsAt, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall } from '../sim/world';
 
 // Messages shared by the Colyseus server and the browser client. The server is
 // authoritative: clients send numbered CommandMessages, the server sends a Snapshot every
@@ -93,6 +93,7 @@ export interface Snapshot {
   units: UnitSnapshot[];
   projectiles: Projectile[];
   shadows: Shadow[];
+  walls: WindWall[];
   /** Events that happened during this tick. */
   events: SimEvent[];
   you?: OwnState;

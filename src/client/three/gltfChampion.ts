@@ -2,33 +2,72 @@ import { AnimationMixer, Group, type AnimationAction, type Mesh, type MeshStanda
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { Vec } from '../../sim/math';
-import { isUntargetable, type Unit } from '../../sim/world';
+import { isDisabled, isUntargetable, type Unit } from '../../sim/world';
 import type { ChampionDef } from '../../sim/defs';
 import { modelHeight } from '../theme';
 import { ModelBase, Stride, type ChampionLook } from './models';
 
-/** Made in Blender (art/wayfinder.blend): metres, Y up, facing +Z, head top at about 1.8. */
-const URL = `${import.meta.env.BASE_URL}models/wayfinder.glb`;
-const FILE_HEIGHT = 1.8;
-/** Clip times (seconds, 30 fps) where the hand lets go, lined up with the sim's release. */
-const RELEASE = { Attack: 9 / 30, Cast: 8 / 30 };
-/** Speed at which the Run clip's feet match the ground: the Wayfinder's base move speed. */
-const RUN_SPEED = 325;
-
-type Shot = keyof typeof RELEASE;
-const CLIPS = ['Idle', 'Run', 'Attack', 'Cast', 'Death'] as const;
+type Shot = 'Attack' | 'Cast';
+const CLIPS = ['Idle', 'Run', 'Attack', 'Cast', 'Dash', 'Death'] as const;
 type ClipName = (typeof CLIPS)[number];
 
-let asset: Promise<GLTF> | null = null;
-/** Loads the file once; every Wayfinder on the field clones it. */
-export const loadWayfinder = (): Promise<GLTF> => (asset ??= new GLTFLoader().loadAsync(URL));
+/** A champion modeled in Blender (art/*.blend) and exported to public/models as glTF. */
+export interface GltfChampionSpec {
+  /** File name under public/models. */
+  file: string;
+  /** Metres, Y up, facing +Z; the height of the head (or hat) top. */
+  fileHeight: number;
+  /** Clip times (seconds, 30 fps) where the blow lands, lined up with the sim's release. */
+  release: Record<Shot, number>;
+  /** Speed at which the Run clip's feet match the ground: the champion's base move speed. */
+  runSpeed: number;
+  /** The material that takes the team color. */
+  teamMaterial: string;
+}
+
+/** Made in art/wayfinder.blend. */
+export const WAYFINDER_MODEL: GltfChampionSpec = {
+  file: 'wayfinder.glb',
+  fileHeight: 1.8,
+  release: { Attack: 9 / 30, Cast: 8 / 30 },
+  runSpeed: 325,
+  teamMaterial: 'Cape',
+};
+
+/** Made in art/exiledblade.blend. Its Dash clip plays during Sweeping Blade and Last Breath. */
+export const EXILED_BLADE_MODEL: GltfChampionSpec = {
+  file: 'exiledblade.glb',
+  // Same skeleton and body as the Wayfinder; the hat brim rises above this.
+  fileHeight: 1.85,
+  release: { Attack: 9 / 30, Cast: 9 / 30 },
+  runSpeed: 345,
+  teamMaterial: 'Scarf',
+};
+
+/** Champions drawn from a Blender model, by champion id; the rest use the built-in ChampionModel. */
+export const GLTF_CHAMPIONS: Record<string, GltfChampionSpec> = {
+  wayfinder: WAYFINDER_MODEL,
+  exiledblade: EXILED_BLADE_MODEL,
+};
+
+const assets = new Map<string, Promise<GLTF>>();
+/** Loads each file once; every champion of that kind on the field clones it. */
+export function loadChampionModel(spec: GltfChampionSpec): Promise<GLTF> {
+  let asset = assets.get(spec.file);
+  if (!asset) {
+    asset = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${spec.file}`);
+    assets.set(spec.file, asset);
+  }
+  return asset;
+}
 
 /**
- * The Wayfinder from its Blender model. Idle and Run blend by speed; Attack and Cast are
- * driven by the windup and cast timers so the throw lands on the sim's release; Death plays
- * once and holds. Until the file loads the champion is simply not drawn.
+ * A champion from its Blender model. Idle and Run blend by speed; Attack and Cast are driven
+ * by the windup and cast timers so the blow lands on the sim's release; Dash (if the file
+ * has it) holds while dashing or locked in an animation; Death plays once and holds. Until
+ * the file loads the champion is simply not drawn.
  */
-export class WayfinderModel extends ModelBase {
+export class GltfChampionModel extends ModelBase {
   private readonly stride = new Stride();
   private mixer: AnimationMixer | null = null;
   private actions: Partial<Record<ClipName, AnimationAction>> = {};
@@ -36,20 +75,26 @@ export class WayfinderModel extends ModelBase {
   private lastShot: Shot = 'Attack';
   private shotW = 0;
   private runW = 0;
+  private dashW = 0;
+  private dashT = 0;
   private deathT: number | null = null;
   private disposed = false;
 
-  constructor(def: ChampionDef, look: ChampionLook) {
+  constructor(
+    private readonly spec: GltfChampionSpec,
+    def: ChampionDef,
+    look: ChampionLook,
+  ) {
     super();
     const holder = new Group();
-    holder.scale.setScalar(modelHeight(def) / FILE_HEIGHT);
+    holder.scale.setScalar(modelHeight(def) / spec.fileHeight);
     holder.rotation.y = Math.PI / 2; // the file faces +Z; champions face +X
     this.body.add(holder);
-    loadWayfinder()
+    loadChampionModel(spec)
       .then((gltf) => {
         if (!this.disposed) this.attach(gltf, holder, look);
       })
-      .catch((err) => console.error('Wayfinder model failed to load', err));
+      .catch((err) => console.error(`${spec.file} failed to load`, err));
   }
 
   private attach(gltf: GLTF, holder: Group, look: ChampionLook): void {
@@ -61,7 +106,7 @@ export class WayfinderModel extends ModelBase {
       mesh.receiveShadow = true;
       mesh.frustumCulled = false; // skinned bounds don't follow the animation
       const material = (mesh.material as MeshStandardMaterial).clone();
-      if (material.name === 'Cape') material.color.setHex(look.main); // team color
+      if (material.name === this.spec.teamMaterial) material.color.setHex(look.main);
       mesh.material = this.adopt(material);
     });
     holder.add(figure);
@@ -89,40 +134,51 @@ export class WayfinderModel extends ModelBase {
 
   private animate(unit: Unit, alive: boolean, dt: number): void {
     const a = this.actions;
+    const release = this.spec.release;
     const ease = (from: number, to: number, rate: number) => from + (to - from) * Math.min(1, dt * rate);
 
     // Attack and Cast: scrub to the timer during the windup, then play out the follow-through.
     if (alive && unit.cast) {
-      this.shot = { clip: 'Cast', t: (1 - unit.cast.remaining / unit.cast.total) * RELEASE.Cast, cancelled: false };
+      this.shot = { clip: 'Cast', t: (1 - unit.cast.remaining / unit.cast.total) * release.Cast, cancelled: false };
     } else if (alive && unit.windup) {
-      this.shot = { clip: 'Attack', t: (1 - unit.windup.remaining / unit.windup.total) * RELEASE.Attack, cancelled: false };
+      this.shot = { clip: 'Attack', t: (1 - unit.windup.remaining / unit.windup.total) * release.Attack, cancelled: false };
     } else if (this.shot && !this.shot.cancelled) {
       // A windup that vanished well before release was cancelled: ease back out instead.
-      if (this.shot.t < RELEASE[this.shot.clip] * 0.8) this.shot.cancelled = true;
+      if (this.shot.t < release[this.shot.clip] * 0.8) this.shot.cancelled = true;
       else this.shot.t += dt;
       const clip = a[this.shot.clip]?.getClip();
       if (clip && this.shot.t >= clip.duration) this.shot = null;
     }
     if (this.shot) this.lastShot = this.shot.clip;
-    const shotting = !!this.shot && !this.shot.cancelled && alive;
+
+    // Dash: lunging through a Sweeping Blade, or the Last Breath strike.
+    const dashing = alive && !!a.Dash && (!!unit.dash || (isDisabled(unit) && unit.statuses.some((s) => s.kind === 'busy')));
+    this.dashW = ease(this.dashW, dashing ? 1 : 0, 20);
+    this.dashT = dashing ? this.dashT + dt : 0;
+
+    const shotting = !!this.shot && !this.shot.cancelled && alive && !dashing;
     this.shotW = ease(this.shotW, shotting ? 1 : 0, 14);
     if (this.shotW < 0.01 && this.shot?.cancelled) this.shot = null;
 
-    const moving = alive && !unit.cast && this.stride.speed > 40;
+    const moving = alive && !unit.cast && !dashing && this.stride.speed > 40;
     this.runW = ease(this.runW, moving ? 1 : 0, 10);
     this.deathT = alive ? null : (this.deathT ?? 0) + dt;
 
     const dying = this.deathT !== null ? 1 : 0;
-    const base = (1 - this.shotW) * (1 - dying);
+    const base = (1 - this.shotW) * (1 - this.dashW) * (1 - dying);
     a.Idle?.setEffectiveWeight(base * (1 - this.runW));
     a.Run?.setEffectiveWeight(base * this.runW);
-    if (a.Run) a.Run.timeScale = Math.min(1.6, Math.max(0.6, this.stride.speed / RUN_SPEED));
+    if (a.Run) a.Run.timeScale = Math.min(1.6, Math.max(0.6, this.stride.speed / this.spec.runSpeed));
     for (const clip of ['Attack', 'Cast'] as const) {
       const action = a[clip];
       if (!action) continue;
       const mine = this.lastShot === clip;
-      action.setEffectiveWeight(mine ? this.shotW * (1 - dying) : 0);
+      action.setEffectiveWeight(mine ? this.shotW * (1 - this.dashW) * (1 - dying) : 0);
       if (mine && this.shot) action.time = Math.min(this.shot.t, action.getClip().duration - 1e-3);
+    }
+    if (a.Dash) {
+      a.Dash.setEffectiveWeight(this.dashW * (1 - dying));
+      a.Dash.time = Math.min(this.dashT, a.Dash.getClip().duration - 1e-3);
     }
     if (a.Death) {
       a.Death.setEffectiveWeight(dying);

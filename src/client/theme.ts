@@ -11,6 +11,7 @@ export const COLORS = {
   hpFriend: 0x4f9dff,
   mana: 0x4aa3ff,
   energy: 0xf2d16b,
+  flow: 0xdfe9ef,
   gold: 0xc8aa6e,
   windup: 0xff9f43,
   text: 0xf4f1e8,
@@ -18,6 +19,10 @@ export const COLORS = {
   moveMarker: 0x7dff9a,
   attackMarker: 0xff5a5a,
 };
+
+/** The resource bar's color: mana, energy, or Flow. */
+export const resourceColor = (def: ChampionDef): number =>
+  def.resource === 'energy' ? COLORS.energy : def.resource === 'flow' ? COLORS.flow : COLORS.mana;
 
 /** Each summoner spell's color, after its LoL icon. */
 export const SUMMONER_COLORS: Record<SummonerId, number> = {

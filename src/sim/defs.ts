@@ -214,8 +214,88 @@ export interface DeathMarkAbility extends AbilityBase {
   recastCutoff: number;
 }
 
+/**
+ * A quick sword thrust in a line. Each cast that hits builds a stack; with enough stacks the
+ * next cast throws a whirlwind skillshot that knocks enemies airborne instead. Cast during
+ * a dash, it cuts a circle around where the dash ends. Bonus attack speed shortens its
+ * cooldown and cast time.
+ */
+export interface SteelTempestAbility extends AbilityBase {
+  kind: 'steelTempest';
+  /** Thrust length from the caster's center, and its full width. */
+  range: number;
+  width: number;
+  damage: Ranked;
+  /** Extra damage as a fraction of the caster's total attack damage. */
+  adRatio: number;
+  /** Stacks needed for the whirlwind, and how long they last. */
+  stacksForTornado: number;
+  stackDuration: number;
+  tornado: { range: number; speed: number; width: number; knockup: number };
+  /** Radius of the circle cut when cast during a dash. */
+  dashRadius: number;
+  /** Cooldown and cast time shrink by this fraction per 100% bonus attack speed, up to `maxHaste`. */
+  attackSpeedHaste: number;
+  maxHaste: number;
+}
+
+/** A wall in front of the caster that destroys enemy missiles (not turret shots) that cross it. */
+export interface WindWallAbility extends AbilityBase {
+  kind: 'windWall';
+  width: Ranked;
+  /** How far in front of the caster's center the wall stands. */
+  distance: number;
+  duration: number;
+}
+
+/**
+ * Dashes a fixed distance through a targeted enemy (not turrets), hitting it. Each dash
+ * makes the next one hit harder for a while; the same enemy can't be dashed through again
+ * for a few seconds.
+ */
+export interface SweepingBladeAbility extends AbilityBase {
+  kind: 'sweepingBlade';
+  /** Center to target edge. */
+  range: number;
+  dashDistance: number;
+  /** Dash speed: base plus a share of the caster's move speed. */
+  dashSpeed: number;
+  dashSpeedMoveRatio: number;
+  damage: Ranked;
+  /** Extra damage as a fraction of the caster's bonus attack damage. */
+  bonusAdRatio: number;
+  /** Each recent dash adds this fraction of base damage, up to `maxStacks`. */
+  stackBonus: number;
+  maxStacks: number;
+  stackDuration: number;
+  /** Seconds before the same enemy can be dashed through again. */
+  targetCooldown: Ranked;
+}
+
+/**
+ * Blinks to an airborne enemy champion in range, keeps it airborne longer, and hits it.
+ * The caster is busy for the same time and comes out with full Flow.
+ */
+export interface LastBreathAbility extends AbilityBase {
+  kind: 'lastBreath';
+  range: number;
+  damage: Ranked;
+  bonusAdRatio: number;
+  /** How long the target stays airborne after the blink, and the caster stays busy. */
+  suspend: number;
+}
+
 /** Every ability kind. New kinds get added to this union. */
-export type AbilityDef = SkillshotAbility | BlinkAbility | ShadowAbility | AreaAbility | DeathMarkAbility;
+export type AbilityDef =
+  | SkillshotAbility
+  | BlinkAbility
+  | ShadowAbility
+  | AreaAbility
+  | DeathMarkAbility
+  | SteelTempestAbility
+  | WindWallAbility
+  | SweepingBladeAbility
+  | LastBreathAbility;
 
 /** Each enemy hit by an ability grants a stack of bonus attack speed, refreshing the duration. */
 export interface AbilityHitAttackSpeedPassive {
@@ -237,7 +317,21 @@ export interface ExecuteAttackPassive {
   perTargetCooldown: number;
 }
 
-export type PassiveDef = AbilityHitAttackSpeedPassive | ExecuteAttackPassive;
+/**
+ * Flow: the resource bar fills as the champion moves. When it is full, the next damage from
+ * an enemy champion spends it all on a short shield, which soaks that hit first.
+ */
+export interface FlowShieldPassive {
+  kind: 'flowShield';
+  name: string;
+  /** [from champion level, units moved per point of Flow] */
+  unitsPerFlow: [number, number][];
+  /** Shield at levels 1 and 18; it grows evenly in between. */
+  shield: [number, number];
+  shieldDuration: number;
+}
+
+export type PassiveDef = AbilityHitAttackSpeedPassive | ExecuteAttackPassive | FlowShieldPassive;
 
 /** Champions are played; minions and turrets are run by the lane (see lane.ts). */
 export type UnitKind = 'champion' | 'minion' | 'turret';
@@ -283,7 +377,7 @@ export interface ChampionDef {
   maxHp: number;
   /** Mana or energy, per `resource`. Ability costs (`manaCost`) spend it. */
   maxMana: number;
-  resource?: 'mana' | 'energy';
+  resource?: 'mana' | 'energy' | 'flow';
   hpRegen: number;
   manaRegen: number;
   /** Edge to edge, as in LoL: 550 reaches 550 + both radii (680 between centers at radius 65). */
@@ -509,6 +603,100 @@ export const SHADEBLADE: ChampionDef = {
   },
 };
 
+/**
+ * A wandering swordsman whose kit mirrors Yasuo's mechanics (level 1, rank 1 numbers from
+ * the LoL wiki, with 60 AD and no bonus AD besides items). Names are original; Riot's are
+ * trademarks. Yasuo's doubled critical strike chance is left out: there are no crits yet.
+ * His resource is Flow, filled by walking (see the passive), so his abilities cost nothing.
+ */
+export const EXILED_BLADE: ChampionDef = {
+  id: 'exiledblade',
+  name: 'Exiled Blade',
+  radius: 65,
+  moveSpeed: 345,
+  turnRate: 25,
+  maxHp: 590,
+  maxMana: 100,
+  resource: 'flow',
+  hpRegen: 1.3, // 6.5 per 5 s
+  manaRegen: 0,
+  attackRange: 175,
+  attackSpeed: 0.697,
+  windupPct: 0.22,
+  attackDamage: 60 + ITEM_AD, // Yasuo's 60, plus items
+  attackProjectileSpeed: 0,
+  growth: { maxHp: 110, maxMana: 0, hpRegen: 0.18, manaRegen: 0, attackDamage: 3, attackSpeed: 0.035 },
+  passive: {
+    kind: 'flowShield',
+    name: 'Wanderer\'s Resolve',
+    unitsPerFlow: [
+      [1, 59],
+      [7, 52],
+      [13, 46],
+    ],
+    shield: [125, 600],
+    shieldDuration: 1,
+  },
+  abilities: {
+    Q: {
+      kind: 'steelTempest',
+      name: 'Gale Thrust',
+      cooldown: 4,
+      manaCost: 0,
+      castTime: 0.35,
+      range: 450,
+      width: 80,
+      damage: [20, 45, 70, 95, 120],
+      adRatio: 1.05,
+      stacksForTornado: 2,
+      stackDuration: 6,
+      tornado: { range: 1150, speed: 1200, width: 180, knockup: 1 },
+      dashRadius: 215,
+      // LoL: 1% less per 1.67% bonus attack speed, at most 67% less (from 111% bonus).
+      attackSpeedHaste: 0.6,
+      maxHaste: 0.67,
+    },
+    W: {
+      kind: 'windWall',
+      name: 'Squall Wall',
+      cooldown: [26, 24, 22, 20, 18],
+      manaCost: 0,
+      castTime: 0,
+      width: [320, 390, 460, 530, 600],
+      distance: 300, // estimate: LoL places it "in front of" him
+      duration: 4,
+    },
+    E: {
+      kind: 'sweepingBlade',
+      name: 'Drifting Cut',
+      cooldown: [0.5, 0.4, 0.3, 0.2, 0.1],
+      manaCost: 0,
+      castTime: 0,
+      range: 475,
+      dashDistance: 475,
+      dashSpeed: 750,
+      dashSpeedMoveRatio: 0.6,
+      damage: [60, 70, 80, 90, 100],
+      bonusAdRatio: 0.2,
+      stackBonus: 0.25,
+      maxStacks: 2,
+      stackDuration: 5,
+      targetCooldown: [10, 9, 8, 7, 6],
+    },
+    R: {
+      kind: 'lastBreath',
+      name: 'Final Gale',
+      cooldown: [80, 55, 30],
+      manaCost: 0,
+      castTime: 0,
+      range: 1400,
+      damage: [200, 350, 500],
+      bonusAdRatio: 1.5,
+      suspend: 1,
+    },
+  },
+};
+
 // --- lane units -------------------------------------------------------------
 // Stats at the start of the game, from the LoL wiki (patch 26.x). LoL minions upgrade every
 // 90 s and turret damage grows by the minute; neither is modeled yet.
@@ -604,6 +792,7 @@ export const CHAMPIONS: Record<string, ChampionDef> = {
   [MARKSMAN.id]: MARKSMAN,
   [WAYFINDER.id]: WAYFINDER,
   [SHADEBLADE.id]: SHADEBLADE,
+  [EXILED_BLADE.id]: EXILED_BLADE,
 };
 
 /** Every unit definition by id, for rebuilding units from snapshots. */
@@ -616,7 +805,7 @@ export const UNIT_DEFS: Record<string, ChampionDef> = {
 };
 
 /** Champions offered in champion select. */
-export const PLAYABLE = [WAYFINDER, SHADEBLADE];
+export const PLAYABLE = [WAYFINDER, EXILED_BLADE];
 
 // --- summoner spells ------------------------------------------------------------
 // Numbers from the LoL wiki pages for each spell (Summoner's Rift values). Unit-targeted

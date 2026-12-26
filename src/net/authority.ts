@@ -85,6 +85,7 @@ export class Authority {
       units: [...this.world.units.values()].map(toUnitSnapshot),
       projectiles: this.world.projectiles,
       shadows: this.world.shadows,
+      walls: this.world.walls,
       events: this.world.drainEvents(),
     };
   }

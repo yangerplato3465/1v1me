@@ -89,7 +89,7 @@ describe('summoner spells', () => {
 describe('settings storage', () => {
   it('round-trips and falls back to defaults for junk', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
-    saveSettings({ champion: 'shadeblade', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' } });
+    saveSettings({ champion: 'wayfinder', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' } });
     const loaded = loadSettings();
     expect(loaded.cameraLocked).toBe(true);
     expect(loaded.cameraLockMode).toBe('fixed');
@@ -97,10 +97,10 @@ describe('settings storage', () => {
     expect(loaded.attackMoveOnCursor).toBe(true);
     expect(castModeFor(loaded, 'Q')).toBe('normal');
     expect(castModeFor(loaded, 'W')).toBe('quick');
-    expect(loaded.champion).toBe('shadeblade');
+    expect(loaded.champion).toBe('wayfinder');
     expect(loaded.summoners).toEqual({ D: 'heal', F: 'barrier' });
 
-    localStorage.setItem('1v1me.settings', '{"champion":"marksman","castMode":"turbo","slotCastModes":{"Q":42}}');
+    localStorage.setItem('1v1me.settings', '{"champion":"shadeblade","castMode":"turbo","slotCastModes":{"Q":42}}');
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
 });

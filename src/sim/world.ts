@@ -26,6 +26,7 @@ import {
   growthAt,
   FOUNTAIN_RADIUS,
   FOUNTAIN_REGEN,
+  ITEM_AD,
   RESPAWN_SECONDS,
   TICK_RATE,
   WORLD_SIZE,
@@ -35,7 +36,11 @@ import {
   type BlinkAbility,
   type ChampionDef,
   type DeathMarkAbility,
+  type LastBreathAbility,
   type SkillshotAbility,
+  type SteelTempestAbility,
+  type SweepingBladeAbility,
+  type WindWallAbility,
   type SummonerId,
   type SummonerSlot,
   type UnitKind,
@@ -51,7 +56,9 @@ import {
   lerpVec,
   normalize,
   scale,
+  lerp,
   segmentCircleHit,
+  segmentsCross,
   sub,
   turnToward,
   type Vec,
@@ -90,7 +97,17 @@ export type Status =
   /** Absorbs damage before health. */
   | { kind: 'shield'; amount: number; remaining: number }
   /** Bonus move speed, as a fraction. */
-  | { kind: 'haste'; amount: number; remaining: number };
+  | { kind: 'haste'; amount: number; remaining: number }
+  /** Knocked up: can't move, attack or cast; a windup, cast or dash in progress is interrupted. */
+  | { kind: 'airborne'; remaining: number; total: number }
+  /** Locked in an ability's animation (Last Breath): can't act, but isn't crowd-controlled. */
+  | { kind: 'busy'; remaining: number }
+  /** Steel Tempest stacks toward the whirlwind. */
+  | { kind: 'gatheringStorm'; stacks: number; remaining: number }
+  /** Recent Sweeping Blade dashes, each making the next hit harder. */
+  | { kind: 'sweepStacks'; stacks: number; remaining: number }
+  /** Recently dashed through by `sourceId`'s Sweeping Blade, which can't target it again yet. */
+  | { kind: 'sweptBy'; sourceId: number; remaining: number };
 
 /** A unit's stats at its current level. */
 export interface UnitStats {
@@ -151,8 +168,12 @@ export interface Unit {
   attackCooldown: number;
   windup: { remaining: number; total: number; targetId: number } | null;
   cast: { slot: AbilitySlot; remaining: number; total: number; dir: Vec; target: Vec; targetId: number | null } | null;
-  /** A forced movement (e.g. the death-mark dash); orders wait until it ends. */
-  dash: { from: Vec; to: Vec; remaining: number; total: number; markTargetId: number | null } | null;
+  /**
+   * A forced movement (the death-mark dash, Sweeping Blade); orders wait until it ends.
+   * `sweep` marks a Sweeping Blade dash, and `circleQ` a Steel Tempest cast during it,
+   * which cuts its circle when the dash ends.
+   */
+  dash: { from: Vec; to: Vec; remaining: number; total: number; markTargetId: number | null; sweep?: boolean; circleQ?: boolean } | null;
   cooldowns: Record<AbilitySlot, number>;
   statuses: Status[];
   /** > 0 while dead. */
@@ -182,6 +203,20 @@ export interface Shadow {
   dashSpeed: number;
   remaining: number;
   swapped: boolean;
+}
+
+/** A wall of wind that destroys enemy missiles (not turret shots) crossing it. */
+export interface WindWall {
+  id: number;
+  ownerId: number;
+  team: Team;
+  /** Center of the wall; it stretches `width` across, perpendicular to `dir`. */
+  pos: Vec;
+  /** The way the wall faces (the caster's aim). */
+  dir: Vec;
+  width: number;
+  remaining: number;
+  total: number;
 }
 
 /** What a player asks for. The server attaches the unitId it owns; clients never choose it. */
@@ -239,6 +274,8 @@ export interface SkillshotProjectile extends ProjectileBase {
   /** Groups the caster's and its shadows' copies of one cast (0 = none). */
   castId: number;
   fromShadow: boolean;
+  /** Seconds airborne for each unit it hits (Steel Tempest's whirlwind). */
+  knockup?: number;
 }
 
 export type Projectile = HomingProjectile | SkillshotProjectile;
@@ -248,6 +285,7 @@ export interface GameView {
   readonly units: ReadonlyMap<number, Unit>;
   readonly projectiles: readonly Projectile[];
   readonly shadows: readonly Shadow[];
+  readonly walls: readonly WindWall[];
   isAlive(u: Unit): boolean;
 }
 
@@ -268,6 +306,13 @@ export type SimEvent =
   | { type: 'marked'; unitId: number; sourceId: number }
   | { type: 'deathMarked'; unitId: number; sourceId: number }
   | { type: 'skillshotExpired'; pos: Vec; team: Team }
+  /** Steel Tempest's thrust, as a line from `pos` along `dir`. */
+  | { type: 'thrust'; unitId: number; pos: Vec; dir: Vec; range: number; width: number }
+  | { type: 'knockup'; unitId: number; sourceId: number }
+  /** A wind wall destroyed a missile here. */
+  | { type: 'blocked'; pos: Vec; team: Team }
+  | { type: 'flowShield'; unitId: number; amount: number }
+  | { type: 'lastBreath'; unitId: number; targetId: number; from: Vec; to: Vec }
   | { type: 'gameOver'; winner: Team; reason: WinReason }
   /** A summoner spell went off; `amount` is the health restored or shield given, if any. */
   | { type: 'summoner'; unitId: number; spell: SummonerId; targetId: number | null; amount: number };
@@ -366,6 +411,26 @@ export function shieldOf(u: Unit): number {
 
 const noSummonerCooldowns = (): Record<SummonerSlot, number> => ({ D: 0, F: 0 });
 
+export const isAirborne = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne');
+
+/** Airborne or locked in an animation: no moving, attacking or casting. */
+export const isDisabled = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne' || s.kind === 'busy');
+
+/** Attack damage beyond the champion's base at level 1: level growth, plus the stand-in items (ITEM_AD). */
+export const bonusAttackDamage = (u: Unit): number => u.stats.attackDamage - (u.def.attackDamage - ITEM_AD);
+
+/** How much shorter Steel Tempest's cooldown and cast time are, from bonus attack speed. */
+export function tempestHaste(u: Unit, a: SteelTempestAbility): number {
+  const bonus = attackSpeedOf(u) / u.def.attackSpeed - 1;
+  return clamp(bonus * a.attackSpeedHaste, 0, a.maxHaste);
+}
+
+/** Steel Tempest stacks a unit has. */
+export function stormStacks(u: Unit): number {
+  const s = u.statuses.find((st) => st.kind === 'gatheringStorm');
+  return s?.kind === 'gatheringStorm' ? s.stacks : 0;
+}
+
 export function isUntargetable(u: Unit): boolean {
   return u.statuses.some((s) => s.kind === 'untargetable');
 }
@@ -416,6 +481,7 @@ export class World {
   readonly units = new Map<number, Unit>();
   projectiles: Projectile[] = [];
   shadows: Shadow[] = [];
+  walls: WindWall[] = [];
   readonly authoritative: boolean;
   /** Recent hits, newest last, for minion and turret targeting. Authoritative worlds only. */
   calls: CallForHelp[] = [];
@@ -477,6 +543,7 @@ export class World {
     this.units.delete(id);
     this.projectiles = this.projectiles.filter((p) => p.ownerId !== id);
     this.shadows = this.shadows.filter((s) => s.ownerId !== id);
+    this.walls = this.walls.filter((w) => w.ownerId !== id);
   }
 
   /** Makes future ids larger than `id` (used when copying server entities into a world). */
@@ -578,9 +645,14 @@ export class World {
     this.regenClock += dt;
     this.regenTick = this.regenClock >= REGEN_TICK_SECONDS - 1e-9;
     if (this.regenTick) this.regenClock -= REGEN_TICK_SECONDS;
-    for (const u of this.units.values()) this.stepUnit(u, dt);
+    for (const u of this.units.values()) {
+      const from = u.pos;
+      this.stepUnit(u, dt);
+      this.gainFlow(u, dist(from, u.pos));
+    }
     this.resolveCollisions();
     this.stepShadows(dt);
+    this.walls = this.walls.filter((w) => (w.remaining -= dt) > 0);
     this.stepProjectiles(dt);
     for (const [id, record] of this.casts) if (this.time - record.time > CAST_TRACKING_SECONDS) this.casts.delete(id);
     this.calls = this.calls.filter((c) => this.time - c.time <= CALL_SECONDS);
@@ -620,7 +692,15 @@ export class World {
     const ability = u.def.abilities[slot];
     const rank = u.ranks[slot];
     if (!ability || rank <= 0) return false;
-    const busy = !!u.cast || !!u.dash;
+    // Steel Tempest during a Sweeping Blade dash: it cuts a circle where the dash ends.
+    if (ability.kind === 'steelTempest' && u.dash?.sweep && !u.dash.circleQ && u.cooldowns[slot] <= 0 && !isDisabled(u)) {
+      u.postponed = null;
+      u.cooldowns[slot] = atRank(ability.cooldown, rank) * (1 - tempestHaste(u, ability));
+      u.dash.circleQ = true;
+      this.events.push({ type: 'castStart', unitId: u.id, slot });
+      return true;
+    }
+    const busy = !!u.cast || !!u.dash || isDisabled(u);
     const almostReady = u.cooldowns[slot] > 0 && u.cooldowns[slot] <= SPELL_BUFFER_SECONDS && !this.hasRecast(u, slot, ability);
     if (busy || almostReady) {
       if (!fromBuffer) u.postponed = { slot, target: { ...target }, remaining: SPELL_BUFFER_SECONDS };
@@ -642,15 +722,31 @@ export class World {
         return true;
       }
       targetId = victim.id;
+    } else if (ability.kind === 'sweepingBlade') {
+      const victim = this.pickSweepTarget(u, ability, target);
+      if (!victim) {
+        const outOfRange = this.pickSweepTarget(u, ability, target, Infinity);
+        if (!outOfRange) return false;
+        this.setOrder(u, { kind: 'castMove', slot, targetId: outOfRange.id });
+        return true;
+      }
+      targetId = victim.id;
+    } else if (ability.kind === 'lastBreath') {
+      const victim = this.pickAirborneTarget(u, ability, target);
+      if (!victim) return false;
+      targetId = victim.id;
     }
 
     this.cancelWindup(u);
     let dir = normalize(sub(target, u.pos));
     if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
     u.mana -= cost;
-    u.cooldowns[slot] = atRank(ability.cooldown, rank);
+    // Bonus attack speed shortens Steel Tempest's cooldown and cast time.
+    const haste = ability.kind === 'steelTempest' ? tempestHaste(u, ability) : 0;
+    const castTime = ability.castTime * (1 - haste);
+    u.cooldowns[slot] = atRank(ability.cooldown, rank) * (1 - haste);
     u.facing = angleOf(dir);
-    u.cast = { slot, remaining: ability.castTime, total: ability.castTime, dir, target: { ...target }, targetId };
+    u.cast = { slot, remaining: castTime, total: castTime, dir, target: { ...target }, targetId };
     this.events.push({ type: 'castStart', unitId: u.id, slot });
 
     if (ability.kind === 'deathMark') {
@@ -658,7 +754,7 @@ export class World {
       this.spawnShadow(u, slot, u.pos, null, 0, ability.shadowDuration);
     }
     // Abilities without a cast time happen at once and never root.
-    if (ability.castTime <= 0) this.finishCast(u);
+    if (castTime <= 0) this.finishCast(u);
     return true;
   }
 
@@ -700,6 +796,39 @@ export class World {
     return best;
   }
 
+  /** Sweeping Blade: an enemy minion or champion near the cursor, in range, not dashed through by this unit lately. */
+  private pickSweepTarget(u: Unit, ability: SweepingBladeAbility, point: Vec, range = ability.range): Unit | null {
+    let best: Unit | null = null;
+    let bestDist = Infinity;
+    for (const other of this.units.values()) {
+      if (other.team === u.team || isStructure(other) || !this.isTargetable(other)) continue;
+      if (other.statuses.some((s) => s.kind === 'sweptBy' && s.sourceId === u.id)) continue;
+      if (dist(u.pos, other.pos) > range + other.def.radius) continue;
+      const d = dist(point, other.pos);
+      if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
+        best = other;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  /** Last Breath: the airborne enemy champion in range nearest the cursor. */
+  private pickAirborneTarget(u: Unit, ability: LastBreathAbility, point: Vec): Unit | null {
+    let best: Unit | null = null;
+    let bestDist = Infinity;
+    for (const other of this.units.values()) {
+      if (other.team === u.team || !isChampion(other) || !this.isTargetable(other) || !isAirborne(other)) continue;
+      if (dist(u.pos, other.pos) > ability.range + other.def.radius) continue;
+      const d = dist(point, other.pos);
+      if (d < bestDist) {
+        best = other;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
   // --- summoner spells ----------------------------------------------------
 
   /**
@@ -710,7 +839,7 @@ export class World {
    */
   private castSummoner(u: Unit, slot: SummonerSlot, target: Vec): boolean {
     const id = u.summoners[slot];
-    if (!isChampion(u) || u.summonerCooldowns[slot] > 0 || u.dash) return false;
+    if (!isChampion(u) || u.summonerCooldowns[slot] > 0 || u.dash || isDisabled(u)) return false;
     let targetId: number | null = null;
     let amount = 0;
     switch (id) {
@@ -818,6 +947,14 @@ export class World {
     this.tickStatuses(u, dt);
     if (!this.isAlive(u)) return; // a detonation can kill
 
+    // Knocked up (or locked in an animation): nothing happens until it ends. Orders are kept.
+    if (isDisabled(u)) {
+      this.cancelWindup(u);
+      u.cast = null;
+      if (isAirborne(u)) u.dash = null;
+      return;
+    }
+
     // Rooted while casting. The order is kept, so a move resumes after the cast, like in LoL.
     if (u.cast) {
       u.cast.remaining -= dt;
@@ -889,7 +1026,7 @@ export class World {
         const { slot, targetId } = u.order;
         const target = this.units.get(targetId);
         const ability = u.def.abilities[slot];
-        if (!target || !this.isTargetable(target) || ability?.kind !== 'deathMark') {
+        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade')) {
           u.order = IDLE;
         } else if (dist(u.pos, target.pos) <= ability.range + target.def.radius) {
           u.order = IDLE;
@@ -947,6 +1084,7 @@ export class World {
     if (dash.remaining > 0) return;
     u.pos = { ...dash.to };
     u.dash = null;
+    if (dash.circleQ) this.tempestCircle(u);
     const victim = dash.markTargetId === null ? undefined : this.units.get(dash.markTargetId);
     const ability = u.def.abilities.R;
     if (!victim || !this.isAlive(victim) || ability?.kind !== 'deathMark' || !this.authoritative) return;
@@ -1073,6 +1211,18 @@ export class World {
         break;
       case 'deathMark':
         this.startDeathMarkDash(u, ability, targetId);
+        break;
+      case 'steelTempest':
+        this.tempest(u, slot, ability, dir);
+        break;
+      case 'windWall':
+        if (this.authoritative) this.raiseWall(u, slot, ability, dir);
+        break;
+      case 'sweepingBlade':
+        this.sweep(u, slot, ability, targetId);
+        break;
+      case 'lastBreath':
+        this.lastBreath(u, slot, ability, targetId);
         break;
     }
     this.events.push({ type: 'castFired', unitId: u.id, slot, pos: castPos, dir, target: { ...target } });
@@ -1217,6 +1367,175 @@ export class World {
     u.dash = { from: { ...u.pos }, to, remaining: ability.dashTime, total: ability.dashTime, markTargetId: victim.id };
   }
 
+  // --- the wandering swordsman (Steel Tempest, Wind Wall, Sweeping Blade, Last Breath) ---
+
+  /** A thrust down the aim line, or, with enough stacks, the whirlwind. */
+  private tempest(u: Unit, slot: AbilitySlot, ability: SteelTempestAbility, dir: Vec): void {
+    const damage = atRank(ability.damage, u.ranks[slot]) + ability.adRatio * u.stats.attackDamage;
+    if (stormStacks(u) >= ability.stacksForTornado) {
+      u.statuses = u.statuses.filter((s) => s.kind !== 'gatheringStorm');
+      if (!this.authoritative) return;
+      const { range, speed, width, knockup } = ability.tornado;
+      this.projectiles.push({
+        kind: 'skillshot',
+        id: this.nextId++,
+        ownerId: u.id,
+        team: u.team,
+        pos: { ...u.pos },
+        prev: { ...u.pos },
+        speed,
+        damage,
+        slot,
+        dir,
+        width,
+        range,
+        travelled: 0,
+        stopsAtFirstHit: false,
+        subsequentDamage: damage,
+        hitIds: [],
+        castId: 0,
+        fromShadow: false,
+        knockup,
+      });
+      return;
+    }
+    this.events.push({ type: 'thrust', unitId: u.id, pos: { ...u.pos }, dir, range: ability.range, width: ability.width });
+    if (!this.authoritative) return;
+    const end = add(u.pos, scale(dir, ability.range));
+    let hitAny = false;
+    for (const enemy of this.units.values()) {
+      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (segmentCircleHit(u.pos, end, enemy.pos, ability.width / 2 + enemy.def.radius) === null) continue;
+      this.hit(enemy, u.id, damage, slot);
+      hitAny = true;
+    }
+    if (hitAny) this.addStormStack(u, ability);
+  }
+
+  /** Steel Tempest cast during a dash: a circle around where it ended, knocking up if the whirlwind was ready. */
+  private tempestCircle(u: Unit): void {
+    const ability = u.def.abilities.Q;
+    if (ability?.kind !== 'steelTempest' || !this.isAlive(u)) return;
+    const tornado = stormStacks(u) >= ability.stacksForTornado;
+    if (tornado) u.statuses = u.statuses.filter((s) => s.kind !== 'gatheringStorm');
+    this.events.push({ type: 'slash', unitId: u.id, pos: { ...u.pos }, radius: ability.dashRadius });
+    this.events.push({ type: 'castFired', unitId: u.id, slot: 'Q', pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos } });
+    if (!this.authoritative) return;
+    const damage = atRank(ability.damage, u.ranks.Q) + ability.adRatio * u.stats.attackDamage;
+    let hitAny = false;
+    for (const enemy of this.units.values()) {
+      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (dist(u.pos, enemy.pos) > ability.dashRadius + enemy.def.radius) continue;
+      this.hit(enemy, u.id, damage, 'Q');
+      if (tornado && this.isAlive(enemy)) this.knockUp(enemy, ability.tornado.knockup, u.id);
+      hitAny = true;
+    }
+    if (hitAny && !tornado) this.addStormStack(u, ability);
+  }
+
+  private addStormStack(u: Unit, ability: SteelTempestAbility): void {
+    const status = u.statuses.find((s) => s.kind === 'gatheringStorm');
+    if (status?.kind === 'gatheringStorm') {
+      status.stacks = Math.min(ability.stacksForTornado, status.stacks + 1);
+      status.remaining = ability.stackDuration;
+    } else {
+      u.statuses.push({ kind: 'gatheringStorm', stacks: 1, remaining: ability.stackDuration });
+    }
+  }
+
+  /** Airborne for `seconds`, or longer if already airborne for longer. */
+  private knockUp(target: Unit, seconds: number, sourceId: number): void {
+    if (isStructure(target) || !this.isAlive(target)) return;
+    const status = target.statuses.find((s) => s.kind === 'airborne');
+    if (status?.kind === 'airborne') {
+      if (status.remaining < seconds) {
+        status.total += seconds - status.remaining;
+        status.remaining = seconds;
+      }
+    } else {
+      target.statuses.push({ kind: 'airborne', remaining: seconds, total: seconds });
+    }
+    this.events.push({ type: 'knockup', unitId: target.id, sourceId });
+  }
+
+  private raiseWall(u: Unit, slot: AbilitySlot, ability: WindWallAbility, dir: Vec): void {
+    this.walls.push({
+      id: this.nextId++,
+      ownerId: u.id,
+      team: u.team,
+      pos: clampToWorld(add(u.pos, scale(dir, ability.distance))),
+      dir,
+      width: atRank(ability.width, u.ranks[slot]),
+      remaining: ability.duration,
+      total: ability.duration,
+    });
+  }
+
+  /** Dashes a fixed distance through the target, hitting it on the way in. */
+  private sweep(u: Unit, slot: AbilitySlot, ability: SweepingBladeAbility, targetId: number | null): void {
+    const victim = targetId === null ? undefined : this.units.get(targetId);
+    if (!victim) return;
+    let dir = normalize(sub(victim.pos, u.pos));
+    if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
+    const to = clampToWorld(add(u.pos, scale(dir, ability.dashDistance)));
+    const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
+    const time = Math.max(1e-3, dist(u.pos, to) / speed);
+    u.facing = angleOf(dir);
+    u.dash = { from: { ...u.pos }, to, remaining: time, total: time, markTargetId: null, sweep: true };
+    victim.statuses.push({ kind: 'sweptBy', sourceId: u.id, remaining: atRank(ability.targetCooldown, u.ranks[slot]) });
+
+    const status = u.statuses.find((s) => s.kind === 'sweepStacks');
+    const stacks = status?.kind === 'sweepStacks' ? status.stacks : 0;
+    if (status?.kind === 'sweepStacks') {
+      status.stacks = Math.min(ability.maxStacks, stacks + 1);
+      status.remaining = ability.stackDuration;
+    } else {
+      u.statuses.push({ kind: 'sweepStacks', stacks: 1, remaining: ability.stackDuration });
+    }
+    if (!this.authoritative) return;
+    const damage = atRank(ability.damage, u.ranks[slot]) * (1 + ability.stackBonus * stacks) + ability.bonusAdRatio * bonusAttackDamage(u);
+    this.hit(victim, u.id, damage, slot);
+  }
+
+  /** Blinks to an airborne enemy champion, holds it in the air, and strikes. */
+  private lastBreath(u: Unit, slot: AbilitySlot, ability: LastBreathAbility, targetId: number | null): void {
+    const victim = targetId === null ? undefined : this.units.get(targetId);
+    if (!victim || !this.isAlive(victim)) return;
+    const from = { ...u.pos };
+    let back = normalize(sub(u.pos, victim.pos));
+    if (back.x === 0 && back.y === 0) back = fromAngle(u.facing + Math.PI);
+    u.pos = clampToWorld(add(victim.pos, scale(back, victim.def.radius + 20)));
+    u.facing = angleOf(sub(victim.pos, u.pos));
+    u.mana = u.stats.maxMana; // full Flow
+    u.order = IDLE;
+    u.statuses.push({ kind: 'busy', remaining: ability.suspend });
+    this.events.push({ type: 'lastBreath', unitId: u.id, targetId: victim.id, from, to: { ...u.pos } });
+    if (!this.authoritative) return;
+    this.knockUp(victim, ability.suspend, u.id);
+    this.hit(victim, u.id, atRank(ability.damage, u.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(u), slot);
+  }
+
+  /** Flow fills as the champion moves (dashes included). */
+  private gainFlow(u: Unit, moved: number): void {
+    const passive = u.def.passive;
+    if (passive?.kind !== 'flowShield' || !this.isAlive(u) || moved <= 0 || moved > 1500) return;
+    let per = passive.unitsPerFlow[0][1];
+    for (const [from, units] of passive.unitsPerFlow) if (u.level >= from) per = units;
+    u.mana = Math.min(u.stats.maxMana, u.mana + moved / per);
+  }
+
+  /** The point where a missile moving from `a` to `b` first crosses an enemy wind wall, as a fraction of the way, or null. */
+  private wallCrossing(team: Team, a: Vec, b: Vec): number | null {
+    let first: number | null = null;
+    for (const w of this.walls) {
+      if (w.team === team) continue;
+      const half = scale({ x: -w.dir.y, y: w.dir.x }, w.width / 2);
+      const t = segmentsCross(a, b, add(w.pos, half), sub(w.pos, half));
+      if (t !== null && (first === null || t < first)) first = t;
+    }
+    return first;
+  }
+
   private respawn(u: Unit): void {
     u.respawnIn = 0;
     u.pos = { ...u.spawn };
@@ -1285,6 +1604,16 @@ export class World {
     const to = sub(target.pos, p.pos);
     const d = len(to);
     const stepLen = p.speed * dt;
+    // Wind walls stop every enemy missile except turret shots.
+    const owner = this.units.get(p.ownerId);
+    if (!(owner && isStructure(owner))) {
+      const end = d <= stepLen ? target.pos : add(p.pos, scale(to, stepLen / d));
+      const t = this.wallCrossing(p.team, p.pos, end);
+      if (t !== null) {
+        this.events.push({ type: 'blocked', pos: lerpVec(p.pos, end, t), team: p.team });
+        return false;
+      }
+    }
     if (d <= stepLen) {
       p.pos = { ...target.pos };
       this.hit(target, p.ownerId, p.damage, p.source);
@@ -1297,7 +1626,10 @@ export class World {
   /** Skillshots fly straight; they stop on the first enemy or pierce, per the ability. */
   private stepSkillshot(p: SkillshotProjectile, dt: number): boolean {
     const stepLen = Math.min(p.speed * dt, p.range - p.travelled);
-    const next = add(p.pos, scale(p.dir, stepLen));
+    let next = add(p.pos, scale(p.dir, stepLen));
+    // A wind wall in the way: the missile still hits what it reaches before the wall, then breaks.
+    const wallAt = this.wallCrossing(p.team, p.pos, next);
+    if (wallAt !== null) next = lerpVec(p.pos, next, wallAt);
 
     const owner = this.units.get(p.ownerId);
     const ability = owner?.def.abilities[p.slot];
@@ -1320,14 +1652,20 @@ export class World {
     if (p.stopsAtFirstHit && hits.length) {
       p.pos = lerpVec(p.pos, next, hits[0].at);
       this.hit(hits[0].unit, p.ownerId, scaled(hits[0].unit, p.damage), p.slot, ctx);
+      if (p.knockup) this.knockUp(hits[0].unit, p.knockup, p.ownerId);
       return false;
     }
     for (const { unit } of hits) {
       const amount = p.hitIds.length === 0 ? p.damage : p.subsequentDamage;
       p.hitIds.push(unit.id);
       this.hit(unit, p.ownerId, scaled(unit, amount), p.slot, ctx);
+      if (p.knockup) this.knockUp(unit, p.knockup, p.ownerId);
     }
 
+    if (wallAt !== null) {
+      this.events.push({ type: 'blocked', pos: { ...next }, team: p.team });
+      return false;
+    }
     p.pos = next;
     p.travelled += stepLen;
     if (p.travelled >= p.range - 1e-6) {
@@ -1346,7 +1684,7 @@ export class World {
     const attacker = this.units.get(sourceId);
     const ability = attacker && source !== 'attack' ? attacker.def.abilities[source] : undefined;
     const appliesMark = ability?.kind === 'skillshot' ? ability.onHit?.mark : undefined;
-    const drawsMinions = source === 'attack' || ability?.kind === 'deathMark';
+    const drawsMinions = source === 'attack' || ability?.kind === 'deathMark' || ability?.kind === 'sweepingBlade' || ability?.kind === 'lastBreath';
     this.calls.push({ attackerId: sourceId, victimId: target.id, time: this.time, drawsMinions });
 
     if (source === 'attack' && attacker && !isStructure(target)) this.applyExecutePassive(attacker, target);
@@ -1437,7 +1775,15 @@ export class World {
     if (!(detonation && source === 'R')) {
       for (const s of target.statuses) if (s.kind === 'deathMark' && s.sourceId === sourceId) s.stored += amount;
     }
-    // Shields (Barrier) soak it up first.
+    // Full Flow turns into a shield against the first damage from an enemy champion.
+    const flow = target.def.passive;
+    if (flow?.kind === 'flowShield' && dealer && isChampion(dealer) && dealer.team !== target.team && amount > 0 && target.mana >= target.stats.maxMana - 1e-6) {
+      const shield = lerp(flow.shield[0], flow.shield[1], (target.level - 1) / 17);
+      target.mana = 0;
+      target.statuses.push({ kind: 'shield', amount: shield, remaining: flow.shieldDuration });
+      this.events.push({ type: 'flowShield', unitId: target.id, amount: shield });
+    }
+    // Shields (Barrier, Flow) soak it up first.
     let left = amount;
     for (const s of target.statuses) {
       if (s.kind !== 'shield' || left <= 0) continue;
