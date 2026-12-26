@@ -1,6 +1,6 @@
 # 1v1me
 
-A 1v1 MOBA-style web game: PixiJS client and an authoritative Colyseus server, written in
+A 1v1 MOBA-style web game: a three.js 3D client and an authoritative Colyseus server, written in
 TypeScript and sharing one simulation.
 
 ```bash
@@ -38,6 +38,7 @@ port 2568), and `PORT` to change the server port.
 | Space (or F1) | Center on your champion; hold to keep following it, release to free the camera again |
 | Y | Lock or unlock the camera |
 | Screen edge, arrow keys, middle-button drag | Pan the free camera |
+| Mouse wheel | Zoom in and out (from LoL's default distance down to 60% of it) |
 
 The camera works like LoL's (Controls and Hotkeys on the LoL wiki). It starts **free** by
 default; Settings → "Camera at start" switches that, like LoL's Default Camera Mode. A
@@ -329,15 +330,8 @@ Wayfinder.
   is edge to edge, so 550 range reaches 680 between centers. Skillshot range is measured
   from the caster's center.
 - **Skillshots in 3D.** Missiles fly at waist height (`MISSILE_HEIGHT`) and cast a shadow
-  on the floor that is as wide as they hit, so you can dodge the shadow. They are sorted
-  with the units by depth, so one passing behind you is drawn behind you. Because the
-  camera draws champions tall, a missile passing behind a champion would show up across
-  its head; so for skillshots a champion's hitbox reaches only 25 units behind it (up the
-  screen, `CHAMPION_BACK_RADIUS`) instead of 65. The deepest hit is drawn at the
-  shoulders, and a missile drawn at the head flies over. The full radius still counts in
-  front and to the sides, and minions keep their full circle. Both players see the map
-  turned the same way, so this is fair. This is a departure from LoL, whose hitboxes are
-  plain circles on the ground.
+  on the floor that is as wide as they hit, so you can dodge the shadow. Hitboxes are
+  plain circles on the ground, the same from every side, as in LoL.
 - **Abilities.** Champions have Q/W/E/R slots holding data-driven abilities: `skillshot`
   (stops at the first enemy or pierces, with on-hit effects such as cooldown refunds and
   marks), `blink` (with an optional homing bolt), `shadow` (a placeable copy that mimics
@@ -346,16 +340,17 @@ Wayfinder.
   the caster for their cast time; abilities with no cast time are instant. Statuses cover
   marks, attack-speed stacks, slows and untargetability. As in LoL, only your own aim
   indicators are drawn; enemy casts show no indicator, so you dodge the missile itself.
-- **Camera.** The sim's lane runs straight along x; the camera turns it 45°
-  (`VIEW_ROTATION`) so it reads diagonally like LoL's mid lane, then squashes the ground
-  vertically (`TILT`) to fake LoL's angled camera, while units stay upright. Clicks map
-  back through the same transform, so gameplay is unaffected.
-- **Size and framing.** Champions are drawn 170 units tall, Ezreal's selection height on
-  the LoL wiki, so ranges look the right size next to them: the 550 attack range is about
-  3.5 champion heights. Minions stand about 100 and turrets about 450 (`MODEL_HEIGHT` in
-  `src/client/theme.ts`). The camera fits 1500 world units into the screen height
-  (`VIEW_HEIGHT_UNITS`), so a 1200-range skillshot reaches close to the edge of a 16:9
-  screen, as in LoL. Health bars and names stay the same pixel size at any window size.
+- **Camera.** A perspective camera like LoL's: it looks down at 56° through a 40° lens
+  (`PITCH`, `FOV` in `src/client/camera.ts`). The sim's lane runs straight along x; the
+  camera is turned 45° (`VIEW_ROTATION`) so it reads diagonally like LoL's mid lane. Clicks
+  are rays from the camera onto the floor, and clicking anywhere on an enemy's body (its
+  head included) targets it. The mouse wheel zooms.
+- **Size and framing.** Champions are modeled 170 units tall, Ezreal's selection height on
+  the LoL wiki, so ranges look the right size next to them. Minions stand about 100 and
+  turrets about 450 (`MODEL_HEIGHT` in `src/client/theme.ts`). Fully zoomed out, 1500
+  world units fit the screen height where the camera looks (`VIEW_HEIGHT_UNITS`), so a
+  1200-range skillshot reaches close to the edge of a 16:9 screen, as in LoL. Health bars
+  and names stay the same pixel size at any window size or zoom.
 
 All numbers are in [`src/sim/defs.ts`](src/sim/defs.ts).
 
@@ -368,7 +363,12 @@ src/sim/      pure game rules (no DOM/Pixi), shared by server and client
   lane.ts     turrets, minion waves and LoL's minion/turret targeting rules
   bot.ts      practice bot: plays any champion through normal commands (see below)
 src/net/      wire protocol (messages, snapshots, validation) and the Authority (server game logic)
-src/client/   PixiJS rendering, camera, input, HUD
+src/client/   rendering, camera, input, HUD
+  renderer.ts the 3D scene (three.js) plus a Pixi overlay for health bars and combat text
+  camera.ts   LoL-style perspective camera: follow, free pan, per-side offset, zoom
+  overlay.ts  health bars and labels pinned above 3D models
+  three/      map, unit models, missiles, and the floor painter for rings and aim indicators
+  hud.ts      the HUD (Pixi, drawn on a transparent canvas over the 3D one)
   session.ts  where state comes from: OfflineSession (local World) or OnlineSession (server)
   prediction.ts  client-side prediction and reconciliation for your own champion
 server/       Colyseus server and the DuelRoom

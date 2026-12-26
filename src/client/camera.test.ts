@@ -1,37 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import {
-  CHAMPION_BACK_RADIUS,
-  FOUNTAINS,
-  LANE_Y,
-  MISSILE_HEIGHT,
-  SHADEBLADE,
-  WAYFINDER,
-  WORLD_SIZE,
-  type SkillshotAbility,
-} from '../sim/defs';
-import { Camera, TILT } from './camera';
-import { bodyRadius } from './theme';
+import { FOUNTAINS, LANE_Y, WORLD_SIZE } from '../sim/defs';
+import { Camera, MIN_ZOOM, SIDE_OFFSET } from './camera';
 
 describe('Camera', () => {
   const camera = new Camera({ x: WORLD_SIZE.width / 2, y: LANE_Y });
   camera.resize(1600, 900);
 
-  it('maps a click back to the exact world point it shows', () => {
-    for (const p of [{ x: 3900, y: 600 }, { x: 4400, y: 1000 }, FOUNTAINS.blue]) {
+  it('maps a click back to the exact ground point it shows', () => {
+    for (const p of [{ x: 3900, y: 600 }, { x: 4400, y: 1000 }, { x: 4000, y: LANE_Y }]) {
       const back = camera.screenToWorld(camera.worldToScreen(p));
-      expect(back.x).toBeCloseTo(p.x, 6);
-      expect(back.y).toBeCloseTo(p.y, 6);
+      expect(back.x).toBeCloseTo(p.x, 3);
+      expect(back.y).toBeCloseTo(p.y, 3);
     }
   });
 
+  it('looks at its target from LoL’s angle: the target sits at the center, and things farther up the screen are smaller', () => {
+    expect(camera.worldToScreen({ x: camera.x, y: camera.y })).toEqual({ x: expect.closeTo(800, 6), y: expect.closeTo(450, 6) });
+    // A 1500-unit stretch across the screen at the center fills the screen height.
+    expect(camera.pixelsPerUnit).toBeCloseTo(900 / 1500, 6);
+    // Perspective: the same ground length looks shorter farther away.
+    const width = (y: number) => {
+      const a = camera.screenToWorld({ x: 700, y });
+      const b = camera.screenToWorld({ x: 900, y });
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    expect(width(100)).toBeGreaterThan(width(800));
+    // Something standing up shows above its feet.
+    const feet = camera.worldToScreen({ x: 4000, y: LANE_Y });
+    const head = camera.worldToScreen({ x: 4000, y: LANE_Y }, 170);
+    expect(head.y).toBeLessThan(feet.y - 50);
+  });
+
   it('draws the lane diagonally: blue base bottom left, red base top right', () => {
-    const blue = camera.worldToScreen(FOUNTAINS.blue);
-    const red = camera.worldToScreen(FOUNTAINS.red);
-    expect(blue.x).toBeLessThan(red.x);
-    expect(blue.y).toBeGreaterThan(red.y);
-    const lane = camera.dirToScreen({ x: 1, y: 0 });
+    const cam = new Camera({ x: WORLD_SIZE.width / 2, y: LANE_Y });
+    cam.resize(1600, 900);
+    const blueSide = cam.worldToScreen({ x: 3300, y: LANE_Y });
+    const redSide = cam.worldToScreen({ x: 4700, y: LANE_Y });
+    expect(blueSide.x).toBeLessThan(redSide.x);
+    expect(blueSide.y).toBeGreaterThan(redSide.y);
+    const lane = cam.dirToScreen({ x: 1, y: 0 });
     expect(lane.x).toBeGreaterThan(0.5);
     expect(lane.y).toBeLessThan(-0.5);
+    expect(FOUNTAINS.blue.x).toBeLessThan(FOUNTAINS.red.x);
   });
 
   it('free camera pans with the screen edge and arrow keys, and follows when told to', () => {
@@ -41,15 +51,21 @@ describe('Camera', () => {
     cam.update(0.1, null, still);
     expect({ x: cam.x, y: cam.y }).toEqual({ x: 4000, y: LANE_Y });
 
-    // Mouse on the right edge: the view slides right on screen.
+    // Mouse on the right edge: the view slides right on screen, by exactly the pan distance.
     const before = cam.worldToScreen({ x: 4000, y: LANE_Y });
     cam.update(0.1, null, { ...still, mouse: { x: 1599, y: 450 } });
     const after = cam.worldToScreen({ x: 4000, y: LANE_Y });
-    expect(after.x).toBeCloseTo(before.x - 140, 6); // 1400 px/s for 0.1 s
-    expect(after.y).toBeCloseTo(before.y, 6);
+    expect(after.x).toBeCloseTo(before.x - 140, 3); // 1400 px/s for 0.1 s
+    expect(after.y).toBeCloseTo(before.y, 3);
 
-    cam.update(0.1, null, { ...still, keys: { x: 0, y: -1 } }); // up arrow
-    expect(cam.worldToScreen({ x: 4000, y: LANE_Y }).y).toBeCloseTo(after.y + 140, 6);
+    // Up arrow: the ground at the center slides straight down the screen, by about the pan
+    // distance (perspective stretches it a little).
+    const center = cam.screenToWorld({ x: 800, y: 450 });
+    cam.update(0.1, null, { ...still, keys: { x: 0, y: -1 } });
+    const up = cam.worldToScreen(center);
+    expect(up.y - 450).toBeGreaterThan(110);
+    expect(up.y - 450).toBeLessThan(170);
+    expect(up.x).toBeCloseTo(800, 3);
 
     cam.update(0.1, { x: 1000, y: 700 }, still);
     expect({ x: cam.x, y: cam.y }).toEqual({ x: 1000, y: 700 });
@@ -63,23 +79,31 @@ describe('Camera', () => {
       const champ = { x: 4000, y: LANE_Y };
       cam.centerOn(champ);
       const s = cam.worldToScreen(champ);
-      const fromCenter = Math.hypot(s.x - 800, s.y - 450);
-      expect(fromCenter).toBeCloseTo(0.17 * 900, 6);
+      expect(Math.hypot(s.x - 800, s.y - 450)).toBeCloseTo(SIDE_OFFSET * 900, 3);
       if (team === 'blue') expect([s.x < 800, s.y > 450]).toEqual([true, true]);
       else expect([s.x > 800, s.y < 450]).toEqual([true, true]);
     }
     const fixed = new Camera({ x: 0, y: 0 });
     fixed.resize(1600, 900);
     fixed.centerOn({ x: 4000, y: LANE_Y });
-    expect(fixed.worldToScreen({ x: 4000, y: LANE_Y })).toEqual({ x: 800, y: 450 });
+    const s = fixed.worldToScreen({ x: 4000, y: LANE_Y });
+    expect(s.x).toBeCloseTo(800, 6);
+    expect(s.y).toBeCloseTo(450, 6);
   });
 
-  it('the deepest skillshot hit on a champion is drawn at the shoulders, never across the head', () => {
-    // Champion bodies are drawn 2 body radii tall to the shoulders; the head sits above.
-    const shoulders = 2 * bodyRadius(WAYFINDER);
-    for (const q of [WAYFINDER.abilities.Q, SHADEBLADE.abilities.Q] as SkillshotAbility[]) {
-      const deepest = (CHAMPION_BACK_RADIUS + q.width / 2) * TILT + MISSILE_HEIGHT;
-      expect(deepest).toBeLessThan(shoulders);
-    }
+  it('mouse-wheel zoom stays between LoL-like limits and keeps clicks exact', () => {
+    const cam = new Camera({ x: 4000, y: LANE_Y });
+    cam.resize(1600, 900);
+    const far = cam.distance;
+    cam.zoomBy(-100);
+    expect(cam.zoomLevel).toBe(MIN_ZOOM);
+    expect(cam.distance).toBeCloseTo(far * MIN_ZOOM, 6);
+    cam.zoomBy(100);
+    expect(cam.zoomLevel).toBe(1);
+    cam.zoomBy(-2);
+    const p = { x: 4100, y: 900 };
+    const back = cam.screenToWorld(cam.worldToScreen(p));
+    expect(back.x).toBeCloseTo(p.x, 3);
+    expect(back.y).toBeCloseTo(p.y, 3);
   });
 });

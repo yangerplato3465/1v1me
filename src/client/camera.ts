@@ -1,19 +1,26 @@
-import type { Container } from 'pixi.js';
-import { VIEW_ROTATION, WORLD_SIZE } from '../sim/defs';
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
+import { WORLD_SIZE } from '../sim/defs';
 import { clamp, type Vec } from '../sim/math';
 
 /**
- * Vertical squash applied to the ground plane. It fakes LoL's tilted camera: range circles
- * and skillshot lanes read as ellipses on the floor, while units stay upright.
+ * How the map is turned on screen, the same for both players. The sim's lane runs along +x;
+ * turning it 45° puts the blue base bottom-left and the red base top-right, like LoL's mid lane.
  */
-export const TILT = 0.78;
+export const VIEW_ROTATION = -Math.PI / 4;
+
+/** LoL's camera looks down at about 56° from the horizon, through a narrow lens. */
+export const PITCH = MathUtils.degToRad(56);
+export const FOV = 40;
 
 /**
- * World units that fit the screen's height before the tilt. It frames the game like LoL's
- * default camera: a champion is about a ninth of the screen tall, and a 1200-range
- * skillshot from the center reaches close to the edge of a 16:9 screen.
+ * World units that fit the screen's height at the point the camera looks at (fully zoomed
+ * out, LoL's default). It frames the game like LoL: a 1200-range skillshot from the center
+ * reaches close to the edge of a 16:9 screen.
  */
 const VIEW_HEIGHT_UNITS = 1500;
+/** Mouse-wheel zoom: how close the camera may come, as a fraction of the default distance. */
+export const MIN_ZOOM = 0.6;
+const ZOOM_STEP = 0.1;
 
 const EDGE_PX = 24;
 /** Screen pixels per second for edge and arrow-key panning. */
@@ -29,9 +36,9 @@ export interface PanInput {
   drag: Vec;
 }
 
-const COS = Math.cos(VIEW_ROTATION);
-const SIN = Math.sin(VIEW_ROTATION);
-const rotate = (v: Vec, cos: number, sin: number): Vec => ({ x: v.x * cos - v.y * sin, y: v.x * sin + v.y * cos });
+/** On the ground (sim coordinates): the direction that points up the screen, and the one pointing right. */
+const FORWARD: Vec = { x: -Math.sin(VIEW_ROTATION), y: -Math.cos(VIEW_ROTATION) };
+const RIGHT: Vec = { x: Math.cos(VIEW_ROTATION), y: -Math.sin(VIEW_ROTATION) };
 
 /**
  * LoL's "Per-Side Offset" lock: the view sits this far (as a fraction of the screen height)
@@ -39,28 +46,56 @@ const rotate = (v: Vec, cos: number, sin: number): Vec => ({ x: v.x * cos - v.y 
  */
 export const SIDE_OFFSET = 0.17;
 
+/**
+ * The sim plays on a flat 2D ground (x, y). In three.js that ground is the XZ plane:
+ * sim (x, y) at height h is three's (x, h, y).
+ */
+export const toThree = (p: Vec, height = 0, out = new Vector3()): Vector3 => out.set(p.x, height, p.y);
+
+const scratch = new Vector3();
+
 export class Camera {
+  /** The ground point the camera looks at, in sim coordinates. */
   x: number;
   y: number;
-  zoom = 1;
+  /** Mouse-wheel zoom, from MIN_ZOOM (close) to 1 (LoL's default, fully out). */
+  zoomLevel = 1;
   locked = true;
-  /** Where the view centers relative to a followed champion, in world units along the screen. Zero = dead center. */
-  private followOffset: Vec = { x: 0, y: 0 };
-  /** World direction toward the enemy base, for the per-side offset; null = centered. */
-  private ahead: Vec | null = null;
   viewW = 1;
   viewH = 1;
+  readonly three = new PerspectiveCamera(FOV, 1, 10, 20000);
+  /** World direction toward the enemy base, for the per-side offset; null = centered. */
+  private ahead: Vec | null = null;
 
   constructor(start: Vec) {
     this.x = start.x;
     this.y = start.y;
+    this.sync();
+  }
+
+  /** Distance from the camera to the point it looks at. */
+  get distance(): number {
+    return (VIEW_HEIGHT_UNITS / (2 * Math.tan(MathUtils.degToRad(FOV) / 2))) * this.zoomLevel;
+  }
+
+  /** Screen pixels per world unit at the point the camera looks at. */
+  get pixelsPerUnit(): number {
+    return this.viewH / (VIEW_HEIGHT_UNITS * this.zoomLevel);
   }
 
   resize(w: number, h: number): void {
+    if (w === this.viewW && h === this.viewH) return;
     this.viewW = w;
     this.viewH = h;
-    this.zoom = clamp(h / VIEW_HEIGHT_UNITS, 0.4, 1);
-    this.updateFollowOffset();
+    this.three.aspect = w / h;
+    this.three.updateProjectionMatrix();
+    this.sync();
+  }
+
+  /** Mouse wheel: positive `steps` zooms out, negative zooms in. */
+  zoomBy(steps: number): void {
+    this.zoomLevel = clamp(this.zoomLevel + steps * ZOOM_STEP, MIN_ZOOM, 1);
+    this.sync();
   }
 
   /**
@@ -70,51 +105,30 @@ export class Camera {
    */
   setSideOffset(towardEnemy: Vec | null): void {
     this.ahead = towardEnemy;
-    this.updateFollowOffset();
   }
 
-  private updateFollowOffset(): void {
-    if (!this.ahead) {
-      this.followOffset = { x: 0, y: 0 };
-      return;
-    }
-    const dir = this.dirToScreen(this.ahead);
-    const px = SIDE_OFFSET * this.viewH;
-    this.followOffset = this.screenDeltaToWorld(dir.x * px, dir.y * px);
+  /** Where a world point at `height` above the ground shows on screen, in CSS pixels. */
+  worldToScreen(p: Vec, height = 0): Vec {
+    const v = toThree(p, height, scratch).project(this.three);
+    return { x: ((v.x + 1) / 2) * this.viewW, y: ((1 - v.y) / 2) * this.viewH };
   }
 
-  worldToScreen(p: Vec): Vec {
-    const r = rotate({ x: p.x - this.x, y: p.y - this.y }, COS, SIN);
-    return {
-      x: r.x * this.zoom + this.viewW / 2,
-      y: r.y * this.zoom * TILT + this.viewH / 2,
-    };
-  }
-
+  /** The ground point under a screen point: a ray from the camera through it, onto the floor. */
   screenToWorld(s: Vec): Vec {
-    const r = { x: (s.x - this.viewW / 2) / this.zoom, y: (s.y - this.viewH / 2) / (this.zoom * TILT) };
-    const d = rotate(r, COS, -SIN);
-    return { x: d.x + this.x, y: d.y + this.y };
+    const ndc = scratch.set((s.x / this.viewW) * 2 - 1, 1 - (s.y / this.viewH) * 2, 0.5).unproject(this.three);
+    const origin = this.three.position;
+    const dir = ndc.sub(origin);
+    // The camera always looks down, so every ray on screen reaches the floor; keep it finite anyway.
+    const t = origin.y / Math.max(-dir.y, 1e-6);
+    return { x: origin.x + dir.x * t, y: origin.z + dir.z * t };
   }
 
-  /** A world direction as it appears on screen (turned and squashed), normalized. */
+  /** A world direction as it appears on screen at the point the camera looks at, normalized. */
   dirToScreen(v: Vec): Vec {
-    const r = rotate(v, COS, SIN);
-    const s = { x: r.x, y: r.y * TILT };
-    const l = Math.hypot(s.x, s.y);
-    return l > 1e-9 ? { x: s.x / l, y: s.y / l } : { x: 0, y: 0 };
-  }
-
-  /**
-   * Places a world-space layer: `turned` holds children drawn in world coordinates and is
-   * rotated around the camera; `view` (its parent) applies zoom and tilt on screen.
-   */
-  applyTo(view: Container, turned: Container): void {
-    view.position.set(this.viewW / 2, this.viewH / 2);
-    view.scale.set(this.zoom, this.zoom * TILT);
-    turned.rotation = VIEW_ROTATION;
-    turned.pivot.set(this.x, this.y);
-    turned.position.set(0, 0);
+    const from = this.worldToScreen({ x: this.x, y: this.y });
+    const to = this.worldToScreen({ x: this.x + v.x * 100, y: this.y + v.y * 100 });
+    const l = Math.hypot(to.x - from.x, to.y - from.y);
+    return l > 1e-9 ? { x: (to.x - from.x) / l, y: (to.y - from.y) / l } : { x: 0, y: 0 };
   }
 
   /**
@@ -133,24 +147,44 @@ export class Camera {
       const dy = clamp(edgeY + keys.y, -1, 1) * PAN_SPEED * dt + drag.y;
       this.panScreen(dx, dy);
     }
-    this.x = clamp(this.x, 0, WORLD_SIZE.width);
-    this.y = clamp(this.y, 0, WORLD_SIZE.height);
   }
 
-  /** Moves the view by screen pixels, along the screen's axes (turned relative to the world's). */
+  /**
+   * Moves the view by screen pixels, along the screen's axes (turned relative to the world's).
+   * Sideways it is exact; up and down it is measured at the point the camera looks at.
+   */
   panScreen(dx: number, dy: number): void {
-    const pan = this.screenDeltaToWorld(dx, dy);
-    this.x += pan.x;
-    this.y += pan.y;
+    if (dx === 0 && dy === 0) return;
+    const units = 1 / this.pixelsPerUnit;
+    // The floor is tilted away from the camera, so a pixel up the screen covers more ground.
+    const along = (-dy * units) / Math.sin(PITCH);
+    this.moveTo(this.x + RIGHT.x * dx * units + FORWARD.x * along, this.y + RIGHT.y * dx * units + FORWARD.y * along);
   }
 
   /** Puts a champion where the lock mode wants it: centered, or offset toward the enemy base. */
   centerOn(p: Vec): void {
-    this.x = clamp(p.x + this.followOffset.x, 0, WORLD_SIZE.width);
-    this.y = clamp(p.y + this.followOffset.y, 0, WORLD_SIZE.height);
+    this.moveTo(p.x, p.y);
+    if (!this.ahead) return;
+    // Look past the champion so it shows SIDE_OFFSET of the screen height from the center,
+    // toward its own side. Measured on screen, so it holds under perspective.
+    const dir = this.dirToScreen(this.ahead);
+    const px = SIDE_OFFSET * this.viewH;
+    const under = this.screenToWorld({ x: this.viewW / 2 - dir.x * px, y: this.viewH / 2 - dir.y * px });
+    this.moveTo(2 * p.x - under.x, 2 * p.y - under.y);
   }
 
-  private screenDeltaToWorld(dx: number, dy: number): Vec {
-    return rotate({ x: dx / this.zoom, y: dy / (this.zoom * TILT) }, COS, -SIN);
+  private moveTo(x: number, y: number): void {
+    this.x = clamp(x, 0, WORLD_SIZE.width);
+    this.y = clamp(y, 0, WORLD_SIZE.height);
+    this.sync();
+  }
+
+  /** Places the three.js camera: behind and above the look-at point, pitched down at it. */
+  private sync(): void {
+    const d = this.distance;
+    const back = d * Math.cos(PITCH);
+    this.three.position.set(this.x - FORWARD.x * back, d * Math.sin(PITCH), this.y - FORWARD.y * back);
+    this.three.lookAt(this.x, 0, this.y);
+    this.three.updateMatrixWorld();
   }
 }

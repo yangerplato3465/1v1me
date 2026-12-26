@@ -41,7 +41,7 @@ export const teamLight = (team: Team): number => (team === 'blue' ? COLORS.blueL
  */
 export const MODEL_HEIGHT = { champion: 170, minion: 100, turret: 450 };
 
-/** Each figure's height in units of its bodyRadius, as drawn in renderer.ts. */
+/** Each model's height in units of its bodyRadius (how slim it is), as built in three/models.ts. */
 const HEIGHT_IN_RADII = { champion: 2.65, minion: 2.3, turret: 5.9 };
 /** Hitbox radius of the reference unit of each kind (melee minion for minions). */
 const REFERENCE_RADIUS = { champion: 65, minion: 48, turret: 88.4 };
@@ -55,8 +55,11 @@ export const bodyRadius = (def: ChampionDef): number => {
   return (MODEL_HEIGHT[kind] / HEIGHT_IN_RADII[kind]) * (def.radius / REFERENCE_RADIUS[kind]);
 };
 
-/** How far above its feet a unit is drawn (and clickable), in units of bodyRadius. */
-export const bodyHeight = (def: ChampionDef): number => (def.kind === 'turret' ? 5.2 : def.kind === 'minion' ? 2.4 : 3);
+/** How tall a unit's model stands, in world units: its head, or a turret's crystal. */
+export const modelHeight = (def: ChampionDef): number => {
+  const kind = def.kind ?? 'champion';
+  return MODEL_HEIGHT[kind] * (def.radius / REFERENCE_RADIUS[kind]);
+};
 
 /** Health bar colors seen from the player's side. */
 export const hpColor = (allied: boolean, isPlayer: boolean): number =>

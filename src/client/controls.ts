@@ -3,7 +3,7 @@ import type { Vec } from '../sim/math';
 import type { GameView, PlayerCommand, Unit } from '../sim/world';
 import type { Camera } from './camera';
 import { castModeFor, type Settings } from './settings';
-import { bodyHeight, bodyRadius } from './theme';
+import { bodyRadius, modelHeight } from './theme';
 
 export type MarkerKind = 'move' | 'attack';
 
@@ -43,6 +43,15 @@ export class Controls {
   ) {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+    // LoL's mouse-wheel zoom: scroll down to zoom out, up to zoom in.
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        if (e.deltaY !== 0) this.camera.zoomBy(Math.sign(e.deltaY));
+      },
+      { passive: false },
+    );
     window.addEventListener('mousemove', (e) => {
       this.mouse = { x: e.clientX, y: e.clientY };
       this.mouseInWindow = true;
@@ -174,7 +183,7 @@ export class Controls {
     // Summoner spells always quick cast at the cursor, like LoL's default for them.
     const summoner = SUMMONER_KEYS[e.code];
     if (summoner) {
-      // Over an enemy's body (often its head, drawn far above its feet), aim at that enemy.
+      // Over an enemy's body (often its head, above its feet), aim at that enemy.
       const hovered = this.pickEnemy();
       this.send({ type: 'summoner', slot: summoner, target: hovered ? { ...hovered.pos } : this.mouseWorld });
       return;
@@ -244,7 +253,11 @@ export class Controls {
     if (withMarker) this.onMarker(target, 'move');
   }
 
-  /** Hit-tests the upright body on screen, not just the footprint, so clicking a champion's head works. */
+  /**
+   * Hit-tests each enemy's body as it stands on screen, not just its footprint, so clicking a
+   * champion's head works: a capsule from its feet to the top of its model, a bit wider than
+   * the body.
+   */
   private pickEnemy(): Unit | null {
     const player = this.player;
     if (!player) return null;
@@ -253,12 +266,12 @@ export class Controls {
     for (const u of this.view.units.values()) {
       if (u.team === player.team || !this.view.isAlive(u)) continue;
       if (this.championsOnly && u.def.kind && u.def.kind !== 'champion') continue;
-      const s = this.camera.worldToScreen(u.pos);
-      const r = bodyRadius(u.def) * this.camera.zoom;
-      const dx = Math.abs(this.mouse.x - s.x);
-      const h = bodyHeight(u.def);
-      if (dx > r * 1.1 || this.mouse.y < s.y - r * h || this.mouse.y > s.y + r * 0.6) continue;
-      const d = dx + Math.abs(this.mouse.y - (s.y - r * h * 0.4));
+      const feet = this.camera.worldToScreen(u.pos);
+      const head = this.camera.worldToScreen(u.pos, modelHeight(u.def));
+      const side = this.camera.worldToScreen({ x: u.pos.x + bodyRadius(u.def), y: u.pos.y });
+      const r = Math.max(Math.hypot(side.x - feet.x, side.y - feet.y) * 1.25, 10);
+      const d = distanceToSegment(this.mouse, feet, head);
+      if (d > r) continue;
       if (d < bestDist) {
         best = u;
         bestDist = d;
@@ -266,4 +279,12 @@ export class Controls {
     }
     return best;
   }
+}
+
+function distanceToSegment(p: Vec, a: Vec, b: Vec): number {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const l2 = abx * abx + aby * aby;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2)) : 0;
+  return Math.hypot(p.x - (a.x + abx * t), p.y - (a.y + aby * t));
 }

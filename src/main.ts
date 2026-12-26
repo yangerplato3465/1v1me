@@ -1,4 +1,5 @@
 import { Application } from 'pixi.js';
+import { WebGLRenderer } from 'three';
 import { Camera } from './client/camera';
 import { Controls } from './client/controls';
 import { showEndScreen } from './client/endScreen';
@@ -50,15 +51,23 @@ function setupChampionSelect(settings: Settings): void {
 }
 
 async function runGame(session: Session, settings: Settings): Promise<void> {
+  const resolution = Math.min(window.devicePixelRatio, 2);
+  // Two layers: three.js draws the 3D world, and a transparent Pixi canvas on top draws the
+  // HUD, health bars and combat text. Input goes to the top canvas.
+  const gl = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  gl.setPixelRatio(resolution);
+  gl.setSize(window.innerWidth, window.innerHeight);
+  gl.domElement.id = 'world';
   const app = new Application();
   await app.init({
-    background: 0x0d1a12,
+    backgroundAlpha: 0,
     resizeTo: window,
     antialias: true,
     autoDensity: true,
-    resolution: Math.min(window.devicePixelRatio, 2),
+    resolution,
   });
-  document.getElementById('app')!.appendChild(app.canvas);
+  app.canvas.id = 'overlay';
+  document.getElementById('app')!.append(gl.domElement, app.canvas);
   const fullscreenButton = document.getElementById('fullscreen-game') as HTMLButtonElement;
   fullscreenButton.hidden = false;
   setupFullscreenButton(fullscreenButton);
@@ -77,7 +86,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     (pos, kind) => renderer.addMarker(pos, kind),
     settings,
   );
-  const renderer = new Renderer(app.stage, session.view, camera, controls, session.playerId);
+  const renderer = new Renderer(gl, app.stage, session.view, camera, controls, session.playerId);
   const modes = ABILITY_SLOTS.map((slot) => `${slot}: ${CAST_MODES.find((m) => m.value === castModeFor(settings, slot))!.label}`);
   const hud = new Hud(`${session.note}\n${modes.join('  ')}`, (slot) => session.send({ type: 'levelUp', slot }));
   app.stage.addChild(hud.root);
@@ -99,6 +108,9 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
 
   app.ticker.add((ticker) => {
     const dt = Math.min(ticker.deltaMS / 1000, 0.25);
+    if (gl.domElement.clientWidth !== app.screen.width || gl.domElement.clientHeight !== app.screen.height) {
+      gl.setSize(app.screen.width, app.screen.height);
+    }
     camera.resize(app.screen.width, app.screen.height);
     controls.update(dt);
 

@@ -6,7 +6,8 @@
     <title>1v1me</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1a12; user-select: none; }
-      #app canvas { display: block; }
+      #app canvas { display: block; position: fixed; inset: 0; }
+      #app #world { pointer-events: none; }
       #menu {
         position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center;
         font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #f4f1e8;

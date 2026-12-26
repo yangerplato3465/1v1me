@@ -17,10 +17,12 @@
     "@colyseus/core": "^0.18.18",
     "@colyseus/sdk": "^0.18.5",
     "@colyseus/ws-transport": "^0.18.4",
-    "pixi.js": "^8.22.0"
+    "pixi.js": "^8.22.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "@types/three": "^0.188.0",
     "concurrently": "^10.0.6",
     "happy-dom": "^21.0.1",
     "tsx": "^4.23.15",
