@@ -3,6 +3,7 @@ import { clamp } from '../sim/math';
 import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, SUMMONERS, SUMMONER_SLOTS, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilityDef, type AbilitySlot } from '../sim/defs';
 import { attackSpeedOf, canRankUp, shieldOf, type Unit } from '../sim/world';
 import { VERSION } from '../net/version';
+import { t, tName } from './i18n';
 import { COLORS, FONT, MONO, SUMMONER_COLORS, resourceColor } from './theme';
 
 export interface HudInfo {
@@ -22,19 +23,6 @@ export interface HudInfo {
   /** Big notice under the score, e.g. the room code while waiting for a friend. */
   banner: string | null;
 }
-
-const HELP = [
-  'RMB      move / attack  (hold to keep moving)',
-  'A + LMB  attack-move',
-  'Q W E R  cast (modes below; RMB cancels aiming)',
-  'D F      summoner spells (set in Settings)',
-  'S        stop (and pause auto-attack until your next order)',
-  '`        hold: target champions only',
-  'Ctrl/Alt + Q W E R   level up an ability (or click +); Ctrl+W needs full screen',
-  'Space    hold to follow your champion (F1 too)',
-  'Y        lock / unlock camera',
-  'Arrows / screen edge / middle-drag   pan the camera',
-].join('\n');
 
 const SLOT = 64;
 const SLOT_GAP = 10;
@@ -74,25 +62,26 @@ interface SlotLabels {
 }
 
 function describeReach(a: AbilityDef): string {
+  const r = t().reach;
   switch (a.kind) {
     case 'skillshot':
-      return a.range >= 5000 ? 'global' : `${a.range} range`;
+      return a.range >= 5000 ? r.global : r.range(a.range);
     case 'blink':
-      return `${a.range} blink`;
+      return r.blink(a.range);
     case 'shadow':
-      return `${a.range} shadow · recast to swap`;
+      return r.shadow(a.range);
     case 'area':
-      return `${a.radius} radius`;
+      return r.radius(a.radius);
     case 'deathMark':
-      return `${a.range} targeted · recast to swap`;
+      return r.targeted(a.range);
     case 'steelTempest':
-      return `${a.range} thrust · 3rd: ${a.tornado.range} whirlwind`;
+      return r.thrust(a.range, a.tornado.range);
     case 'windWall':
-      return `blocks missiles ${a.duration} s`;
+      return r.wall(a.duration);
     case 'sweepingBlade':
-      return `${a.range} dash through a target`;
+      return r.dash(a.range);
     case 'lastBreath':
-      return `${a.range} · needs an airborne enemy`;
+      return r.airborne(a.range);
   }
 }
 
@@ -103,7 +92,6 @@ export class Hud {
   private readonly summonerSlots: Record<SummonerSlot, SummonerLabels>;
   private readonly abilityInfo = label(13, { color: COLORS.muted });
   private readonly attackState = label(13);
-  private readonly help = label(13, { mono: true, color: 0xd6dcd8 });
   private readonly info = label(13, { mono: true, color: COLORS.muted });
   private readonly score = label(22, { bold: true, color: COLORS.gold });
   private readonly farm = label(15, { bold: true, color: COLORS.text });
@@ -119,22 +107,20 @@ export class Hud {
   private readonly manaText = label(11, { bold: true });
   private readonly manaRegen = label(11, { bold: true, color: 0xc6dcff });
 
-  constructor(note: string, onLevelUp: (slot: AbilitySlot) => void) {
-    this.help.text = note ? `${HELP}\n\n${note}` : HELP;
-    this.help.position.set(16, 14);
+  constructor(onLevelUp: (slot: AbilitySlot) => void) {
     this.info.anchor.set(1, 0);
     this.score.anchor.set(0.5, 0);
     this.farm.anchor.set(0.5, 0);
     this.goal.anchor.set(0.5, 0);
     this.banner.anchor.set(0.5, 0);
     this.bannerNote.anchor.set(0.5, 0);
-    this.goal.text = `Win: first blood · first turret · first to ${CS_TO_WIN} CS`;
+    this.goal.text = t().hud.goal(CS_TO_WIN);
     this.level.anchor.set(0.5);
     this.points.anchor.set(0.5, 1);
     for (const t of [this.hpText, this.manaText]) t.anchor.set(0.5);
     for (const t of [this.hpRegen, this.manaRegen]) t.anchor.set(1, 0.5);
     this.root.addChild(
-      this.panel, this.abilityInfo, this.attackState, this.help, this.info, this.score, this.farm, this.goal, this.level, this.points,
+      this.panel, this.abilityInfo, this.attackState, this.info, this.score, this.farm, this.goal, this.level, this.points,
       this.hpText, this.hpRegen, this.manaText, this.manaRegen, this.banner, this.bannerNote,
     );
     const slots = {} as Record<AbilitySlot, SlotLabels>;
@@ -264,7 +250,7 @@ export class Hud {
       }
     });
 
-    this.points.text = player.skillPoints > 0 ? `${player.skillPoints} skill point${player.skillPoints > 1 ? 's' : ''} to spend` : '';
+    this.points.text = player.skillPoints > 0 ? t().hud.skillPoints(player.skillPoints) : '';
     this.points.position.set(px + PANEL_W / 2, py - PLUS - 12);
 
     const shownSlot = info.aiming ?? ABILITY_SLOTS.find((slot) => player.def.abilities[slot]);
@@ -272,9 +258,9 @@ export class Hud {
     const shownRank = shownSlot ? Math.max(1, player.ranks[shownSlot]) : 1;
     const reach = !shown ? '' : describeReach(shown);
     const manaCost = shown ? atRank(shown.manaCost, shownRank) : 0;
-    const cost = manaCost > 0 ? ` · ${manaCost} ${player.def.resource ?? 'mana'}` : '';
-    const learned = shownSlot && player.ranks[shownSlot] > 0 ? `rank ${player.ranks[shownSlot]}` : 'not learned';
-    this.abilityInfo.text = shown ? `${shownSlot} · ${shown.name} (${learned}) · ${reach} · ${atRank(shown.cooldown, shownRank)}s${cost}` : '';
+    const cost = manaCost > 0 ? ` · ${manaCost} ${t().resources[player.def.resource ?? 'mana']}` : '';
+    const learned = shownSlot && player.ranks[shownSlot] > 0 ? t().hud.rank(player.ranks[shownSlot]) : t().hud.notLearned;
+    this.abilityInfo.text = shown ? `${shownSlot} · ${tName(shown.name)} (${learned}) · ${reach} · ${atRank(shown.cooldown, shownRank)}s${cost}` : '';
     this.abilityInfo.position.set(px + 16, py + 92);
 
     // Health and mana (or energy), with their regeneration per second at the right end.
@@ -306,7 +292,7 @@ export class Hud {
       this.manaText.text = `${alive ? Math.round(player.mana) : 0} / ${Math.round(maxMana)}`;
       this.manaText.position.set(barX + barW / 2, manaY + manaH / 2);
       // Flow fills by walking, not over time.
-      this.manaRegen.text = player.def.resource === 'flow' ? (player.mana >= maxMana - 1e-6 ? 'shield ready' : '') : `+${manaRegen.toFixed(1)}`;
+      this.manaRegen.text = player.def.resource === 'flow' ? (player.mana >= maxMana - 1e-6 ? t().hud.shieldReady : '') : `+${manaRegen.toFixed(1)}`;
       this.manaRegen.position.set(barX + barW - 4, manaY + manaH / 2);
     }
 
@@ -322,16 +308,16 @@ export class Hud {
     let state: string;
     if (!alive) {
       elapsed = 0;
-      state = 'dead';
+      state = t().hud.dead;
     } else if (player.windup) {
       elapsed = player.windup.total - player.windup.remaining;
-      state = 'WINDUP · moving now cancels the attack';
+      state = t().hud.windup;
     } else if (player.attackCooldown > 0) {
       elapsed = period - player.attackCooldown;
-      state = 'BACKSWING · free to move (orb-walk)';
+      state = t().hud.backswing;
     } else {
       elapsed = period;
-      state = 'READY';
+      state = t().hud.ready;
     }
     const progress = clamp(elapsed / period, 0, 1);
     g.rect(bx, by, bw * wf, bh).fill({ color: COLORS.windup, alpha: 0.25 });
@@ -343,18 +329,18 @@ export class Hud {
     const q = player.def.abilities.Q;
     const passive =
       stacks?.kind === 'attackSpeed' && player.def.passive
-        ? ` · ${player.def.passive.name} ×${stacks.stacks} (${stacks.remaining.toFixed(1)}s)`
+        ? ` · ${tName(player.def.passive.name)} ×${stacks.stacks} (${stacks.remaining.toFixed(1)}s)`
         : storm?.kind === 'gatheringStorm' && q?.kind === 'steelTempest'
-          ? ` · ${q.name} ${storm.stacks}/${q.stacksForTornado}${storm.stacks >= q.stacksForTornado ? ' · WHIRLWIND READY' : ''} (${storm.remaining.toFixed(1)}s)`
+          ? ` · ${tName(q.name)} ${storm.stacks}/${q.stacksForTornado}${storm.stacks >= q.stacksForTornado ? ` · ${t().hud.whirlwindReady}` : ''} (${storm.remaining.toFixed(1)}s)`
           : '';
-    this.attackState.text = `Auto attack · ${attackSpeed.toFixed(2)}/s · ${state}${passive}`;
+    this.attackState.text = `${t().hud.autoAttack} · ${attackSpeed.toFixed(2)}/s · ${state}${passive}`;
     this.attackState.position.set(bx, by - 21);
 
-    this.info.text = `${info.status}\n${Math.round(info.fps)} fps · sim ${info.tickRate} Hz · camera ${info.cameraLocked ? 'locked' : 'free'} · v${VERSION}`;
+    this.info.text = `${info.status}\n${t().hud.info(Math.round(info.fps), info.tickRate, info.cameraLocked)} · v${VERSION}`;
     this.info.position.set(screenW - 16, 14);
-    this.score.text = `You ${info.kills}  —  ${info.deaths} Enemy`;
+    this.score.text = t().hud.score(info.kills, info.deaths);
     this.score.position.set(screenW / 2, 12);
-    this.farm.text = `CS ${info.cs}/${CS_TO_WIN} (enemy ${info.enemyCs})  ·  ${info.gold} gold`;
+    this.farm.text = t().hud.farm(info.cs, CS_TO_WIN, info.enemyCs, info.gold);
     this.goal.position.set(screenW / 2, 68);
     const [headline = '', ...rest] = (info.banner ?? '').split('\n');
     this.banner.text = headline;

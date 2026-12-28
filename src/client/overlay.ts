@@ -1,4 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
+import { t } from './i18n';
 import type { Vec } from '../sim/math';
 import { isChampion, isMinion, isStructure, shieldOf, type Unit } from '../sim/world';
 import { COLORS, FONT, hpColor, resourceColor } from './theme';
@@ -31,7 +32,7 @@ class ChampionBar implements UnitBar {
 
   constructor(private readonly isPlayer: boolean) {
     this.name = new Text({
-      text: isPlayer ? 'You' : 'Enemy',
+      text: isPlayer ? t().hud.you : t().hud.enemy,
       style: { fontFamily: FONT, fontSize: 14, fontWeight: 'bold', fill: COLORS.text, stroke: { color: 0x000000, width: 3 } },
     });
     this.name.anchor.set(0.5, 1);

@@ -11,9 +11,10 @@ import { isRoomCode } from './net/protocol';
 import { VERSION } from './net/version';
 import { Renderer } from './client/renderer';
 import type { Session } from './client/session';
-import { CAST_MODES, castModeFor, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
-import { ABILITY_SLOTS, LANE_Y, PLAYABLE, SUMMONERS, SUMMONER_IDS, WORLD_SIZE, type SummonerId, type SummonerSlot } from './sim/defs';
+import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
+import { LANE_Y, PLAYABLE, SUMMONERS, SUMMONER_IDS, WORLD_SIZE, type SummonerId, type SummonerSlot } from './sim/defs';
 import { isChampion } from './sim/world';
+import { LANGUAGES, setLanguage, t, tName, type Lang } from './client/i18n';
 
 type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
 
@@ -25,12 +26,16 @@ async function startSession(mode: Mode, settings: Settings, code?: string): Prom
   return OnlineSession.connect(defaultServerUrl(), { mode, code, predict, champ: champ.id, summoners: settings.summoners });
 }
 
-/** The line under each champion's name in champion select. */
-const ROLES: Record<string, string> = {
-  wayfinder: 'Ranged · poke',
-  exiledblade: 'Melee · skirmisher',
-  shadeblade: 'Melee · assassin',
-};
+/** Fills every element tagged with data-i18n (text), data-i18n-placeholder or data-i18n-aria. */
+function translatePage(): void {
+  const lookup = (path: string): string => {
+    const value = path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], t());
+    return typeof value === 'string' ? value : path;
+  };
+  for (const el of document.querySelectorAll<HTMLElement>('[data-i18n]')) el.textContent = lookup(el.dataset.i18n!);
+  for (const el of document.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]')) el.placeholder = lookup(el.dataset.i18nPlaceholder!);
+  for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-aria]')) el.setAttribute('aria-label', lookup(el.dataset.i18nAria!));
+}
 
 function setupChampionSelect(settings: Settings): void {
   const row = document.getElementById('champions')!;
@@ -39,9 +44,9 @@ function setupChampionSelect(settings: Settings): void {
     button.type = 'button';
     button.setAttribute('role', 'radio');
     button.dataset.champ = champ.id;
-    button.textContent = champ.name;
+    button.textContent = tName(champ.name);
     const small = document.createElement('small');
-    small.textContent = ROLES[champ.id] ?? (champ.attackProjectileSpeed > 0 ? 'Ranged' : 'Melee');
+    small.textContent = t().roles[champ.id] ?? (champ.attackProjectileSpeed > 0 ? t().ranged : t().melee);
     button.append(small);
     row.append(button);
     return button;
@@ -77,7 +82,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   document.getElementById('app')!.append(gl.domElement, app.canvas);
   const fullscreenButton = document.getElementById('fullscreen-game') as HTMLButtonElement;
   fullscreenButton.hidden = false;
-  setupFullscreenButton(fullscreenButton);
+  setupFullscreenButton(fullscreenButton, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
 
   const camera = new Camera(session.view.units.get(session.playerId)?.pos ?? { x: WORLD_SIZE.width / 2, y: LANE_Y });
   camera.locked = settings.cameraLocked;
@@ -94,8 +99,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     settings,
   );
   const renderer = new Renderer(gl, app.stage, session.view, camera, controls, session.playerId);
-  const modes = ABILITY_SLOTS.map((slot) => `${slot}: ${CAST_MODES.find((m) => m.value === castModeFor(settings, slot))!.label}`);
-  const hud = new Hud(`${session.note}\n${modes.join('  ')}`, (slot) => session.send({ type: 'levelUp', slot }));
+  const hud = new Hud((slot) => session.send({ type: 'levelUp', slot }));
   app.stage.addChild(hud.root);
 
   let kills = 0;
@@ -181,6 +185,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
 function setupSettings(settings: Settings): void {
   const menu = document.getElementById('menu')!;
   const form = document.getElementById('settings') as HTMLFormElement;
+  const language = document.getElementById('language') as HTMLSelectElement;
   const fallback = document.getElementById('cast-default') as HTMLSelectElement;
   const cameraMode = document.getElementById('camera-mode') as HTMLSelectElement;
   const cameraLockMode = document.getElementById('camera-lock-mode') as HTMLSelectElement;
@@ -192,14 +197,16 @@ function setupSettings(settings: Settings): void {
   const summonerHint = document.getElementById('summoner-hint')!;
   const option = (value: string, label: string) => new Option(label, value);
 
-  for (const m of CAST_MODES) fallback.add(option(m.value, m.label));
+  const castLabel = (mode: CastMode) => t().castModes[mode].label;
+  for (const l of LANGUAGES) language.add(option(l.value, l.label));
+  for (const m of CAST_MODES) fallback.add(option(m.value, castLabel(m.value)));
   for (const select of perSlot) {
-    select.add(option('', 'Use cast mode'));
-    for (const m of CAST_MODES) select.add(option(m.value, m.label));
+    select.add(option('', t().settings.useCastMode));
+    for (const m of CAST_MODES) select.add(option(m.value, castLabel(m.value)));
   }
-  for (const select of summonerSelects) for (const id of SUMMONER_IDS) select.add(option(id, SUMMONERS[id].name));
+  for (const select of summonerSelects) for (const id of SUMMONER_IDS) select.add(option(id, tName(SUMMONERS[id].name)));
   const showSummoners = () =>
-    (summonerHint.textContent = summonerSelects.map((s) => `${s.dataset.summoner}: ${SUMMONERS[s.value as SummonerId].blurb}`).join(' · '));
+    (summonerHint.textContent = summonerSelects.map((s) => `${s.dataset.summoner}: ${t().summonerBlurbs[s.value as SummonerId]}`).join(' · '));
   // The two keys always hold different spells: picking the other key's spell swaps them.
   const shown = new Map<HTMLSelectElement, string>();
   for (const select of summonerSelects) {
@@ -210,8 +217,9 @@ function setupSettings(settings: Settings): void {
       showSummoners();
     });
   }
-  const showHint = () => (hint.textContent = CAST_MODES.find((m) => m.value === fallback.value)!.hint);
+  const showHint = () => (hint.textContent = t().castModes[fallback.value as CastMode].hint);
   const fill = () => {
+    language.value = settings.language;
     fallback.value = settings.castMode;
     cameraMode.value = settings.cameraLocked ? 'locked' : 'free';
     cameraLockMode.value = settings.cameraLockMode;
@@ -234,6 +242,8 @@ function setupSettings(settings: Settings): void {
   document.getElementById('settings-back')!.addEventListener('click', () => menu.classList.remove('show-settings'));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    const languageChanged = settings.language !== language.value;
+    settings.language = language.value as Lang;
     settings.castMode = fallback.value as CastMode;
     settings.cameraLocked = cameraMode.value === 'locked';
     settings.cameraLockMode = cameraLockMode.value as CameraLockMode;
@@ -244,7 +254,9 @@ function setupSettings(settings: Settings): void {
     }
     for (const select of summonerSelects) settings.summoners[select.dataset.summoner as SummonerSlot] = select.value as SummonerId;
     saveSettings(settings);
-    menu.classList.remove('show-settings');
+    // Reload so every label on the page comes up in the new language.
+    if (languageChanged) location.reload();
+    else menu.classList.remove('show-settings');
   });
 }
 
@@ -254,9 +266,11 @@ function showMenu(): void {
   const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button[data-mode], #open-settings')];
   document.getElementById('version')!.textContent = `v${VERSION}`;
   const settings = loadSettings();
+  setLanguage(settings.language);
+  translatePage();
   setupSettings(settings);
   setupChampionSelect(settings);
-  setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement);
+  setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
 
   const codeInput = document.getElementById('room-code') as HTMLInputElement;
   // Digits only, at most 4.
@@ -270,12 +284,12 @@ function showMenu(): void {
       const mode = button.dataset.mode as Mode;
       const code = codeInput.value;
       if (mode === 'join' && !isRoomCode(code)) {
-        error.textContent = 'Type the 4-digit room code your friend sees.';
+        error.textContent = t().menu.joinNeedsCode;
         codeInput.focus();
         return;
       }
       buttons.forEach((b) => (b.disabled = true));
-      error.textContent = mode === 'offline' ? '' : 'Connecting…';
+      error.textContent = mode === 'offline' ? '' : t().menu.connecting;
       try {
         const session = await startSession(mode, settings, code);
         menu.remove();
@@ -285,8 +299,8 @@ function showMenu(): void {
         const reason = err instanceof Error ? err.message : String(err);
         error.textContent =
           mode === 'join' && !/fetch|network|ECONN|connect/i.test(reason)
-            ? `No open room with code ${code}. Check the number; the room may be full or closed.`
-            : `Could not connect to ${defaultServerUrl()}. Is the server running (npm run dev)?`;
+            ? t().menu.noRoom(code)
+            : t().menu.cantConnect(defaultServerUrl());
         buttons.forEach((b) => (b.disabled = false));
       }
     });

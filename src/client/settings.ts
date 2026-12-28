@@ -1,4 +1,5 @@
 import { parseSummoners } from '../net/protocol';
+import { detectLanguage, isLang, type Lang } from './i18n';
 import { ABILITY_SLOTS, DEFAULT_SUMMONERS, PLAYABLE, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
 
 /**
@@ -16,6 +17,8 @@ export const CAST_MODES: { value: CastMode; label: string; hint: string }[] = [
 ];
 
 export interface Settings {
+  /** UI language. */
+  language: Lang;
   /** Champion id from PLAYABLE. */
   champion: string;
   /** Used by every slot without an override. */
@@ -39,8 +42,9 @@ export type CameraLockMode = 'perSide' | 'fixed';
 const STORAGE_KEY = '1v1me.settings';
 
 export const DEFAULT_SETTINGS: Settings = {
+  language: detectLanguage(),
   champion: PLAYABLE[0].id,
-  castMode: 'quickIndicator',
+  castMode: 'quick',
   slotCastModes: { Q: null, W: null, E: null, R: null },
   cameraLocked: false,
   cameraLockMode: 'perSide',
@@ -74,6 +78,7 @@ export function loadSettings(): Settings {
   const cameraLockMode = saved.cameraLockMode === 'fixed' || saved.cameraLockMode === 'perSide' ? saved.cameraLockMode : DEFAULT_SETTINGS.cameraLockMode;
   const flag = (key: 'autoAttack' | 'attackMoveOnCursor') => (typeof saved[key] === 'boolean' ? saved[key] : DEFAULT_SETTINGS[key]);
   return {
+    language: isLang(saved.language) ? saved.language : DEFAULT_SETTINGS.language,
     champion,
     castMode: isCastMode(saved.castMode) ? saved.castMode : DEFAULT_SETTINGS.castMode,
     slotCastModes,

@@ -54,9 +54,12 @@ saved in the browser:
 
 | Mode | Behavior |
 |---|---|
-| Quick cast | Casts at the cursor the moment the key goes down |
-| Quick cast with indicator (default) | Hold to aim, release to cast |
+| Quick cast (default) | Casts at the cursor the moment the key goes down |
+| Quick cast with indicator | Hold to aim, release to cast |
 | Normal cast | Press to aim, left-click to cast; press the key again to put it away |
+
+Settings also has a **Language** picker: English, 繁體中文, 日本語 or 한국어 (all text is in
+`src/client/i18n.ts`). It starts in the browser's language when that's one of these.
 
 ## How online play works
 
@@ -282,21 +285,21 @@ and passive stacks come from the server.
 
 ## Champion: Exiled Blade
 
-A melee skirmisher whose kit mirrors **Yasuo's** (rank-1 numbers from the LoL wiki; Yasuo's 60
-base AD plus 20 for items). Yasuo's doubled critical strike chance is left out, since there
-are no crits yet. His resource is **Flow** (0–100), which fills as he moves, so his abilities
+A melee skirmisher whose kit mirrors **Yasuo's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; Yasuo's 60
+base AD plus 20 for items; see `reports/Yasuo stats and ability scaling.md`). Yasuo's doubled critical strike chance, reduced crit damage and R's
+armor penetration are left out, since there are no crits or armor yet. His resource is **Flow** (0–100), which fills as he moves, so his abilities
 cost nothing.
 
 | Key | Ability | What it does |
 |---|---|---|
-| Passive | Wanderer's Resolve | Flow fills by 1 per 59 units moved (52 from level 7, 46 from 13). At full Flow, the next damage from an enemy champion spends it on a 125–600 shield (by level) for 1 s |
-| Q | Gale Thrust | 0.35 s thrust, 450 long and 80 wide: 104 to each enemy. A hit gives a stack for 6 s; at 2 stacks the next cast throws a 1150-range whirlwind that pierces and knocks up for 1 s. Bonus attack speed shortens its 4 s cooldown and cast time (up to 67%). Cast during Drifting Cut: a 215-radius circle where the dash ends (which knocks up with 2 stacks) |
-| W | Squall Wall | A 320-wide wall 300 in front of him for 4 s that destroys enemy missiles (not turret shots) |
-| E | Drifting Cut | Dash 475 through a targeted enemy minion or champion: 64, +25% per recent dash (up to +50%, 5 s). The same enemy can't be targeted again for 10 s. 0.5 s cooldown |
-| R | Final Gale | Blink to an airborne enemy champion within 1400, keep it airborne for 1 s more and hit it for 230; fills Flow |
+| Passive | Wanderer's Resolve | Flow fills by 1 per 59 units moved (52.5 from level 7, 46 from 13). At full Flow, the next damage from an enemy champion spends it on a 125–600 shield (on the stat growth curve) for 1 s |
+| Q | Gale Thrust | 0.35 s thrust, 450 long and 80 wide: 100 to each enemy. A hit gives a stack for 6 s; at 2 stacks the next cast throws a 1150-range whirlwind that pierces and knocks up for 0.9 s. Bonus attack speed shortens its 4 s cooldown (to 1.33 s at 111% bonus) and its cast time (to 0.175 s, or 0.28 s for the whirlwind). Cast during Drifting Cut: a 215-radius circle where the dash ends (which knocks up with 2 stacks) |
+| W | Squall Wall | A 320-wide wall 300 in front of him for 4 s (25 s cooldown) that destroys enemy missiles (not turret shots) |
+| E | Drifting Cut | Dash 475 through a targeted enemy minion or champion: 74, +25% per recent dash (up to +100% at 4 stacks, 5 s). The same enemy can't be targeted again for 10 s. 0.5 s cooldown |
+| R | Final Gale | Blink to an airborne enemy champion within 1400, keep it airborne for 1 s more and hit it for 230; fills Flow. 70 s cooldown |
 
 Airborne units can't move, attack, cast or Flash; whatever they were doing is interrupted.
-The wall's distance from him is an estimate, and so are R's cooldowns (80/55/30, the long-standing values).
+E's 475 dash distance is the commonly cited figure; LoL's data doesn't state it.
 
 The model is `art/exiledblade.blend` (exported to `public/models/exiledblade.glb`): the
 Wayfinder's skeleton with a new body, built for the top-down camera with a wide hat, a red

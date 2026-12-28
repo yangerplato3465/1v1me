@@ -1,4 +1,5 @@
 import { CS_TO_WIN, type WinReason } from '../sim/defs';
+import { t } from './i18n';
 
 export interface EndStats {
   kills: number;
@@ -10,14 +11,7 @@ export interface EndStats {
 
 /** Why the match ended, from your side. */
 export function describeEnd(victory: boolean, reason: WinReason): string {
-  switch (reason) {
-    case 'firstBlood':
-      return victory ? 'First blood: the enemy champion died first.' : 'First blood: you died first.';
-    case 'firstTurret':
-      return victory ? 'First turret: you destroyed the enemy turret.' : 'First turret: your turret fell first.';
-    case 'cs':
-      return victory ? `First to ${CS_TO_WIN} CS: you got there first.` : `First to ${CS_TO_WIN} CS: the enemy got there first.`;
-  }
+  return t().end.reason(victory, reason, CS_TO_WIN);
 }
 
 /**
@@ -32,16 +26,16 @@ export function showEndScreen(victory: boolean, reason: WinReason, stats: EndSta
   root.setAttribute('aria-modal', 'true');
 
   const title = document.createElement('h1');
-  title.textContent = victory ? 'Victory' : 'Defeat';
+  title.textContent = victory ? t().end.victory : t().end.defeat;
   const why = document.createElement('p');
   why.className = 'why';
   why.textContent = describeEnd(victory, reason);
   const line = document.createElement('p');
   line.className = 'stats';
-  line.textContent = `K/D ${stats.kills}/${stats.deaths} · CS ${stats.cs} (enemy ${stats.enemyCs}) · ${stats.gold} gold`;
+  line.textContent = t().end.stats(stats.kills, stats.deaths, stats.cs, stats.enemyCs, stats.gold);
   const back = document.createElement('button');
   back.type = 'button';
-  back.textContent = 'Back to menu';
+  back.textContent = t().end.backToMenu;
   const leave = () => location.reload();
   back.addEventListener('click', leave);
   window.addEventListener('keydown', (e) => {

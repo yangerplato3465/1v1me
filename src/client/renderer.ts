@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { Container, Graphics, Text } from 'pixi.js';
 import {
   ACESFilmicToneMapping,
@@ -199,7 +200,7 @@ export class Renderer {
       }
       case 'marked': {
         const u = this.world.units.get(ev.unitId);
-        if (u) this.float('marked', u.pos, MARK_COLOR, 16);
+        if (u) this.float(t().floats.marked, u.pos, MARK_COLOR, 16);
         break;
       }
       case 'blink': {
@@ -216,7 +217,7 @@ export class Renderer {
         if (u && target) {
           // Ignite and Exhaust: a quick line from caster to target.
           this.blinks.push({ from: { ...u.pos }, to: { ...target.pos }, color, age: 0 });
-          this.float(ev.spell === 'ignite' ? 'IGNITE' : 'EXHAUST', target.pos, color, 18);
+          this.float(ev.spell === 'ignite' ? t().floats.ignite : t().floats.exhaust, target.pos, color, 18);
         } else if (u && ev.spell === 'heal') {
           this.float(`+${Math.round(ev.amount)}`, u.pos, color, 24);
           this.sparks.push({ pos: { ...u.pos }, color, age: 0 });
@@ -240,7 +241,7 @@ export class Renderer {
         break;
       case 'knockup': {
         const u = this.world.units.get(ev.unitId);
-        if (u && isChampion(u)) this.float('AIRBORNE', u.pos, WIND_COLOR, 22);
+        if (u && isChampion(u)) this.float(t().floats.airborne, u.pos, WIND_COLOR, 22);
         break;
       }
       case 'blocked':
@@ -250,7 +251,7 @@ export class Renderer {
         const u = this.world.units.get(ev.unitId);
         if (u) {
           this.sparks.push({ pos: { ...u.pos }, color: WIND_COLOR, age: 0 });
-          if (ev.unitId === this.playerId) this.float(`SHIELD ${Math.round(ev.amount)}`, u.pos, WIND_COLOR, 20);
+          if (ev.unitId === this.playerId) this.float(`${t().floats.shield} ${Math.round(ev.amount)}`, u.pos, WIND_COLOR, 20);
         }
         break;
       }
@@ -263,13 +264,13 @@ export class Renderer {
       case 'levelUp': {
         const u = this.world.units.get(ev.unitId);
         if (!u) break;
-        if (ev.unitId === this.playerId) this.float(`LEVEL ${ev.level}`, u.pos, COLORS.gold, 28);
+        if (ev.unitId === this.playerId) this.float(`${t().floats.level} ${ev.level}`, u.pos, COLORS.gold, 28);
         this.slashes.push({ pos: { ...u.pos }, radius: u.def.radius + 60, color: COLORS.gold, age: 0 });
         break;
       }
       case 'deathMarked': {
         const u = this.world.units.get(ev.unitId);
-        if (u) this.float('MARKED', u.pos, DEATH_MARK_COLOR, 26);
+        if (u) this.float(t().floats.marked.toUpperCase(), u.pos, DEATH_MARK_COLOR, 26);
         break;
       }
       case 'attackFired': {
@@ -291,7 +292,7 @@ export class Renderer {
       case 'attackCanceled':
         if (ev.unitId === this.playerId) {
           const u = this.world.units.get(ev.unitId);
-          if (u) this.float('cancel', u.pos, COLORS.muted, 16);
+          if (u) this.float(t().floats.cancel, u.pos, COLORS.muted, 16);
         }
         break;
       case 'skillshotExpired':

@@ -108,8 +108,16 @@ describe('Exiled Blade: Steel Tempest', () => {
     const { world, me, foes } = setup([{ x: 1300, y: 750 }]);
     me.statuses.push({ kind: 'attackSpeed', stacks: 1, perStack: 0.5, remaining: 99 });
     cast(world, me, 'Q', foes[0].pos);
-    expect(me.cast!.total).toBeCloseTo(Q.castTime * (1 - 0.5 * Q.attackSpeedHaste));
+    expect(me.cast!.total).toBeCloseTo(Q.castTime * (1 - 0.5 * Q.castTimeHaste));
     expect(me.cooldowns.Q).toBeCloseTo((Q.cooldown as number) * (1 - 0.5 * Q.attackSpeedHaste));
+  });
+
+  it('stops shortening at LoL\'s floors: 1.33 s cooldown, 0.175 s thrust', () => {
+    const { world, me, foes } = setup([{ x: 1300, y: 750 }]);
+    me.statuses.push({ kind: 'attackSpeed', stacks: 1, perStack: 3, remaining: 99 });
+    cast(world, me, 'Q', foes[0].pos);
+    expect(me.cast!.total).toBeCloseTo(Q.minCastTime.thrust);
+    expect(me.cooldowns.Q).toBeCloseTo(4 / 3);
   });
 });
 

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { BOT_SUMMONERS, PracticeBot } from '../sim/bot';
 import { DEFAULT_SUMMONERS, FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type SummonerId, type SummonerSlot } from '../sim/defs';
 import { Lane } from '../sim/lane';
@@ -14,7 +15,6 @@ export class OfflineSession implements Session {
   readonly view: World;
   readonly playerId: number;
   readonly tickRate = TICK_RATE;
-  readonly note = 'Offline practice: the bot attacks, casts its kit and dodges some of your skillshots.';
   private readonly bot: PracticeBot;
   private readonly lane: Lane;
   private readonly prev = new Map<number, Vec>();
@@ -65,6 +65,6 @@ export class OfflineSession implements Session {
   }
 
   status(): string {
-    return 'offline';
+    return t().status.offline;
   }
 }

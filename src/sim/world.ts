@@ -56,7 +56,6 @@ import {
   lerpVec,
   normalize,
   scale,
-  lerp,
   segmentCircleHit,
   segmentsCross,
   sub,
@@ -425,6 +424,13 @@ export function tempestHaste(u: Unit, a: SteelTempestAbility): number {
   return clamp(bonus * a.attackSpeedHaste, 0, a.maxHaste);
 }
 
+/** Steel Tempest's cast time after bonus attack speed; the whirlwind has a higher floor. */
+export function tempestCastTime(u: Unit, a: SteelTempestAbility): number {
+  const bonus = Math.max(0, attackSpeedOf(u) / u.def.attackSpeed - 1);
+  const floor = stormStacks(u) >= a.stacksForTornado ? a.minCastTime.tornado : a.minCastTime.thrust;
+  return Math.max(floor, a.castTime * (1 - bonus * a.castTimeHaste));
+}
+
 /** Steel Tempest stacks a unit has. */
 export function stormStacks(u: Unit): number {
   const s = u.statuses.find((st) => st.kind === 'gatheringStorm');
@@ -743,7 +749,7 @@ export class World {
     u.mana -= cost;
     // Bonus attack speed shortens Steel Tempest's cooldown and cast time.
     const haste = ability.kind === 'steelTempest' ? tempestHaste(u, ability) : 0;
-    const castTime = ability.castTime * (1 - haste);
+    const castTime = ability.kind === 'steelTempest' ? tempestCastTime(u, ability) : ability.castTime;
     u.cooldowns[slot] = atRank(ability.cooldown, rank) * (1 - haste);
     u.facing = angleOf(dir);
     u.cast = { slot, remaining: castTime, total: castTime, dir, target: { ...target }, targetId };
@@ -1778,7 +1784,7 @@ export class World {
     // Full Flow turns into a shield against the first damage from an enemy champion.
     const flow = target.def.passive;
     if (flow?.kind === 'flowShield' && dealer && isChampion(dealer) && dealer.team !== target.team && amount > 0 && target.mana >= target.stats.maxMana - 1e-6) {
-      const shield = lerp(flow.shield[0], flow.shield[1], (target.level - 1) / 17);
+      const shield = flow.shield[0] + growthAt((flow.shield[1] - flow.shield[0]) / 17, target.level);
       target.mana = 0;
       target.statuses.push({ kind: 'shield', amount: shield, remaining: flow.shieldDuration });
       this.events.push({ type: 'flowShield', unitId: target.id, amount: shield });

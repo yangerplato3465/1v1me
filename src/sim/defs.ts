@@ -234,9 +234,12 @@ export interface SteelTempestAbility extends AbilityBase {
   tornado: { range: number; speed: number; width: number; knockup: number };
   /** Radius of the circle cut when cast during a dash. */
   dashRadius: number;
-  /** Cooldown and cast time shrink by this fraction per 100% bonus attack speed, up to `maxHaste`. */
+  /** Cooldown shrinks by this fraction per 100% bonus attack speed, up to `maxHaste`. */
   attackSpeedHaste: number;
   maxHaste: number;
+  /** Cast time shrinks by this fraction of `castTime` per 100% bonus attack speed, down to these floors. */
+  castTimeHaste: number;
+  minCastTime: { thrust: number; tornado: number };
 }
 
 /** A wall in front of the caster that destroys enemy missiles (not turret shots) that cross it. */
@@ -326,7 +329,7 @@ export interface FlowShieldPassive {
   name: string;
   /** [from champion level, units moved per point of Flow] */
   unitsPerFlow: [number, number][];
-  /** Shield at levels 1 and 18; it grows evenly in between. */
+  /** Shield at levels 1 and 18; it grows along the stat growth curve in between. */
   shield: [number, number];
   shieldDuration: number;
 }
@@ -625,13 +628,13 @@ export const EXILED_BLADE: ChampionDef = {
   windupPct: 0.22,
   attackDamage: 60 + ITEM_AD, // Yasuo's 60, plus items
   attackProjectileSpeed: 0,
-  growth: { maxHp: 110, maxMana: 0, hpRegen: 0.18, manaRegen: 0, attackDamage: 3, attackSpeed: 0.035 },
+  growth: { maxHp: 110, maxMana: 0, hpRegen: 0.18, manaRegen: 0, attackDamage: 2.5, attackSpeed: 0.035 },
   passive: {
     kind: 'flowShield',
     name: 'Wanderer\'s Resolve',
     unitsPerFlow: [
       [1, 59],
-      [7, 52],
+      [7, 52.5],
       [13, 46],
     ],
     shield: [125, 600],
@@ -647,23 +650,26 @@ export const EXILED_BLADE: ChampionDef = {
       range: 450,
       width: 80,
       damage: [20, 45, 70, 95, 120],
-      adRatio: 1.05,
+      adRatio: 1,
       stacksForTornado: 2,
       stackDuration: 6,
-      tornado: { range: 1150, speed: 1200, width: 180, knockup: 1 },
+      tornado: { range: 1150, speed: 1200, width: 180, knockup: 0.9 },
       dashRadius: 215,
-      // LoL: 1% less per 1.67% bonus attack speed, at most 67% less (from 111% bonus).
-      attackSpeedHaste: 0.6,
-      maxHaste: 0.67,
+      // LoL: cooldown 1% less per 1.67% bonus attack speed, at most 66.7% less (from 111% bonus).
+      attackSpeedHaste: 1 / 1.67,
+      maxHaste: 2 / 3,
+      // LoL: cast time 0.035 s less per 24% bonus attack speed, to 0.175 s (thrust) or 0.28 s (whirlwind).
+      castTimeHaste: 0.035 / 0.24 / 0.35,
+      minCastTime: { thrust: 0.175, tornado: 0.28 },
     },
     W: {
       kind: 'windWall',
       name: 'Squall Wall',
-      cooldown: [26, 24, 22, 20, 18],
+      cooldown: [25, 23, 21, 19, 17],
       manaCost: 0,
       castTime: 0,
       width: [320, 390, 460, 530, 600],
-      distance: 300, // estimate: LoL places it "in front of" him
+      distance: 300, // LoL: it drifts out to about 300 in front of him
       duration: 4,
     },
     E: {
@@ -676,17 +682,17 @@ export const EXILED_BLADE: ChampionDef = {
       dashDistance: 475,
       dashSpeed: 750,
       dashSpeedMoveRatio: 0.6,
-      damage: [60, 70, 80, 90, 100],
+      damage: [70, 85, 100, 115, 130],
       bonusAdRatio: 0.2,
       stackBonus: 0.25,
-      maxStacks: 2,
+      maxStacks: 4,
       stackDuration: 5,
       targetCooldown: [10, 9, 8, 7, 6],
     },
     R: {
       kind: 'lastBreath',
       name: 'Final Gale',
-      cooldown: [80, 55, 30],
+      cooldown: [70, 50, 30],
       manaCost: 0,
       castTime: 0,
       range: 1400,

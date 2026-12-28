@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { Client, type Room } from '@colyseus/sdk';
 import type { SummonerId, SummonerSlot } from '../sim/defs';
 import {
@@ -86,7 +87,6 @@ export class OnlineSession implements Session {
   readonly view = new MirrorView();
   playerId = -1;
   tickRate = 30;
-  readonly note: string;
   private frames: Frame[] = [];
   private pending: { tick: number; event: SimEvent }[] = [];
   private latestTick = -1;
@@ -125,11 +125,6 @@ export class OnlineSession implements Session {
     /** The 4-digit code of a code room ("Create a room" / "Join"), or null. */
     readonly roomCode: string | null = null,
   ) {
-    this.note = practice
-      ? 'Online practice: the bot runs on the server.'
-      : roomCode
-        ? `Room ${roomCode}: a friend joins with this code from the start page.`
-        : 'Online duel: open a second tab or browser to play against yourself.';
     // Register every handler before the first await so no early snapshot is dropped.
     room.onMessage(MSG.snapshot, (s: Snapshot) => this.onSnapshot(s));
     room.onLeave(() => (this.disconnected = true));
@@ -218,13 +213,14 @@ export class OnlineSession implements Session {
   }
 
   status(): string {
-    if (this.disconnected) return 'disconnected from server';
-    const mode = this.practice ? 'online practice' : 'online duel';
-    const waiting = this.waitingForOpponent() ? ' · waiting for opponent…' : '';
+    const s = t().status;
+    if (this.disconnected) return s.disconnected;
+    const mode = this.practice ? s.practice : s.duel;
+    const waiting = this.waitingForOpponent() ? ` · ${s.waiting}` : '';
     const ahead = this.predictor?.ticksAhead;
     const rtt = ahead === null || ahead === undefined ? '…' : `~${Math.round((ahead * 1000) / this.tickRate)} ms`;
-    const prediction = this.predict ? 'prediction on' : 'prediction off';
-    return `${mode} · room ${this.room.roomId}${waiting}\nround trip ${rtt} · ${prediction}`;
+    const prediction = this.predict ? s.predictionOn : s.predictionOff;
+    return `${mode} · ${s.room(this.room.roomId)}${waiting}\n${s.roundTrip(rtt)} · ${prediction}`;
   }
 
   /** True until a second champion is in the match (never in practice: the bot is there). */
@@ -236,8 +232,8 @@ export class OnlineSession implements Session {
   banner(): string | null {
     if (!this.waitingForOpponent()) return null;
     return this.roomCode
-      ? `Room code  ${this.roomCode}\nShare it with a friend: they pick "Join" on the start page and type it in.`
-      : 'Waiting for an opponent…';
+      ? `${t().status.roomCode(this.roomCode)}\n${t().status.share}`
+      : t().status.waitingBanner;
   }
 
   private interpolate(a: Vec | undefined, b: Vec | undefined): Vec | null {

@@ -9,8 +9,6 @@ export interface Session {
   readonly view: GameView;
   readonly playerId: number;
   readonly tickRate: number;
-  /** Extra line for the help panel. */
-  readonly note: string;
   send(cmd: PlayerCommand): void;
   /** Advances time by `dt` seconds and returns the events that became visible. */
   update(dt: number): SimEvent[];

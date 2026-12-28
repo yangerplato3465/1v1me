@@ -88,52 +88,53 @@
       <h1>1v1me</h1>
       <p id="version"></p>
       <div id="main">
-        <div id="champions" role="radiogroup" aria-label="Champion"></div>
-        <button data-mode="duel">Find a duel<small>Online 1v1 — open two tabs to test</small></button>
-        <button data-mode="create">Create a room<small>Get a 4-digit code to share with a friend</small></button>
+        <div id="champions" role="radiogroup" aria-label="Champion" data-i18n-aria="menu.champion"></div>
+        <button data-mode="duel"><span data-i18n="menu.duel">Find a duel</span><small data-i18n="menu.duelSub">Online 1v1 — open two tabs to test</small></button>
+        <button data-mode="create"><span data-i18n="menu.create">Create a room</span><small data-i18n="menu.createSub">Get a 4-digit code to share with a friend</small></button>
         <div id="join-row">
-          <input id="room-code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Room code" aria-label="4-digit room code" />
-          <button data-mode="join">Join</button>
+          <input id="room-code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Room code" aria-label="4-digit room code" data-i18n-placeholder="menu.roomCode" data-i18n-aria="menu.roomCodeLabel" />
+          <button data-mode="join" data-i18n="menu.join">Join</button>
         </div>
-        <button data-mode="practice">Online practice<small>You vs the bot, on the server</small></button>
-        <button data-mode="offline">Offline practice<small>No server needed</small></button>
-        <button class="secondary" id="open-settings">Settings</button>
+        <button data-mode="practice"><span data-i18n="menu.practice">Online practice</span><small data-i18n="menu.practiceSub">You vs the bot, on the server</small></button>
+        <button data-mode="offline"><span data-i18n="menu.offline">Offline practice</span><small data-i18n="menu.offlineSub">No server needed</small></button>
+        <button class="secondary" id="open-settings" data-i18n="menu.settings">Settings</button>
         <button class="secondary" id="fullscreen-menu" type="button">Full screen</button>
         <div id="menu-error"></div>
       </div>
       <form id="settings">
-        <h2>Settings</h2>
-        <label>Cast mode <select id="cast-default"></select></label>
+        <h2 data-i18n="settings.title">Settings</h2>
+        <label><span data-i18n="settings.language">Language</span> <select id="language"></select></label>
+        <label><span data-i18n="settings.castMode">Cast mode</span> <select id="cast-default"></select></label>
         <p class="hint" id="cast-hint"></p>
         <fieldset>
-          <legend>Per-key override</legend>
+          <legend data-i18n="settings.perKey">Per-key override</legend>
           <label>Q <select data-slot="Q"></select></label>
           <label>W <select data-slot="W"></select></label>
           <label>E <select data-slot="E"></select></label>
           <label>R <select data-slot="R"></select></label>
         </fieldset>
         <fieldset>
-          <legend>Summoner spells</legend>
+          <legend data-i18n="settings.summoners">Summoner spells</legend>
           <label>D <select data-summoner="D"></select></label>
           <label>F <select data-summoner="F"></select></label>
           <p class="hint" id="summoner-hint"></p>
         </fieldset>
-        <label>Camera at start <select id="camera-mode">
-          <option value="free">Free (Y to lock)</option>
-          <option value="locked">Locked to champion</option>
+        <label><span data-i18n="settings.cameraStart">Camera at start</span> <select id="camera-mode">
+          <option value="free" data-i18n="settings.cameraFree">Free (Y to lock)</option>
+          <option value="locked" data-i18n="settings.cameraLocked">Locked to champion</option>
         </select></label>
-        <label>Camera lock mode <select id="camera-lock-mode">
-          <option value="perSide">Per-side offset</option>
-          <option value="fixed">Fixed (centered)</option>
+        <label><span data-i18n="settings.lockMode">Camera lock mode</span> <select id="camera-lock-mode">
+          <option value="perSide" data-i18n="settings.perSide">Per-side offset</option>
+          <option value="fixed" data-i18n="settings.fixed">Fixed (centered)</option>
         </select></label>
-        <label>Auto attack <input type="checkbox" id="auto-attack" /></label>
-        <p class="hint">When idle, attack enemies that come into range. S (stop) pauses it until your next order.</p>
-        <label>Attack move on cursor <input type="checkbox" id="attack-move-cursor" /></label>
-        <p class="hint">A + click targets the enemy nearest the cursor first, instead of nearest your champion. Hold ` to target champions only.</p>
-        <p class="hint">Per-side offset shows more of the enemy side when locked. Hold Space or F1 to follow your champion. Pan with the screen edges, arrow keys or by dragging with the middle mouse button.</p>
+        <label><span data-i18n="settings.autoAttack">Auto attack</span> <input type="checkbox" id="auto-attack" /></label>
+        <p class="hint" data-i18n="settings.autoAttackHint">When idle, attack enemies that come into range. S (stop) pauses it until your next order.</p>
+        <label><span data-i18n="settings.attackMoveCursor">Attack move on cursor</span> <input type="checkbox" id="attack-move-cursor" /></label>
+        <p class="hint" data-i18n="settings.attackMoveHint">A + click targets the enemy nearest the cursor first, instead of nearest your champion. Hold ` to target champions only.</p>
+        <p class="hint" data-i18n="settings.cameraHint">Per-side offset shows more of the enemy side when locked. Hold Space or F1 to follow your champion. Pan with the screen edges, arrow keys or by dragging with the middle mouse button.</p>
         <div class="actions">
-          <button type="button" class="secondary" id="settings-back">Back</button>
-          <button type="submit">Save</button>
+          <button type="button" class="secondary" id="settings-back" data-i18n="settings.back">Back</button>
+          <button type="submit" data-i18n="settings.save">Save</button>
         </div>
       </form>
     </div>
