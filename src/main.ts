@@ -1,4 +1,5 @@
 import { Application } from 'pixi.js';
+import './client/menu.css';
 import { WebGLRenderer } from 'three';
 import { Camera } from './client/camera';
 import { Controls } from './client/controls';
@@ -16,6 +17,10 @@ import type { Lobby, Session } from './client/session';
 import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
 import { LANE_Y, WORLD_SIZE } from './sim/defs';
 import { isChampion } from './sim/world';
+import { MenuStage } from './client/three/showcase';
+import { sfx } from './client/sfx';
+import { COLORS } from './client/theme';
+import { PLAYABLE } from './sim/defs';
 import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
 
 type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
@@ -231,6 +236,16 @@ function showMenu(): void {
   setupSettings(settings);
   setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
 
+  // The backdrop: a live duel between the champions, and embers rising through it.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const art = new MenuStage(PLAYABLE.map((c) => c.id), { blue: COLORS.blue, red: COLORS.red }, reduced);
+  document.getElementById('menu-art')!.append(art.canvas);
+  document.getElementById('menu-embers')!.innerHTML = Array.from({ length: 26 }, (_, i) => {
+    const r = (n: number) => ((Math.sin(i * 12.9898 + n * 78.233) * 43758.5453) % 1 + 1) % 1;
+    return `<i style="left:${35 + r(1) * 62}%;--drift:${(r(2) - 0.5) * 80}px;animation-duration:${7 + r(3) * 8}s;animation-delay:${-r(4) * 15}s"></i>`;
+  }).join('');
+  for (const button of menu.querySelectorAll('button')) button.addEventListener('mouseenter', () => sfx.hover());
+
   const codeInput = document.getElementById('room-code') as HTMLInputElement;
   // Digits only, at most 4.
   codeInput.addEventListener('input', () => (codeInput.value = codeInput.value.replace(/\D/g, '').slice(0, 4)));
@@ -264,6 +279,7 @@ function showMenu(): void {
       }
       // Matched (or waiting for a match): champion select takes over until the fight.
       menu.hidden = true;
+      art.dispose();
       const leave = () => {
         lobby.leave();
         location.reload();

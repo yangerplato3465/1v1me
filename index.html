@@ -4,51 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>1v1me</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&display=swap" />
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1a12; user-select: none; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #010a13; user-select: none; }
       #app canvas { display: block; position: fixed; inset: 0; }
       #app #world { pointer-events: none; }
-      #menu {
-        position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center;
-        font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #f4f1e8;
-      }
-      #menu[hidden] { display: none; }
-      #menu h1 { margin: 0 0 8px; font-size: 44px; letter-spacing: 0.04em; color: #c8aa6e; }
-      #version { position: fixed; left: 14px; bottom: 10px; margin: 0; color: #6f7d76; font-size: 12px; }
-      #menu button {
-        min-width: 280px; padding: 14px 20px; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer;
-        color: #f4f1e8; background: #12251a; border: 2px solid #c8aa6e; border-radius: 10px;
-      }
-      #menu button:hover:not(:disabled) { background: #1c3a28; }
-      #menu button:disabled { opacity: 0.5; cursor: default; }
-      #menu-error { min-height: 1.4em; color: #ff8a8a; font-size: 14px; }
-      #menu button.secondary { border-color: #44515c; }
-      #join-row { display: flex; gap: 10px; }
-      #menu #join-row button { min-width: 0; flex: 0 0 96px; }
-      #room-code {
-        flex: 1; min-width: 0; padding: 12px 14px; font: inherit; font-size: 20px; font-weight: 700; letter-spacing: 0.3em;
-        text-align: center; color: #f4f1e8; background: #0b1610; border: 2px solid #44515c; border-radius: 10px;
-      }
-      #room-code:focus { outline: none; border-color: #c8aa6e; }
-      #room-code::placeholder { font-size: 15px; font-weight: 500; letter-spacing: normal; color: #6f7d76; }
-      #settings {
-        display: none; width: min(420px, calc(100vw - 32px)); text-align: left; gap: 14px;
-        max-height: calc(100vh - 32px); overflow-y: auto; padding-right: 4px;
-      }
-      #menu.show-settings #settings { display: grid; }
-      #menu.show-settings #main { display: none; }
-      #main { display: grid; gap: 12px; }
-      #settings h2 { margin: 0; color: #c8aa6e; text-align: center; }
-      #settings label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; font-weight: 600; }
-      #settings select {
-        font: inherit; font-size: 14px; padding: 6px 8px; min-width: 220px;
-        color: #f4f1e8; background: #12251a; border: 1px solid #44515c; border-radius: 6px;
-      }
-      #settings fieldset { display: grid; gap: 10px; margin: 0; padding: 12px; border: 1px solid #2c3833; border-radius: 10px; }
-      #settings legend { padding: 0 6px; color: #9aa7a0; font-size: 13px; }
-      #settings .hint { margin: -6px 0 0; color: #9aa7a0; font-size: 13px; }
-      #settings .actions { display: flex; gap: 10px; }
-      #settings .actions button { min-width: 0; flex: 1; }
       #fullscreen-game {
         position: fixed; right: 14px; bottom: 14px; z-index: 2; padding: 8px 12px; cursor: pointer;
         font: 600 13px Inter, "Segoe UI", system-ui, sans-serif; color: #f4f1e8;
@@ -82,21 +44,33 @@
     <div id="app"></div>
     <button id="fullscreen-game" type="button" hidden>Full screen</button>
     <div id="menu">
-      <h1>1v1me</h1>
-      <p id="version"></p>
-      <div id="main">
-        <button data-mode="duel"><span data-i18n="menu.duel">Find a duel</span></button>
-        <button data-mode="create"><span data-i18n="menu.create">Create a room</span></button>
-        <div id="join-row">
-          <input id="room-code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Room code" aria-label="4-digit room code" data-i18n-placeholder="menu.roomCode" data-i18n-aria="menu.roomCodeLabel" />
-          <button data-mode="join" data-i18n="menu.join">Join</button>
+      <div id="menu-art" aria-hidden="true"></div>
+      <div id="menu-embers" aria-hidden="true"></div>
+      <div id="menu-panel">
+        <h1 id="logo" data-i18n="menu.title">1v1me</h1>
+        <div id="main">
+          <button class="play" data-mode="duel"><span data-i18n="menu.duel">Find a duel</span></button>
+          <section class="group">
+            <h2 data-i18n="menu.practiceGroup">Practice against a bot</h2>
+            <div class="pair">
+              <button data-mode="offline"><span data-i18n="menu.offline">Offline</span></button>
+              <button data-mode="practice"><span data-i18n="menu.practice">Online</span></button>
+            </div>
+          </section>
+          <section class="group">
+            <h2 data-i18n="menu.roomGroup">Play a friend</h2>
+            <button data-mode="create"><span data-i18n="menu.create">Create a room</span></button>
+            <div id="join-row">
+              <input id="room-code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Room code" aria-label="4-digit room code" data-i18n-placeholder="menu.roomCode" data-i18n-aria="menu.roomCodeLabel" />
+              <button data-mode="join" data-i18n="menu.join">Join</button>
+            </div>
+          </section>
+          <div id="menu-error" role="status"></div>
+          <nav class="utility">
+            <button class="settings" id="open-settings" type="button" data-i18n="menu.settings">Settings</button>
+            <button class="fullscreen" id="fullscreen-menu" type="button">Full screen</button>
+          </nav>
         </div>
-        <button data-mode="practice"><span data-i18n="menu.practice">Online practice</span></button>
-        <button data-mode="offline"><span data-i18n="menu.offline">Offline practice</span></button>
-        <button class="secondary" id="open-settings" data-i18n="menu.settings">Settings</button>
-        <button class="secondary" id="fullscreen-menu" type="button">Full screen</button>
-        <div id="menu-error"></div>
-      </div>
       <form id="settings">
         <h2 data-i18n="settings.title">Settings</h2>
         <label><span data-i18n="settings.language">Language</span> <select id="language"></select></label>
@@ -127,6 +101,8 @@
           <button type="submit" data-i18n="settings.save">Save</button>
         </div>
       </form>
+      </div>
+      <p id="version"></p>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

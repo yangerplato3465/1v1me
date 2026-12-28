@@ -33,12 +33,14 @@ type Resource = 'mana' | 'energy' | 'flow';
 
 export interface Messages {
   menu: {
+    /** The logo on the main menu. */
+    title: string;
     champion: string;
     duel: string;
     create: string;
     roomCode: string; roomCodeLabel: string; join: string;
-    practice: string;
-    offline: string;
+    practiceGroup: string; practice: string; offline: string;
+    roomGroup: string;
     settings: string;
     fullscreen: string; exitFullscreen: string;
     joinNeedsCode: string; connecting: string;
@@ -107,11 +109,12 @@ export interface Messages {
 const en: Messages = {
   menu: {
     champion: 'Champion',
+    title: '1v1me',
     duel: 'Find a duel',
     create: 'Create a room',
     roomCode: 'Room code', roomCodeLabel: '4-digit room code', join: 'Join',
-    practice: 'Online practice',
-    offline: 'Offline practice',
+    practiceGroup: 'Practice against a bot', practice: 'Online', offline: 'Offline',
+    roomGroup: 'Play a friend',
     settings: 'Settings',
     fullscreen: 'Full screen', exitFullscreen: 'Exit full screen',
     joinNeedsCode: 'Type the 4-digit room code your friend sees.',
@@ -202,11 +205,12 @@ const en: Messages = {
 const zhTW: Messages = {
   menu: {
     champion: '英雄',
+    title: '來單挑啊',
     duel: '尋找對決',
     create: '建立房間',
     roomCode: '房間代碼', roomCodeLabel: '4 位數房間代碼', join: '加入',
-    practice: '線上練習',
-    offline: '離線練習',
+    practiceGroup: '與電腦練習', practice: '線上', offline: '離線',
+    roomGroup: '和朋友對戰',
     settings: '設定',
     fullscreen: '全螢幕', exitFullscreen: '離開全螢幕',
     joinNeedsCode: '請輸入朋友畫面上的 4 位數房間代碼。',
@@ -303,11 +307,12 @@ const zhTW: Messages = {
 const ja: Messages = {
   menu: {
     champion: 'チャンピオン',
+    title: '1v1me',
     duel: 'デュエルを探す',
     create: 'ルームを作成',
     roomCode: 'ルームコード', roomCodeLabel: '4桁のルームコード', join: '参加',
-    practice: 'オンライン練習',
-    offline: 'オフライン練習',
+    practiceGroup: 'ボットと練習', practice: 'オンライン', offline: 'オフライン',
+    roomGroup: '友達と対戦',
     settings: '設定',
     fullscreen: '全画面', exitFullscreen: '全画面を終了',
     joinNeedsCode: '友達の画面に表示されている4桁のルームコードを入力してください。',
@@ -404,11 +409,12 @@ const ja: Messages = {
 const ko: Messages = {
   menu: {
     champion: '챔피언',
+    title: '1v1me',
     duel: '대결 찾기',
     create: '방 만들기',
     roomCode: '방 코드', roomCodeLabel: '4자리 방 코드', join: '참가',
-    practice: '온라인 연습',
-    offline: '오프라인 연습',
+    practiceGroup: '봇과 연습', practice: '온라인', offline: '오프라인',
+    roomGroup: '친구와 대전',
     settings: '설정',
     fullscreen: '전체 화면', exitFullscreen: '전체 화면 종료',
     joinNeedsCode: '친구 화면에 보이는 4자리 방 코드를 입력하세요.',

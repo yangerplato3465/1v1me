@@ -1,16 +1,20 @@
 import {
+  AdditiveBlending,
   AmbientLight,
   AnimationMixer,
+  CanvasTexture,
   Clock,
   DirectionalLight,
   Group,
   HemisphereLight,
+  Mesh as ThreeMesh,
+  MeshBasicMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
   PointLight,
   Scene,
   SRGBColorSpace,
   WebGLRenderer,
-  type Mesh,
   type MeshStandardMaterial,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -47,7 +51,7 @@ async function figure(spec: GltfChampionSpec, team: number): Promise<{ group: Gr
   const gltf = await loadChampionModel(spec);
   const group = cloneSkinned(gltf.scene) as Group;
   group.traverse((o) => {
-    const mesh = o as Mesh;
+    const mesh = o as ThreeMesh;
     if (!mesh.isMesh) return;
     mesh.frustumCulled = false;
     const material = (mesh.material as MeshStandardMaterial).clone();
@@ -182,6 +186,129 @@ export class Showcase {
       c.group.position.set(0, -0.06 * (1 - e), 0);
       c.group.rotation.y = -0.45 * (1 - e) + 0.18 + Math.sin(this.clock.elapsedTime * 0.4) * 0.03;
     }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}
+
+/** A soft round glow on the ground, drawn once into a canvas. */
+function groundGlow(color: string, size: number): ThreeMesh {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  const texture = new CanvasTexture(c);
+  texture.colorSpace = SRGBColorSpace;
+  const mesh = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, blending: AdditiveBlending });
+  const plane = new ThreeMesh(new PlaneGeometry(size, size), mesh);
+  plane.rotation.x = -Math.PI / 2;
+  return plane;
+}
+
+/**
+ * The main menu's backdrop: a duel. Two champions face off on a lit ground, blue on the left
+ * and red on the right, and every few seconds the pair sinks away and a new matchup rises.
+ */
+export class MenuStage {
+  readonly canvas: HTMLCanvasElement;
+  private readonly renderer: WebGLRenderer;
+  private readonly scene = stage();
+  private readonly camera = new PerspectiveCamera(28, 1, 0.01, 60);
+  private readonly clock = new Clock();
+  private fighters: { group: Group; mixer: AnimationMixer; side: -1 | 1; born: number; leaving: number | null }[] = [];
+  private round = 0;
+  private nextSwap = 0;
+  private frame = 0;
+  private disposed = false;
+
+  constructor(
+    private readonly champIds: string[],
+    private readonly teams: { blue: number; red: number },
+    private readonly still = false,
+  ) {
+    this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.canvas = this.renderer.domElement;
+    this.scene.add(groundGlow('rgba(200,170,110,0.55)', 2.6));
+    const left = groundGlow('rgba(61,139,255,0.5)', 1.1);
+    left.position.set(-0.55, 0.002, 0);
+    const right = groundGlow('rgba(255,77,94,0.5)', 1.1);
+    right.position.set(0.55, 0.002, 0);
+    this.scene.add(left, right);
+    void this.matchup();
+    const loop = () => {
+      if (this.disposed) return;
+      this.render();
+      this.frame = requestAnimationFrame(loop);
+    };
+    this.frame = requestAnimationFrame(loop);
+  }
+
+  /** The next pair, in order: every champion meets every other one. */
+  private async matchup(): Promise<void> {
+    const ids = this.champIds.filter((id) => GLTF_CHAMPIONS[id]);
+    if (ids.length < 2) return;
+    // Every pairing once, then again with sides swapped.
+    const pairs = ids.flatMap((x, i) => ids.slice(i + 1).map((y) => [x, y]));
+    const n = this.round++;
+    const [x, y] = pairs[n % pairs.length];
+    const [a, b] = Math.floor(n / pairs.length) % 2 ? [y, x] : [x, y];
+    const pair = await Promise.all([
+      figure(GLTF_CHAMPIONS[a], this.teams.blue).then((f) => ({ ...f, spec: GLTF_CHAMPIONS[a] })),
+      figure(GLTF_CHAMPIONS[b], this.teams.red).then((f) => ({ ...f, spec: GLTF_CHAMPIONS[b] })),
+    ]);
+    if (this.disposed) return;
+    const now = this.clock.elapsedTime;
+    for (const f of this.fighters) f.leaving ??= now;
+    pair.forEach(({ group, mixer, spec }, i) => {
+      group.scale.setScalar(1 / spec.fileHeight);
+      this.scene.add(group);
+      this.fighters.push({ group, mixer, side: i === 0 ? -1 : 1, born: now + 0.25 + i * 0.15, leaving: null });
+    });
+    this.nextSwap = now + 7;
+  }
+
+  private render(): void {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (!w || !h) return;
+    if (this.canvas.width !== Math.floor(w * this.renderer.getPixelRatio())) this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.position.set(0, 0.6, 4.3);
+    this.camera.lookAt(0, 0.48, 0);
+    this.camera.updateProjectionMatrix();
+    const dt = Math.min(this.clock.getDelta(), 0.1);
+    const now = this.clock.elapsedTime;
+    if (!this.still && this.nextSwap && now >= this.nextSwap) {
+      this.nextSwap = 0;
+      void this.matchup();
+    }
+    for (const f of this.fighters) {
+      f.mixer.update(dt);
+      // Rises into place facing the other one; leaving, sinks and turns away.
+      const t = this.still ? 1 : Math.max(0, Math.min(1, (now - f.born) / 0.7));
+      const enter = 1 - (1 - t) ** 3;
+      const out = f.leaving === null ? 0 : Math.min(1, (now - f.leaving) / 0.5);
+      const leave = out ** 2;
+      f.group.visible = t > 0;
+      f.group.position.set(f.side * (0.55 + 0.25 * (1 - enter) + 0.2 * leave), -0.9 * leave - 0.15 * (1 - enter), 0);
+      f.group.rotation.y = -f.side * (Math.PI / 2 - 0.55) + Math.sin(now * 0.5 + f.side) * 0.03;
+    }
+    const gone = this.fighters.filter((f) => f.leaving !== null && now - f.leaving > 0.5);
+    for (const f of gone) this.scene.remove(f.group);
+    this.fighters = this.fighters.filter((f) => !gone.includes(f));
     this.renderer.render(this.scene, this.camera);
   }
 
