@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Champion model viewer</title>
+    <!--
+      Dev-only review sheet for the champion GLBs, lit and framed like the game. Served by
+      `npm run dev` at /tools/viewer/index.html (not part of the build). Query parameters:
+        model=wayfinder          public/models/<model>.glb
+        cells=Idle:0:front,...   clip:seconds:view, views front|tq|side|back|game|close|top
+        cols=5  size=300         grid columns and cell size in pixels
+        light=game|menu          the match's sun and sky, or the menu stage
+        team=blue|red            team color on the team material
+      window.done turns true once every cell is drawn.
+    -->
+    <style>
+      html, body { margin: 0; background: #111; }
+      canvas { display: block; }
+      #labels { position: absolute; inset: 0; pointer-events: none; font: 12px system-ui; color: #cfd6dd; }
+      #labels div { position: absolute; padding: 3px 6px; background: #0008; }
+    </style>
+  </head>
+  <body>
+    <div id="labels"></div>
+    <script type="module" src="./viewer.js"></script>
+  </body>
+</html>

@@ -25,7 +25,7 @@ export interface GltfChampionSpec {
   teamMaterial: string;
 }
 
-/** Made in art/wayfinder.blend. */
+/** Made in art/wayfinder.blend (tools/blender/wayfinder.py). */
 export const WAYFINDER_MODEL: GltfChampionSpec = {
   file: 'wayfinder.glb',
   fileHeight: 1.8,
@@ -34,17 +34,17 @@ export const WAYFINDER_MODEL: GltfChampionSpec = {
   teamMaterial: 'Cape',
 };
 
-/** Made in art/exiledblade.blend. Its Dash clip plays during Sweeping Blade and Last Breath. */
+/** Made in art/exiledblade.blend (tools/blender/exiledblade.py). Its Dash clip plays during Sweeping Blade and Last Breath. */
 export const EXILED_BLADE_MODEL: GltfChampionSpec = {
   file: 'exiledblade.glb',
-  // Same skeleton and body as the Wayfinder; the hat brim rises above this.
+  // The Wayfinder's skeleton proportions; the hat brim rises above this.
   fileHeight: 1.85,
   release: { Attack: 9 / 30, Cast: 9 / 30 },
   runSpeed: 345,
   teamMaterial: 'Scarf',
 };
 
-/** Made in art/ascendant.blend, on the Wayfinder's skeleton: it floats on an energy plume. */
+/** Made in art/ascendant.blend (tools/blender/ascendant.py): no legs, it floats on an energy plume with orbiting shards. */
 export const ASCENDANT_MODEL: GltfChampionSpec = {
   file: 'ascendant.glb',
   fileHeight: 1.96,
@@ -53,7 +53,7 @@ export const ASCENDANT_MODEL: GltfChampionSpec = {
   teamMaterial: 'Sash',
 };
 
-/** Made in art/veiledfist.blend, on Exiled Blade's skeleton and clips: its Dash plays during the leaps and the kick. */
+/** Made in art/veiledfist.blend (tools/blender/veiledfist.py), on Exiled Blade's skeleton: its Dash plays during the leaps and the kick. */
 export const VEILED_FIST_MODEL: GltfChampionSpec = {
   file: 'veiledfist.glb',
   fileHeight: 1.94,
