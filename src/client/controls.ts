@@ -1,6 +1,6 @@
 import type { AbilitySlot, SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import { chargingOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
+import { chargingOf, recastOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
 import type { Camera } from './camera';
 import { castModeFor, type Settings } from './settings';
 import { bodyRadius, modelHeight } from './theme';
@@ -233,6 +233,11 @@ export class Controls {
       if (charge?.slot === slot) this.release(slot);
       else this.cast(slot);
       this.chargeKey = slot;
+      return;
+    }
+    // A second part (Resonating Strike, Iron Will, Cripple) has nothing to aim: it goes at once.
+    if (player && recastOf(player, slot)) {
+      this.cast(slot);
       return;
     }
     // While channeling artillery, the key fires a shot (with an indicator in the indicator modes).

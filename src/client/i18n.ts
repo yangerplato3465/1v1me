@@ -75,6 +75,10 @@ export interface Messages {
     charge: (min: number, max: number) => string;
     blast: (range: number, radius: number) => string;
     artillery: (shots: string, range: number) => string;
+    recastDash: (n: number) => string;
+    guard: (n: number) => string;
+    stomp: (n: number) => string;
+    kick: (n: number, knock: number) => string;
   };
   hud: {
     goal: (cs: number) => string;
@@ -130,7 +134,7 @@ const en: Messages = {
     noRoom: (code) => `No open room with code ${code}. Check the number; the room may be full or closed.`,
     cantConnect: (url) => `Could not connect to ${url}. Is the server running (npm run dev)?`,
   },
-  roles: { wayfinder: 'Ranged · poke', exiledblade: 'Melee · skirmisher', ascendant: 'Ranged · artillery mage', shadeblade: 'Melee · assassin' },
+  roles: { wayfinder: 'Ranged · poke', exiledblade: 'Melee · skirmisher', ascendant: 'Ranged · artillery mage', veiledfist: 'Melee · fighter', shadeblade: 'Melee · assassin' },
   ranged: 'Ranged', melee: 'Melee',
   settings: {
     title: 'Settings', language: 'Language',
@@ -172,6 +176,10 @@ const en: Messages = {
     charge: (a, b) => `hold to charge ${a}→${b}, release to fire`,
     blast: (r, rad) => `${r} range · ${rad} blast after a delay`,
     artillery: (n, r) => `${n} shots · ${r} range · recast to fire`,
+    recastDash: (n) => `${n} range · recast: dash to the mark`,
+    guard: (n) => `dash ${n} to an ally (or self) · recast: omnivamp`,
+    stomp: (n) => `${n} radius · recast: slow marked`,
+    kick: (n, k) => `${n} range · kicks ${k} away`,
   },
   hud: {
     goal: (cs) => `Win: first blood · first turret · first to ${cs} CS`,
@@ -238,7 +246,7 @@ const zhTW: Messages = {
     noRoom: (code) => `找不到代碼為 ${code} 的房間。請確認號碼；房間可能已滿或已關閉。`,
     cantConnect: (url) => `無法連線到 ${url}。伺服器有在執行嗎（npm run dev）？`,
   },
-  roles: { wayfinder: '遠程 · 消耗', exiledblade: '近戰 · 遊擊', ascendant: '遠程 · 砲台法師', shadeblade: '近戰 · 刺客' },
+  roles: { wayfinder: '遠程 · 消耗', exiledblade: '近戰 · 遊擊', ascendant: '遠程 · 砲台法師', veiledfist: '近戰 · 鬥士', shadeblade: '近戰 · 刺客' },
   ranged: '遠程', melee: '近戰',
   settings: {
     title: '設定', language: '語言',
@@ -280,6 +288,10 @@ const zhTW: Messages = {
     charge: (a, b) => `按住蓄力 ${a}→${b}，放開發射`,
     blast: (r, rad) => `射程 ${r} · 延遲後爆炸 半徑 ${rad}`,
     artillery: (n, r) => `${n} 發 · 射程 ${r} · 再次施放發射`,
+    recastDash: (n) => `射程 ${n} · 再次施放：衝向標記`,
+    guard: (n) => `衝向 ${n} 內的友軍（或自身） · 再次施放：全能吸血`,
+    stomp: (n) => `半徑 ${n} · 再次施放：緩速被標記者`,
+    kick: (n, k) => `射程 ${n} · 踢飛 ${k}`,
   },
   hud: {
     goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀`,
@@ -332,7 +344,7 @@ const zhTW: Messages = {
     Wayfinder: '尋路者', 'Exiled Blade': '流放之刃', Shadeblade: '影刃',
     'Spell Momentum': '法術動能', 'Arcane Bolt': '奧術飛彈', 'Rune Orb': '符文寶珠', 'Phase Step': '相位步', 'Skyline Barrage': '天際彈幕',
     'Prey on the Weak': '弱肉強食', 'Night Star': '夜星', 'Echo Shadow': '回聲之影', 'Umbral Slash': '冥影斬', 'Final Mark': '終結印記',
-    "Wanderer's Resolve": '浪人之心', 'Gale Thrust': '疾風突刺', 'Squall Wall': '狂風之牆', 'Drifting Cut': '流風斬', 'Final Gale': '終焉之風', 'Arcane Ascendant': '奧術飛昇者', 'Mana Torrent': '法力湧泉', 'Arc Lance': '奧術長槍', 'Eye of Ruin': '毀滅之眼', 'Static Orb': '靜電寶珠', 'Rite of Ascension': '飛昇儀式',
+    "Wanderer's Resolve": '浪人之心', 'Gale Thrust': '疾風突刺', 'Squall Wall': '狂風之牆', 'Drifting Cut': '流風斬', 'Final Gale': '終焉之風', 'Arcane Ascendant': '奧術飛昇者', 'Veiled Fist': '蒙眼拳師', 'Momentum': '連擊', 'Echo Strike': '回音擊', 'Guardian Leap': '守護之躍', 'Thunder Stomp': '雷霆踏', 'Serpent Kick': '蛟龍踢', 'Mana Torrent': '法力湧泉', 'Arc Lance': '奧術長槍', 'Eye of Ruin': '毀滅之眼', 'Static Orb': '靜電寶珠', 'Rite of Ascension': '飛昇儀式',
     Flash: '閃現', Ignite: '點燃', Exhaust: '虛弱', Heal: '治癒術', Barrier: '光盾',
   },
 };
@@ -352,7 +364,7 @@ const ja: Messages = {
     noRoom: (code) => `コード ${code} の空きルームがありません。番号を確認してください。満員か閉じられた可能性があります。`,
     cantConnect: (url) => `${url} に接続できません。サーバーは起動していますか（npm run dev）？`,
   },
-  roles: { wayfinder: '遠距離 · ポーク', exiledblade: '近接 · スカーミッシャー', ascendant: '遠距離 · 砲台メイジ', shadeblade: '近接 · アサシン' },
+  roles: { wayfinder: '遠距離 · ポーク', exiledblade: '近接 · スカーミッシャー', ascendant: '遠距離 · 砲台メイジ', veiledfist: '近接 · ファイター', shadeblade: '近接 · アサシン' },
   ranged: '遠距離', melee: '近接',
   settings: {
     title: '設定', language: '言語',
@@ -394,6 +406,10 @@ const ja: Messages = {
     charge: (a, b) => `長押しでチャージ ${a}→${b}、離して発射`,
     blast: (r, rad) => `射程 ${r} · 遅れて爆発 半径 ${rad}`,
     artillery: (n, r) => `${n} 発 · 射程 ${r} · 再発動で発射`,
+    recastDash: (n) => `射程 ${n} · 再発動：マークへ突進`,
+    guard: (n) => `${n} 内の味方（または自分）へ突進 · 再発動：オムニヴァンプ`,
+    stomp: (n) => `半径 ${n} · 再発動：マークした敵にスロウ`,
+    kick: (n, k) => `射程 ${n} · ${k} 蹴り飛ばす`,
   },
   hud: {
     goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS`,
@@ -446,7 +462,7 @@ const ja: Messages = {
     Wayfinder: 'ウェイファインダー', 'Exiled Blade': '追放の剣', Shadeblade: 'シェイドブレード',
     'Spell Momentum': '魔力の勢い', 'Arcane Bolt': '秘術の矢', 'Rune Orb': 'ルーンオーブ', 'Phase Step': 'フェイズステップ', 'Skyline Barrage': 'スカイライン・バラージ',
     'Prey on the Weak': '弱者狩り', 'Night Star': '夜星', 'Echo Shadow': '残響の影', 'Umbral Slash': '冥影斬', 'Final Mark': '終焉の刻印',
-    "Wanderer's Resolve": '流浪者の決意', 'Gale Thrust': '疾風突き', 'Squall Wall': '突風の壁', 'Drifting Cut': '流れ斬り', 'Final Gale': '終の烈風', 'Arcane Ascendant': '秘術の昇華者', 'Mana Torrent': 'マナの奔流', 'Arc Lance': 'アークランス', 'Eye of Ruin': '破滅の眼', 'Static Orb': 'スタティックオーブ', 'Rite of Ascension': '昇華の儀',
+    "Wanderer's Resolve": '流浪者の決意', 'Gale Thrust': '疾風突き', 'Squall Wall': '突風の壁', 'Drifting Cut': '流れ斬り', 'Final Gale': '終の烈風', 'Arcane Ascendant': '秘術の昇華者', 'Veiled Fist': '覆面の拳士', 'Momentum': '連撃', 'Echo Strike': '残響撃', 'Guardian Leap': '守護の跳躍', 'Thunder Stomp': '雷踏', 'Serpent Kick': '蛟龍蹴', 'Mana Torrent': 'マナの奔流', 'Arc Lance': 'アークランス', 'Eye of Ruin': '破滅の眼', 'Static Orb': 'スタティックオーブ', 'Rite of Ascension': '昇華の儀',
     Flash: 'フラッシュ', Ignite: 'イグナイト', Exhaust: 'イグゾースト', Heal: 'ヒール', Barrier: 'バリア',
   },
 };
@@ -466,7 +482,7 @@ const ko: Messages = {
     noRoom: (code) => `코드 ${code}인 열린 방이 없습니다. 번호를 확인하세요. 방이 가득 찼거나 닫혔을 수 있습니다.`,
     cantConnect: (url) => `${url}에 연결할 수 없습니다. 서버가 실행 중인가요(npm run dev)?`,
   },
-  roles: { wayfinder: '원거리 · 견제', exiledblade: '근접 · 전투형', ascendant: '원거리 · 포격 마법사', shadeblade: '근접 · 암살자' },
+  roles: { wayfinder: '원거리 · 견제', exiledblade: '근접 · 전투형', ascendant: '원거리 · 포격 마법사', veiledfist: '근접 · 전사', shadeblade: '근접 · 암살자' },
   ranged: '원거리', melee: '근접',
   settings: {
     title: '설정', language: '언어',
@@ -508,6 +524,10 @@ const ko: Messages = {
     charge: (a, b) => `누르고 충전 ${a}→${b}, 떼면 발사`,
     blast: (r, rad) => `사거리 ${r} · 지연 후 폭발 반경 ${rad}`,
     artillery: (n, r) => `${n}발 · 사거리 ${r} · 재시전 시 발사`,
+    recastDash: (n) => `사거리 ${n} · 재시전: 표식으로 돌진`,
+    guard: (n) => `${n} 내 아군(또는 자신)에게 돌진 · 재시전: 모든 피해 흡혈`,
+    stomp: (n) => `반경 ${n} · 재시전: 표식 대상 둔화`,
+    kick: (n, k) => `사거리 ${n} · ${k} 걷어차기`,
   },
   hud: {
     goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}`,
@@ -560,7 +580,7 @@ const ko: Messages = {
     Wayfinder: '길잡이', 'Exiled Blade': '추방된 검', Shadeblade: '그림자 칼날',
     'Spell Momentum': '주문 가속', 'Arcane Bolt': '비전 화살', 'Rune Orb': '룬 구체', 'Phase Step': '위상 걸음', 'Skyline Barrage': '하늘 포격',
     'Prey on the Weak': '약자 사냥', 'Night Star': '밤별', 'Echo Shadow': '메아리 그림자', 'Umbral Slash': '암영 베기', 'Final Mark': '최후의 표식',
-    "Wanderer's Resolve": '방랑자의 결의', 'Gale Thrust': '질풍 찌르기', 'Squall Wall': '돌풍 장벽', 'Drifting Cut': '유랑 베기', 'Final Gale': '최후의 질풍', 'Arcane Ascendant': '비전 승천자', 'Mana Torrent': '마나 격류', 'Arc Lance': '비전 창', 'Eye of Ruin': '파멸의 눈', 'Static Orb': '정전기 구체', 'Rite of Ascension': '승천 의식',
+    "Wanderer's Resolve": '방랑자의 결의', 'Gale Thrust': '질풍 찌르기', 'Squall Wall': '돌풍 장벽', 'Drifting Cut': '유랑 베기', 'Final Gale': '최후의 질풍', 'Arcane Ascendant': '비전 승천자', 'Veiled Fist': '눈가린 주먹', 'Momentum': '연격', 'Echo Strike': '메아리 일격', 'Guardian Leap': '수호 도약', 'Thunder Stomp': '천둥 발구르기', 'Serpent Kick': '용사 발차기', 'Mana Torrent': '마나 격류', 'Arc Lance': '비전 창', 'Eye of Ruin': '파멸의 눈', 'Static Orb': '정전기 구체', 'Rite of Ascension': '승천 의식',
     Flash: '점멸', Ignite: '점화', Exhaust: '탈진', Heal: '회복', Barrier: '방어막',
   },
 };

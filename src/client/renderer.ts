@@ -22,6 +22,7 @@ import {
   isAirborne,
   isChampion,
   isStunned,
+  recastOf,
   riteOf,
   isMinion,
   isStructure,
@@ -69,6 +70,8 @@ const ATTACK_HEIGHT = 90;
 const BACKGROUND = 0x0d1a12;
 const BEAM_SECONDS = 0.45;
 const STUN_COLOR = 0xffe066;
+/** The monk's golden ki: Echo Strike's mark and Thunder Stomp. */
+const KI_COLOR = 0xffb347;
 
 interface ClickMarker {
   pos: Vec;
@@ -398,10 +401,20 @@ export class Renderer {
       if (shieldOf(u) > 0) g.disc(p, u.def.radius + 4, SUMMONER_COLORS.barrier, 0.15).ring(p, u.def.radius + 4, 6, SUMMONER_COLORS.barrier, 0.85);
       if (u.statuses.some((st) => st.kind === 'slow')) g.disc(p, u.def.radius + 2, SLOW_COLOR, 0.18);
       if (isAirborne(u)) g.ring(p, u.def.radius + 10 + pulse * 4, 6, WIND_COLOR, 0.8);
+      if (u.statuses.some((st) => st.kind === 'sonicMark')) g.ring(p, u.def.radius + 14 + pulse * 4, 7, KI_COLOR, 0.7 + 0.3 * pulse);
+      if (u.statuses.some((st) => st.kind === 'tempestMark')) g.ring(p, u.def.radius + 8, 5, KI_COLOR, 0.45);
+      if (u.statuses.some((st) => st.kind === 'omnivamp')) g.ring(p, u.def.radius + 10 + pulse * 3, 6, 0xff5a5a, 0.7);
       if (isStunned(u)) g.ring(p, u.def.radius + 12 + pulse * 3, 7, STUN_COLOR, 0.85);
       // Gathering power: a charging beam or an artillery channel glows at the caster's feet.
       if (chargingOf(u)) g.disc(p, u.def.radius + 20, ARCANE_COLOR, 0.12 + 0.1 * pulse).ring(p, u.def.radius + 20, 5, ARCANE_COLOR, 0.8);
       if (riteOf(u)) g.disc(p, u.def.radius + 60, ARCANE_COLOR, 0.15).ring(p, u.def.radius + 60 + pulse * 6, 8, ARCANE_COLOR, 0.9);
+    }
+
+    // Your Echo Strike recast: a tether to the mark it would dash to.
+    if (player && playerAlive) {
+      const mark = recastOf(player, 'Q');
+      const marked = mark?.targetId != null ? this.world.units.get(mark.targetId) : undefined;
+      if (marked && this.world.isAlive(marked)) g.line(renderPos(player), renderPos(marked), 5, KI_COLOR, 0.35 + 0.25 * pulse, true);
     }
 
     // Blasts on their way down: both teams see where they will land, filling up until they do.
@@ -444,6 +457,32 @@ export class Renderer {
         const at = d > aimed.range ? add(pp, scale(offset, aimed.range / d)) : mouse;
         g.ring(pp, aimed.range, 5, color, 0.5);
         g.disc(at, aimed.radius, color, 0.12).ring(at, aimed.radius, 5, color, 0.85).ring(at, aimed.centerRadius, 4, color, 0.6);
+      } else if (aimed?.kind === 'sonicWave' && (dir.x !== 0 || dir.y !== 0)) {
+        drawLane(g, pp, dir, aimed.range, aimed.width, color, 0.22, 0.9);
+      } else if (aimed?.kind === 'safeguard') {
+        g.ring(pp, aimed.range, 5, color, 0.6);
+        const ally = [...this.world.units.values()]
+          .filter((u) => u.team === player.team && u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range + u.def.radius)
+          .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
+        if (ally && dist(mouse, ally.pos) <= 250 + ally.def.radius) {
+          const ap = renderPos(ally);
+          g.line(pp, ap, 6, color, 0.6).ring(ap, ally.def.radius + 12, 8, color, 0.9);
+        } else {
+          g.ring(pp, player.def.radius + 14, 8, color, 0.9); // shields himself
+        }
+      } else if (aimed?.kind === 'tempest') {
+        g.disc(pp, aimed.radius, color, 0.12).ring(pp, aimed.radius, 5, color, 0.8);
+      } else if (aimed?.kind === 'dragonsRage') {
+        g.ring(pp, aimed.range, 5, ULT_COLOR, 0.6);
+        const target = [...this.world.units.values()]
+          .filter((u) => u.team !== player.team && isChampion(u) && this.world.isAlive(u))
+          .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
+        if (target && dist(mouse, target.pos) <= 250 + target.def.radius) {
+          const tp = renderPos(target);
+          const d = normalize(sub(tp, pp));
+          g.ring(tp, target.def.radius + 12, 8, ULT_COLOR, 0.9);
+          drawLane(g, tp, d, aimed.knockDistance, aimed.collisionRadius * 2, ULT_COLOR, 0.12, 0.6);
+        }
       } else if (aimed?.kind === 'rite') {
         g.ring(pp, Math.min(aimed.range, 2400), 6, ULT_COLOR, 0.35);
       } else if (aimed?.kind === 'skillshot' && (dir.x !== 0 || dir.y !== 0)) {

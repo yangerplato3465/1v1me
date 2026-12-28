@@ -33,6 +33,10 @@ import {
   type AbilityDef,
   type AbilitySlot,
   type ArcanopulseAbility,
+  type DragonsRageAbility,
+  type SafeguardAbility,
+  type SonicWaveAbility,
+  type TempestAbility,
   type AreaAbility,
   type RiteAbility,
   type BlinkAbility,
@@ -94,6 +98,19 @@ export type Status =
   | { kind: 'rite'; slot: AbilitySlot; elapsed: number; remaining: number; shotsLeft: number; fired: number; nextShotIn: number; stacks: number }
   /** Mana Surge recharging. */
   | { kind: 'surgeCooldown'; remaining: number }
+  /** The second part of a two-part ability is ready; `targetId` is what it goes after (a mark). */
+  | { kind: 'recast'; slot: AbilitySlot; remaining: number; targetId: number | null }
+  /** Marked by an Echo Strike missile, or by Thunder Stomp, for their recasts. */
+  | { kind: 'sonicMark'; sourceId: number; remaining: number }
+  | { kind: 'tempestMark'; sourceId: number; remaining: number }
+  /** Flurry: the next `stacks` attacks are faster and restore energy. */
+  | { kind: 'flurry'; stacks: number; attackSpeed: number; remaining: number }
+  /** Heals for this share of all damage dealt. */
+  | { kind: 'omnivamp'; amount: number; remaining: number }
+  /** Can't move (but can attack and cast). */
+  | { kind: 'root'; remaining: number }
+  /** Kicked away (Dragon's Rage): flies from `from` to `to`, crashing into the kicker's enemies. */
+  | { kind: 'kicked'; from: Vec; to: Vec; remaining: number; total: number; sourceId: number; slot: AbilitySlot; damage: number; hitIds: number[] }
   | { kind: 'untargetable'; remaining: number }
   | { kind: 'deathMark'; sourceId: number; remaining: number; stored: number; pct: number; baseDamage: number }
   | { kind: 'executeCooldown'; sourceId: number; remaining: number }
@@ -183,7 +200,17 @@ export interface Unit {
    * `sweep` marks a Sweeping Blade dash, and `circleQ` a Steel Tempest cast during it,
    * which cuts its circle when the dash ends.
    */
-  dash: { from: Vec; to: Vec; remaining: number; total: number; markTargetId: number | null; sweep?: boolean; circleQ?: boolean } | null;
+  dash: {
+    from: Vec;
+    to: Vec;
+    remaining: number;
+    total: number;
+    markTargetId: number | null;
+    sweep?: boolean;
+    circleQ?: boolean;
+    /** Chases a unit at `speed` instead of flying to a fixed point (Resonating Strike, Safeguard). */
+    follow?: { targetId: number; speed: number; slot: AbilitySlot };
+  } | null;
   cooldowns: Record<AbilitySlot, number>;
   statuses: Status[];
   /** > 0 while dead. */
@@ -309,6 +336,8 @@ export interface SkillshotProjectile extends ProjectileBase {
   knockup?: number;
   /** Stun on the unit hit: `min`, plus `perUnit` per unit flown, up to `max` (Shocking Orb). */
   stun?: { min: number; max: number; perUnit: number };
+  /** Marks the unit hit for its owner's recast (Sonic Wave). */
+  sonicMark?: boolean;
 }
 
 export type Projectile = HomingProjectile | SkillshotProjectile;
@@ -419,7 +448,10 @@ function clampToWorld(p: Vec): Vec {
 /** Attacks per second including bonus attack speed from levels and statuses. */
 export function attackSpeedOf(u: Unit): number {
   let bonus = u.stats.bonusAttackSpeed;
-  for (const s of u.statuses) if (s.kind === 'attackSpeed') bonus += s.stacks * s.perStack;
+  for (const s of u.statuses) {
+    if (s.kind === 'attackSpeed') bonus += s.stacks * s.perStack;
+    if (s.kind === 'flurry') bonus += s.attackSpeed;
+  }
   return u.def.attackSpeed * (1 + bonus);
 }
 
@@ -434,6 +466,7 @@ export function moveSpeedOf(u: Unit): number {
       slow = Math.max(slow, amount);
     }
     if (s.kind === 'haste') bonus += s.amount;
+    if (s.kind === 'root') return 0;
     // Charging a beam slows its caster more and more as it grows.
     if (s.kind === 'charging') {
       const a = u.def.abilities[s.slot];
@@ -477,6 +510,8 @@ export function chargedRange(u: Unit, a: ArcanopulseAbility): number {
 }
 
 export const chargingOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'charging' }> => s.kind === 'charging') ?? null;
+export const recastOf = (u: Unit, slot: AbilitySlot) =>
+  u.statuses.find((s): s is Extract<Status, { kind: 'recast' }> => s.kind === 'recast' && s.slot === slot) ?? null;
 export const riteOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'rite' }> => s.kind === 'rite') ?? null;
 
 /** Attack damage beyond the champion's base at level 1: level growth, plus the stand-in items (ITEM_AD). */
@@ -799,6 +834,8 @@ export class World {
     }
     if (!fromBuffer) u.postponed = null;
     if (this.trySwapRecast(u, slot, ability)) return true;
+    const recast = recastOf(u, slot);
+    if (recast) return this.secondCast(u, slot, ability, recast);
     const cost = atRank(ability.manaCost, rank);
     if (u.cooldowns[slot] > 0 || u.mana < cost) return false;
 
@@ -826,6 +863,19 @@ export class World {
       const victim = this.pickAirborneTarget(u, ability, target);
       if (!victim) return false;
       targetId = victim.id;
+    } else if (ability.kind === 'dragonsRage') {
+      const enemyChampion = (o: Unit) => o.team !== u.team && isChampion(o);
+      const victim = this.pickNear(u, target, ability.range, enemyChampion);
+      if (!victim) {
+        const outOfRange = this.pickNear(u, target, Infinity, enemyChampion);
+        if (!outOfRange) return false;
+        this.setOrder(u, { kind: 'castMove', slot, targetId: outOfRange.id });
+        return true;
+      }
+      targetId = victim.id;
+    } else if (ability.kind === 'safeguard') {
+      // An ally (not a turret) under the cursor; otherwise it shields the caster in place.
+      targetId = this.pickNear(u, target, ability.range, (o) => o.team === u.team && o.id !== u.id && !isStructure(o))?.id ?? null;
     }
 
     this.cancelWindup(u);
@@ -861,6 +911,9 @@ export class World {
     u.facing = angleOf(dir);
     u.cast = { slot, remaining: castTime, total: castTime, dir, target: { ...target }, targetId };
     this.events.push({ type: 'castStart', unitId: u.id, slot });
+    this.grantFlurry(u);
+    // Dragon's Rage roots its target for the wind-up, so it can't walk out of the kick.
+    if (ability.kind === 'dragonsRage' && targetId !== null) this.units.get(targetId)?.statuses.push({ kind: 'root', remaining: castTime });
 
     if (ability.kind === 'deathMark') {
       u.statuses.push({ kind: 'untargetable', remaining: ability.castTime + ability.dashTime });
@@ -997,6 +1050,7 @@ export class World {
 
   /** Whether casting this slot now would be a swap recast (those aren't blocked by cooldown). */
   private hasRecast(u: Unit, slot: AbilitySlot, ability: AbilityDef): boolean {
+    if (recastOf(u, slot)) return true;
     if (ability.kind !== 'shadow' && ability.kind !== 'deathMark') return false;
     return this.shadows.some((s) => s.ownerId === u.id && s.slot === slot && !s.swapped);
   }
@@ -1016,6 +1070,88 @@ export class World {
     shadow.swapped = true;
     this.events.push({ type: 'swap', unitId: u.id, from, to: { ...u.pos } });
     return true;
+  }
+
+  /** The unit nearest the cursor (within the pick radius) that passes `only` and is in range. */
+  private pickNear(u: Unit, point: Vec, range: number, only: (other: Unit) => boolean): Unit | null {
+    let best: Unit | null = null;
+    let bestDist = Infinity;
+    for (const other of this.units.values()) {
+      if (!only(other) || !this.isTargetable(other)) continue;
+      if (dist(u.pos, other.pos) > range + other.def.radius) continue;
+      const d = dist(point, other.pos);
+      if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
+        best = other;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The second part of a two-part ability, while its window is open: Resonating Strike dashes
+   * to the mark, Iron Will grants omnivamp, Cripple slows everything Tempest marked.
+   */
+  private secondCast(u: Unit, slot: AbilitySlot, ability: AbilityDef, recast: Extract<Status, { kind: 'recast' }>): boolean {
+    if (ability.kind !== 'sonicWave' && ability.kind !== 'safeguard' && ability.kind !== 'tempest') return false;
+    const cost = atRank(ability.recastCost, u.ranks[slot]);
+    if (u.mana < cost) return false;
+    if (ability.kind === 'sonicWave') {
+      const target = recast.targetId === null ? undefined : this.units.get(recast.targetId);
+      if (!target || !this.isTargetable(target) || dist(u.pos, target.pos) > ability.recastRange + target.def.radius) return false;
+      this.cancelWindup(u);
+      const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
+      u.dash = { from: { ...u.pos }, to: { ...target.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: target.id, speed, slot } };
+      u.facing = angleOf(sub(target.pos, u.pos));
+    } else if (ability.kind === 'safeguard') {
+      const rank = u.ranks[slot];
+      u.statuses.push({ kind: 'omnivamp', amount: atRank(ability.vamp, rank), remaining: ability.vampDuration });
+    } else {
+      const rank = u.ranks[slot];
+      const slow = atRank(ability.slow, rank);
+      for (const enemy of this.units.values()) {
+        const mark = enemy.statuses.find((s) => s.kind === 'tempestMark' && s.sourceId === u.id);
+        if (!mark || !this.isAlive(enemy)) continue;
+        enemy.statuses = enemy.statuses.filter((s) => s !== mark);
+        if (dist(u.pos, enemy.pos) > ability.recastRange + enemy.def.radius) continue;
+        // The slow fades from full strength to nothing over its duration.
+        enemy.statuses.push({ kind: 'slow', amount: slow, decayTo: 0, total: ability.slowDuration, remaining: ability.slowDuration });
+      }
+    }
+    u.mana -= cost;
+    u.statuses = u.statuses.filter((s) => s !== recast);
+    u.postponed = null;
+    this.events.push({ type: 'castStart', unitId: u.id, slot });
+    this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos } });
+    this.grantFlurry(u);
+    return true;
+  }
+
+  /** Opens (or reopens) a recast window. */
+  private openRecast(u: Unit, slot: AbilitySlot, seconds: number, targetId: number | null): void {
+    u.statuses = u.statuses.filter((s) => !(s.kind === 'recast' && s.slot === slot));
+    u.statuses.push({ kind: 'recast', slot, remaining: seconds, targetId });
+  }
+
+  /** Flurry: every ability readies the next attacks. */
+  private grantFlurry(u: Unit): void {
+    const passive = u.def.passive;
+    if (passive?.kind !== 'flurry') return;
+    u.statuses = u.statuses.filter((s) => s.kind !== 'flurry');
+    u.statuses.push({ kind: 'flurry', stacks: passive.attacks, attackSpeed: passive.attackSpeed, remaining: passive.duration });
+  }
+
+  /** A Flurry attack landed: energy back (more on the first), one charge spent. */
+  private spendFlurry(u: Unit): void {
+    const passive = u.def.passive;
+    const status = u.statuses.find((s) => s.kind === 'flurry');
+    if (passive?.kind !== 'flurry' || status?.kind !== 'flurry') return;
+    let tier = passive.energy[0];
+    for (const t of passive.energy) if (u.level >= t[0]) tier = t;
+    const first = status.stacks === passive.attacks;
+    u.mana = Math.min(u.stats.maxMana, u.mana + (first ? tier[1] : tier[2]));
+    status.stacks--;
+    if (status.stacks <= 0) u.statuses = u.statuses.filter((s) => s !== status);
   }
 
   private pickDeathMarkTarget(u: Unit, ability: DeathMarkAbility, point: Vec, range = ability.range): Unit | null {
@@ -1181,6 +1317,7 @@ export class World {
     for (const slot of SUMMONER_SLOTS) u.summonerCooldowns[slot] = Math.max(0, u.summonerCooldowns[slot] - dt);
     u.attackCooldown = Math.max(0, u.attackCooldown - dt);
     if (u.postponed && (u.postponed.remaining -= dt) < 0) u.postponed = null;
+    this.stepKick(u, dt);
     this.tickStatuses(u, dt);
     if (!this.isAlive(u)) return; // a detonation can kill
 
@@ -1279,7 +1416,7 @@ export class World {
         const { slot, targetId } = u.order;
         const target = this.units.get(targetId);
         const ability = u.def.abilities[slot];
-        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade')) {
+        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage')) {
           u.order = IDLE;
         } else if (dist(u.pos, target.pos) <= ability.range + target.def.radius) {
           u.order = IDLE;
@@ -1337,6 +1474,10 @@ export class World {
 
   private stepDash(u: Unit, dt: number): void {
     const dash = u.dash!;
+    if (dash.follow) {
+      this.stepFollowDash(u, dash.follow, dt);
+      return;
+    }
     dash.remaining -= dt;
     const t = clamp(1 - dash.remaining / dash.total, 0, 1);
     u.pos = lerpVec(dash.from, dash.to, t);
@@ -1356,6 +1497,37 @@ export class World {
       baseDamage: ability.adRatio * u.stats.attackDamage,
     });
     this.events.push({ type: 'deathMarked', unitId: victim.id, sourceId: u.id });
+  }
+
+  /** A dash that chases its target and lands on contact (Resonating Strike, Safeguard). */
+  private stepFollowDash(u: Unit, follow: { targetId: number; speed: number; slot: AbilitySlot }, dt: number): void {
+    const target = this.units.get(follow.targetId);
+    if (!target || !this.isTargetable(target)) {
+      u.dash = null; // it vanished or died: stop where we are
+      return;
+    }
+    const to = sub(target.pos, u.pos);
+    const d = len(to);
+    const contact = u.def.radius + target.def.radius;
+    const stepLen = follow.speed * dt;
+    u.facing = angleOf(to);
+    if (d - contact > stepLen) {
+      u.pos = clampToWorld(add(u.pos, scale(to, stepLen / Math.max(d, 1e-6))));
+      return;
+    }
+    if (d > contact) u.pos = clampToWorld(add(u.pos, scale(to, (d - contact) / d)));
+    u.dash = null;
+    const ability = u.def.abilities[follow.slot];
+    if (ability?.kind === 'safeguard') {
+      this.shieldFromSafeguard(u, target, follow.slot, ability);
+    } else if (ability?.kind === 'sonicWave') {
+      // Resonating Strike: up to double damage against a target missing all its health.
+      target.statuses = target.statuses.filter((s) => !(s.kind === 'sonicMark' && s.sourceId === u.id));
+      if (!this.authoritative) return;
+      const base = atRank(ability.damage, u.ranks[follow.slot]) + ability.bonusAdRatio * bonusAttackDamage(u);
+      const missing = 1 - target.hp / target.stats.maxHp;
+      this.hit(target, u.id, base * (1 + ability.missingHpBonus * missing), follow.slot);
+    }
   }
 
   /** Returns true once the unit has arrived. */
@@ -1485,6 +1657,18 @@ export class World {
         break;
       case 'arcanopulse':
         this.beam(u, slot, ability, dir, range ?? ability.minRange);
+        break;
+      case 'sonicWave':
+        if (this.authoritative) this.sonicWave(u, slot, ability, dir);
+        break;
+      case 'safeguard':
+        this.safeguard(u, slot, ability, targetId);
+        break;
+      case 'tempest':
+        this.tempestStomp(u, slot, ability);
+        break;
+      case 'dragonsRage':
+        this.dragonsRage(u, slot, ability, targetId);
         break;
       case 'eye': {
         const rank = u.ranks[slot];
@@ -1694,6 +1878,117 @@ export class World {
       if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
       if (segmentCircleHit(u.pos, end, enemy.pos, ability.width / 2 + enemy.def.radius) === null) continue;
       this.hit(enemy, u.id, damage, slot);
+    }
+  }
+
+  private sonicWave(u: Unit, slot: AbilitySlot, ability: SonicWaveAbility, dir: Vec): void {
+    this.projectiles.push({
+      kind: 'skillshot',
+      id: this.nextId++,
+      ownerId: u.id,
+      team: u.team,
+      pos: { ...u.pos },
+      prev: { ...u.pos },
+      speed: ability.speed,
+      damage: atRank(ability.damage, u.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(u),
+      slot,
+      dir,
+      width: ability.width,
+      range: ability.range,
+      travelled: 0,
+      stopsAtFirstHit: true,
+      subsequentDamage: 0,
+      hitIds: [],
+      castId: 0,
+      fromShadow: false,
+      sonicMark: true,
+    });
+  }
+
+  /** The missile hit: mark the target and open the recast that dashes to it. */
+  private applySonicMark(owner: Unit, target: Unit, slot: AbilitySlot): void {
+    const ability = owner.def.abilities[slot];
+    if (ability?.kind !== 'sonicWave' || !this.isAlive(target) || !this.isAlive(owner)) return;
+    target.statuses = target.statuses.filter((s) => !(s.kind === 'sonicMark' && s.sourceId === owner.id));
+    target.statuses.push({ kind: 'sonicMark', sourceId: owner.id, remaining: ability.markDuration });
+    this.openRecast(owner, slot, ability.markDuration, target.id);
+    this.events.push({ type: 'marked', unitId: target.id, sourceId: owner.id });
+  }
+
+  /** Dash to an ally and shield you both, or shield yourself in place. */
+  private safeguard(u: Unit, slot: AbilitySlot, ability: SafeguardAbility, targetId: number | null): void {
+    this.openRecast(u, slot, ability.recastWindow, null);
+    const ally = targetId === null ? undefined : this.units.get(targetId);
+    if (ally && this.isAlive(ally)) {
+      const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
+      u.dash = { from: { ...u.pos }, to: { ...ally.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: ally.id, speed, slot } };
+      u.facing = angleOf(sub(ally.pos, u.pos));
+      return;
+    }
+    this.shieldFromSafeguard(u, u, slot, ability);
+  }
+
+  private shieldFromSafeguard(u: Unit, ally: Unit, slot: AbilitySlot, ability: SafeguardAbility): void {
+    const amount = atRank(ability.shield, u.ranks[slot]) + ability.apRatio * abilityPowerOf(u);
+    // The caster is always shielded; an allied champion it lands on is too.
+    for (const unit of ally !== u && isChampion(ally) ? [u, ally] : [u]) {
+      unit.statuses.push({ kind: 'shield', amount, remaining: ability.shieldDuration });
+    }
+  }
+
+  /** A stomp around the caster: damage and a mark on everything hit, which opens the recast. */
+  private tempestStomp(u: Unit, slot: AbilitySlot, ability: TempestAbility): void {
+    this.events.push({ type: 'slash', unitId: u.id, pos: { ...u.pos }, radius: ability.radius });
+    if (!this.authoritative) return;
+    const damage = atRank(ability.damage, u.ranks[slot]) + ability.adRatio * u.stats.attackDamage;
+    let hitAny = false;
+    for (const enemy of [...this.units.values()]) {
+      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (dist(u.pos, enemy.pos) > ability.radius + enemy.def.radius) continue;
+      this.hit(enemy, u.id, damage, slot);
+      if (!this.isAlive(enemy)) continue;
+      enemy.statuses = enemy.statuses.filter((s) => !(s.kind === 'tempestMark' && s.sourceId === u.id));
+      enemy.statuses.push({ kind: 'tempestMark', sourceId: u.id, remaining: ability.markDuration });
+      hitAny = true;
+    }
+    if (hitAny) this.openRecast(u, slot, ability.recastWindow, null);
+  }
+
+  /** The kick: damage, then the target flies straight away, airborne, crashing into others. */
+  private dragonsRage(u: Unit, slot: AbilitySlot, ability: DragonsRageAbility, targetId: number | null): void {
+    const victim = targetId === null ? undefined : this.units.get(targetId);
+    if (!victim || !this.isTargetable(victim)) {
+      u.cooldowns[slot] = 0; // the target got away during the wind-up: no cooldown, like LoL
+      return;
+    }
+    if (!this.authoritative) return;
+    const damage = atRank(ability.damage, u.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(u);
+    let dir = normalize(sub(victim.pos, u.pos));
+    if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
+    this.hit(victim, u.id, damage, slot);
+    if (!this.isAlive(victim)) return;
+    const to = clampToWorld(add(victim.pos, scale(dir, ability.knockDistance)));
+    victim.statuses = victim.statuses.filter((s) => s.kind !== 'kicked');
+    victim.statuses.push({ kind: 'kicked', from: { ...victim.pos }, to, remaining: ability.knockTime, total: ability.knockTime, sourceId: u.id, slot, damage, hitIds: [] });
+    this.knockUp(victim, ability.airborne, u.id);
+    victim.order = IDLE;
+  }
+
+  /** Flies a kicked unit along its path; every enemy of the kicker it touches takes the hit once. */
+  private stepKick(u: Unit, dt: number): void {
+    const kick = u.statuses.find((s): s is Extract<Status, { kind: 'kicked' }> => s.kind === 'kicked');
+    if (!kick) return;
+    const t = clamp(1 - (kick.remaining - dt) / kick.total, 0, 1);
+    u.pos = lerpVec(kick.from, kick.to, t);
+    const kicker = this.units.get(kick.sourceId);
+    const ability = kicker?.def.abilities[kick.slot];
+    if (!this.authoritative || !kicker || ability?.kind !== 'dragonsRage') return;
+    for (const other of [...this.units.values()]) {
+      if (other.id === u.id || other.team === kicker.team || isStructure(other) || !this.isTargetable(other) || kick.hitIds.includes(other.id)) continue;
+      if (dist(u.pos, other.pos) > ability.collisionRadius + other.def.radius) continue;
+      kick.hitIds.push(other.id);
+      this.hit(other, kicker.id, kick.damage, kick.slot);
+      if (this.isAlive(other)) this.knockUp(other, ability.collisionKnockup, kicker.id);
     }
   }
 
@@ -1938,6 +2233,7 @@ export class World {
       p.pos = lerpVec(p.pos, next, hits[0].at);
       this.hit(hits[0].unit, p.ownerId, scaled(hits[0].unit, p.damage), p.slot, ctx);
       if (p.knockup) this.knockUp(hits[0].unit, p.knockup, p.ownerId);
+      if (p.sonicMark && owner) this.applySonicMark(owner, hits[0].unit, p.slot);
       if (p.stun) this.stun(hits[0].unit, clamp(p.stun.min + p.stun.perUnit * (p.travelled + stepLen * hits[0].at), p.stun.min, p.stun.max));
       return false;
     }
@@ -1995,6 +2291,7 @@ export class World {
 
     if (source === 'attack' && attacker && !isStructure(target)) this.applyExecutePassive(attacker, target);
     if (source === 'attack' && attacker) this.manaSurge(attacker, target);
+    if (source === 'attack' && attacker) this.spendFlurry(attacker);
     if (amount > 0) this.damage(target, sourceId, amount, source, false);
     if (ctx.castId) this.recordCastHit(ctx.castId, target.id, !!ctx.fromShadow);
 
@@ -2089,6 +2386,10 @@ export class World {
       target.mana = 0;
       target.statuses.push({ kind: 'shield', amount: shield, remaining: flow.shieldDuration });
       this.events.push({ type: 'flowShield', unitId: target.id, amount: shield });
+    }
+    // Omnivamp: the dealer heals for a share of what it deals.
+    if (dealer && this.isAlive(dealer)) {
+      for (const s of dealer.statuses) if (s.kind === 'omnivamp') dealer.hp = Math.min(dealer.stats.maxHp, dealer.hp + amount * s.amount);
     }
     // Shields (Barrier, Flow) soak it up first.
     let left = amount;

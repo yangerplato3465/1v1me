@@ -230,6 +230,82 @@ export interface RiteAbility extends AbilityBase {
   unusedRefund: number;
 }
 
+/**
+ * A two-part strike (LoL's Sonic Wave / Resonating Strike). The first cast throws a missile
+ * that marks the first enemy hit. Within `markDuration`, recasting dashes to the mark and hits
+ * harder the more health it is missing. The cooldown starts with the first cast.
+ */
+export interface SonicWaveAbility extends AbilityBase {
+  kind: 'sonicWave';
+  range: number;
+  speed: number;
+  width: number;
+  damage: Ranked;
+  bonusAdRatio: number;
+  markDuration: number;
+  recastCost: Ranked;
+  /** The recast reaches marks this far away. */
+  recastRange: number;
+  dashSpeed: number;
+  dashSpeedMoveRatio: number;
+  /** The recast deals up to this much more (as a fraction) against a target missing all its health. */
+  missingHpBonus: number;
+}
+
+/**
+ * Dash to an ally and shield (LoL's Safeguard / Iron Will). With no ally under the cursor it
+ * shields the caster where it stands. Within `recastWindow`, recasting grants omnivamp.
+ */
+export interface SafeguardAbility extends AbilityBase {
+  kind: 'safeguard';
+  range: number;
+  dashSpeed: number;
+  dashSpeedMoveRatio: number;
+  shield: Ranked;
+  apRatio: number;
+  shieldDuration: number;
+  recastWindow: number;
+  recastCost: Ranked;
+  /** Healing from all damage dealt, as a fraction, for `vampDuration`. */
+  vamp: Ranked;
+  vampDuration: number;
+}
+
+/**
+ * A stomp around the caster that marks everything it hits (LoL's Tempest / Cripple). Within
+ * `recastWindow`, recasting slows every marked enemy within `recastRange`; the slow fades out.
+ */
+export interface TempestAbility extends AbilityBase {
+  kind: 'tempest';
+  radius: number;
+  damage: Ranked;
+  /** Of total attack damage. */
+  adRatio: number;
+  markDuration: number;
+  recastWindow: number;
+  recastCost: Ranked;
+  recastRange: number;
+  slow: Ranked;
+  slowDuration: number;
+}
+
+/**
+ * A kick that launches an enemy champion away (LoL's Dragon's Rage): rooted for the cast, then
+ * airborne and flung `knockDistance` over `knockTime`. Enemies it crashes into take the same
+ * damage and are knocked up.
+ */
+export interface DragonsRageAbility extends AbilityBase {
+  kind: 'dragonsRage';
+  range: number;
+  damage: Ranked;
+  bonusAdRatio: number;
+  knockDistance: number;
+  knockTime: number;
+  airborne: number;
+  collisionRadius: number;
+  collisionKnockup: number;
+}
+
 export interface BlinkAbility extends AbilityBase {
   kind: 'blink';
   /** Maximum teleport distance; aiming further blinks this far in that direction. */
@@ -371,7 +447,11 @@ export type AbilityDef =
   | LastBreathAbility
   | ArcanopulseAbility
   | EyeAbility
-  | RiteAbility;
+  | RiteAbility
+  | SonicWaveAbility
+  | SafeguardAbility
+  | TempestAbility
+  | DragonsRageAbility;
 
 /** Each enemy hit by an ability grants a stack of bonus attack speed, refreshing the duration. */
 export interface AbilityHitAttackSpeedPassive {
@@ -421,7 +501,21 @@ export interface ManaSurgePassive {
   killReduction: number;
 }
 
-export type PassiveDef = AbilityHitAttackSpeedPassive | ExecuteAttackPassive | FlowShieldPassive | ManaSurgePassive;
+/**
+ * After each ability, the next `attacks` basic attacks within `duration` gain bonus attack
+ * speed and restore energy: the first `energy[i][1]`, the second `energy[i][2]`.
+ */
+export interface FlurryPassive {
+  kind: 'flurry';
+  name: string;
+  attackSpeed: number;
+  attacks: number;
+  duration: number;
+  /** [from champion level, first attack, second attack] */
+  energy: [number, number, number][];
+}
+
+export type PassiveDef = AbilityHitAttackSpeedPassive | ExecuteAttackPassive | FlowShieldPassive | ManaSurgePassive | FlurryPassive;
 
 /** Champions are played; minions and turrets are run by the lane (see lane.ts). */
 export type UnitKind = 'champion' | 'minion' | 'turret';
@@ -987,12 +1081,117 @@ export const ARCANE_ASCENDANT: ChampionDef = {
   },
 };
 
+/**
+ * A martial artist whose kit mirrors Lee Sin's (live patch 26.24 numbers from LoL's game data
+ * and wiki; see reports/Lee Sin stats and ability scaling.md). Names are original; Riot's are
+ * trademarks. Energy instead of mana; abilities recast within a few seconds for a second part.
+ */
+export const VEILED_FIST: ChampionDef = {
+  id: 'veiledfist',
+  name: 'Veiled Fist',
+  radius: 65,
+  moveSpeed: 345,
+  turnRate: 25,
+  maxHp: 645,
+  maxMana: 200,
+  resource: 'energy',
+  hpRegen: 1.5, // 7.5 per 5 s
+  manaRegen: 10, // 50 energy per 5 s
+  attackRange: 125,
+  attackSpeed: 0.651,
+  windupPct: 0.19531,
+  attackDamage: 66 + ITEM_AD, // Lee Sin's 66, plus items
+  attackProjectileSpeed: 0,
+  growth: { maxHp: 108, maxMana: 0, hpRegen: 0.14, manaRegen: 0, attackDamage: 3.4, attackSpeed: 0.03 },
+  passive: {
+    kind: 'flurry',
+    name: 'Momentum',
+    attackSpeed: 0.4,
+    attacks: 2,
+    duration: 3,
+    energy: [
+      [1, 20, 10],
+      [7, 30, 15],
+      [13, 40, 20],
+    ],
+  },
+  abilities: {
+    Q: {
+      kind: 'sonicWave',
+      name: 'Echo Strike',
+      cooldown: [10, 9, 8, 7, 6],
+      manaCost: 50,
+      castTime: 0.25,
+      range: 1200,
+      speed: 1800,
+      width: 120,
+      damage: [60, 90, 120, 150, 180],
+      bonusAdRatio: 0.9,
+      markDuration: 3,
+      recastCost: 25,
+      recastRange: 1250,
+      dashSpeed: 1350,
+      dashSpeedMoveRatio: 1,
+      missingHpBonus: 1,
+    },
+    W: {
+      kind: 'safeguard',
+      name: 'Guardian Leap',
+      cooldown: 8,
+      manaCost: 50,
+      castTime: 0,
+      range: 700,
+      dashSpeed: 1350,
+      dashSpeedMoveRatio: 1,
+      shield: [60, 105, 150, 195, 240],
+      apRatio: 0.8,
+      shieldDuration: 2,
+      recastWindow: 3,
+      recastCost: 25,
+      vamp: [0.1, 0.14, 0.18, 0.22, 0.26],
+      vampDuration: 4,
+    },
+    E: {
+      kind: 'tempest',
+      name: 'Thunder Stomp',
+      cooldown: 8,
+      manaCost: 50,
+      castTime: 0.25,
+      radius: 450,
+      damage: [35, 60, 85, 110, 135],
+      adRatio: 0.9,
+      markDuration: 4,
+      recastWindow: 3,
+      recastCost: 25,
+      recastRange: 575,
+      slow: [0.35, 0.45, 0.55, 0.65, 0.75],
+      slowDuration: 4,
+    },
+    R: {
+      kind: 'dragonsRage',
+      name: 'Serpent Kick',
+      cooldown: [110, 85, 60],
+      manaCost: 0,
+      castTime: 0.25,
+      range: 375,
+      damage: [150, 350, 550],
+      bonusAdRatio: 2,
+      knockDistance: 800,
+      knockTime: 0.8,
+      airborne: 1,
+      collisionRadius: 160,
+      collisionKnockup: 1,
+    },
+  },
+};
+
 export const CHAMPIONS: Record<string, ChampionDef> = {
   [MARKSMAN.id]: MARKSMAN,
   [WAYFINDER.id]: WAYFINDER,
   [SHADEBLADE.id]: SHADEBLADE,
   [EXILED_BLADE.id]: EXILED_BLADE,
   [ARCANE_ASCENDANT.id]: ARCANE_ASCENDANT,
+  [VEILED_FIST.id]: VEILED_FIST,
 };
 
 /** Every unit definition by id, for rebuilding units from snapshots. */
@@ -1005,7 +1204,7 @@ export const UNIT_DEFS: Record<string, ChampionDef> = {
 };
 
 /** Champions offered in champion select. */
-export const PLAYABLE = [WAYFINDER, EXILED_BLADE, ARCANE_ASCENDANT];
+export const PLAYABLE = [WAYFINDER, EXILED_BLADE, ARCANE_ASCENDANT, VEILED_FIST];
 
 // --- summoner spells ------------------------------------------------------------
 // Numbers from the LoL wiki pages for each spell (Summoner's Rift values). Unit-targeted

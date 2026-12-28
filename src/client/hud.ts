@@ -88,6 +88,14 @@ function describeReach(a: AbilityDef): string {
       return r.blast(a.range, a.radius);
     case 'rite':
       return r.artillery(Array.isArray(a.shots) ? a.shots.join('/') : String(a.shots), a.range);
+    case 'sonicWave':
+      return r.recastDash(a.range);
+    case 'safeguard':
+      return r.guard(a.range);
+    case 'tempest':
+      return r.stomp(a.radius);
+    case 'dragonsRage':
+      return r.kick(a.range, a.knockDistance);
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOT, PracticeBot, type BotOptions } from './bot';
-import { ARCANE_ASCENDANT, EXILED_BLADE, SHADEBLADE, TICK_RATE, WAYFINDER, type ChampionDef } from './defs';
+import { ARCANE_ASCENDANT, EXILED_BLADE, SHADEBLADE, VEILED_FIST, TICK_RATE, WAYFINDER, type ChampionDef } from './defs';
 import { World, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
@@ -147,6 +147,21 @@ describe('PracticeBot as Exiled Blade (melee)', () => {
     expect(used).toContain('E');
     expect(used).toContain('R');
     expect(hitsBy(events, me, 'Q').length).toBeGreaterThan(0);
+  });
+});
+
+describe('PracticeBot as Veiled Fist (melee)', () => {
+  it('lands Echo Strike, dashes in on the mark, stomps and cripples, and kicks a low target', () => {
+    const { me, foe, run, events } = setup(VEILED_FIST, { x: 2000, y: 800 }, { x: 900, y: 800 }, { aimError: 0 });
+    run(15, () => {
+      if (foe.hp < foe.def.maxHp * 0.4) foe.hp = foe.def.maxHp * 0.4;
+    });
+    const used = casts(events, me);
+    expect(used.filter((s) => s === 'Q').length).toBeGreaterThanOrEqual(2); // throw and dash
+    expect(used).toContain('E');
+    expect(used).toContain('R');
+    expect(hitsBy(events, me, 'Q').length).toBeGreaterThanOrEqual(2);
+    expect(hitsBy(events, me, 'attack').length).toBeGreaterThan(0);
   });
 });
 

@@ -359,6 +359,29 @@ The model is `art/ascendant.blend` (exported to `public/models/ascendant.glb`): 
 skeleton with a floating body of dark stone plates and gold over blue energy, with huge pauldrons, a
 crowned helm and glowing hands and core for the top-down camera. Its sash takes the team color.
 
+## Champion: Veiled Fist
+
+A melee fighter whose kit mirrors **Lee Sin's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; see
+`reports/Lee Sin stats and ability scaling.md`). Lee Sin's 66 base AD plus 20 for items; 645 HP (+108), 200 energy
+(50 per 5 s), 125 range, 345 move speed. Each ability has a second part: press it again within a few seconds.
+
+| Key | Ability | What it does |
+|---|---|---|
+| Passive | Momentum | After any ability (or second part), his next 2 attacks within 3 s get +40% attack speed and restore 20 then 10 energy (30/15 from level 7, 40/20 from 13) |
+| Q | Echo Strike | 1200 range, 1800 speed, 120 wide: 60 (+90% bonus AD) to the first enemy hit (minions block it), marking it for 3 s. **Again:** dash to the mark (within 1250, at 1350 + move speed) for the same damage, up to double against a target missing all its health. 50 + 25 energy; the 10 s cooldown starts with the throw |
+| W | Guardian Leap | Dash up to 700 to an allied minion (or champion) under the cursor, or with none there, stay put: a 60 shield for 2 s. **Again** within 3 s: 10% omnivamp (heals for a share of all damage dealt) for 4 s. 50 + 25 energy, 8 s cooldown |
+| E | Thunder Stomp | After 0.25 s, 35 (+90% AD) to every enemy within 450, marking them for 4 s. **Again** within 3 s (if it hit): marked enemies within 575 are slowed 35%, fading to nothing over 4 s. 50 + 25 energy, 8 s cooldown |
+| R | Serpent Kick | An enemy champion within 375 is rooted for the 0.25 s wind-up, then takes 150 (+200% bonus AD) and flies 800 away over 0.8 s, airborne for 1 s. Enemies it crashes into (within 160) take the same damage and are knocked up for 1 s. 110 s cooldown; no cooldown if the target got away during the wind-up |
+
+In every cast mode a second part goes off at once (there's nothing to aim). The collision bonus of
+12% of the kicked target's bonus health is left out: there are no items, so bonus health is always 0.
+Q2's missing-health curve and Cripple's fade aren't published; both are linear here.
+
+The model is `art/veiledfist.blend` (exported to `public/models/veiledfist.glb`): Exiled Blade's
+skeleton and clips (its Dash plays during the leaps) with a bare-chested monk built for the top-down
+camera: oversized wrapped fists with an ember glow, loose trousers, prayer beads, a topknot and a
+cloth blindfold and sash in the team color.
+
 ## Champion: Shadeblade
 
 A melee assassin whose kit mirrors **Zed's** (rank-1 numbers from the LoL wiki, which grow with rank and level;
@@ -396,6 +419,9 @@ commands a player sends:
   about to hit it, and ults you while you're airborne. As Arcane Ascendant it charges Q
   just long enough to reach you, leads W's delayed blast and the stun orb, and calls down
   its ult from 700–3000 away when you're below 60% health, standing still to fire every shot.
+  As Veiled Fist it throws Echo Strike and dashes in on the mark (when you're out of reach,
+  hurt, or the mark is about to fade), stomps when you're close and cripples you as you run,
+  shields itself in trades, and kicks you when the kick would kill or you're below 45%.
 - **Dodging.** It sidesteps your skillshots (from your cast or the missile) after
   a 0.25 s reaction, but only tries 60% of the time, and blinks if walking is too slow.
 

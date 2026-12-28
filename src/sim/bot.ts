@@ -10,7 +10,7 @@ import {
   type SummonerSlot,
 } from './defs';
 import { add, clamp, dist, len, lerpVec, normalize, scale, sub, type Vec } from './math';
-import { canRankUp, chargedRange, chargingOf, isAirborne, isChampion, isMinion, isStructure, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
+import { bonusAttackDamage, canRankUp, chargedRange, chargingOf, isAirborne, isChampion, isMinion, isStructure, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
 
 export interface BotOptions {
   /** Seconds before it reacts to a skillshot it can see coming (from the start of the cast). */
@@ -310,6 +310,13 @@ export class PracticeBot {
         }
       }
 
+      // Second parts: dash to the mark, drink life, cripple a runner.
+      const recast = recastOf(me, slot);
+      if (recast) {
+        if (this.useRecast(me, foe, slot, ability, recast.remaining, recast.targetId, foeSafe)) return true;
+        continue;
+      }
+
       if (me.cooldowns[slot] > 0 || me.mana < this.cost(me, slot, ability)) continue;
       switch (ability.kind) {
         case 'skillshot': {
@@ -399,6 +406,29 @@ export class PracticeBot {
           this.issue({ type: 'cast', slot, target: foe.pos });
           return true;
         }
+        case 'sonicWave': {
+          if (!targetable || d > ability.range + foe.def.radius * 0.5) break;
+          this.issue({ type: 'cast', slot, target: this.aim(me, foe, ability.speed, ability.castTime) });
+          return true;
+        }
+        case 'safeguard': {
+          // A shield when trading or hurt (it has no allies to leap to in a duel).
+          if (d > 500 || myHp > 0.75) break;
+          this.issue({ type: 'cast', slot, target: me.pos });
+          return true;
+        }
+        case 'tempest': {
+          if (!targetable || d > ability.radius + foe.def.radius * 0.8) break;
+          this.issue({ type: 'cast', slot, target: me.pos });
+          return true;
+        }
+        case 'dragonsRage': {
+          const kick = atRank(ability.damage, me.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(me);
+          if (!targetable || !isChampion(foe) || d > ability.range + foe.def.radius) break;
+          if (foe.hp > kick * 1.1 && foeHp > 0.45) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
         case 'deathMark': {
           const comboReady = me.cooldowns.Q <= 0 || me.cooldowns.E <= 0;
           if (targetable && !foeSafe && d <= ability.range + foe.def.radius && (foeHp < 0.7 || comboReady) && myHp > 0.25) {
@@ -407,6 +437,33 @@ export class PracticeBot {
           }
           break;
         }
+      }
+    }
+    return false;
+  }
+
+  private useRecast(me: Unit, foe: Unit, slot: AbilitySlot, ability: AbilityDef, left: number, targetId: number | null, foeSafe: boolean): boolean {
+    if (me.mana < (ability.kind === 'sonicWave' || ability.kind === 'safeguard' || ability.kind === 'tempest' ? atRank(ability.recastCost, me.ranks[slot]) : Infinity)) return false;
+    const d = dist(me.pos, foe.pos);
+    const foeHp = foe.hp / foe.stats.maxHp;
+    const myHp = me.hp / me.stats.maxHp;
+    const go = () => {
+      this.issue({ type: 'cast', slot, target: me.pos });
+      return true;
+    };
+    switch (ability.kind) {
+      case 'sonicWave': {
+        // Only chases a marked champion, and not under its turret.
+        if (targetId !== foe.id || foeSafe || myHp < 0.3) return false;
+        const reach = me.def.attackRange + me.def.radius + foe.def.radius;
+        return d > reach || foeHp < 0.6 || left < 0.4 ? go() : false;
+      }
+      case 'safeguard':
+        return d < 400 || left < 0.3 ? go() : false;
+      case 'tempest': {
+        const marked = foe.statuses.some((s) => s.kind === 'tempestMark' && s.sourceId === me.id);
+        if (!marked || d > ability.recastRange) return false;
+        return d > 250 || left < 0.5 ? go() : false;
       }
     }
     return false;
