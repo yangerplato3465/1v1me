@@ -5,17 +5,14 @@ import {
   Color,
   DirectionalLight,
   Fog,
-  DoubleSide,
   HemisphereLight,
-  Mesh,
-  MeshBasicMaterial,
   PCFShadowMap,
-  PlaneGeometry,
   Scene,
+  Vector2,
   type WebGLRenderer,
 } from 'three';
 import { MISSILE_HEIGHT, atRank } from '../sim/defs';
-import { add, angleOf, dist, normalize, scale, sub, type Vec } from '../sim/math';
+import { add, angleOf, dist, lerpVec, normalize, scale, segmentCircleHit, sub, type Vec } from '../sim/math';
 import {
   chargedRange,
   chargingOf,
@@ -40,10 +37,11 @@ import type { Camera } from './camera';
 import type { Controls, MarkerKind } from './controls';
 import { barOrder, makeBar, type UnitBar } from './overlay';
 import { buildMap, type MapScene } from './three/map';
-import { ARCANE_COLOR, MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
+import { ARCANE_COLOR, FLUX_GOLD, MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
 import { ChampionModel, MinionModel, TurretModel, championLook, shadowLook, type UnitModel } from './three/models';
 import { GLTF_CHAMPIONS, GltfChampionModel, loadChampionModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
+import { Vfx, type UnitFxState } from './three/vfx';
 import { COLORS, FONT, SUMMONER_COLORS, modelHeight, teamColor, teamLight } from './theme';
 
 /** Combat text starts this high above a unit's feet. */
@@ -56,11 +54,8 @@ const FLOAT_SECONDS = 0.9;
 const BLINK_TRAIL_SECONDS = 0.35;
 const SHADOW_COLOR = 0x2a1740;
 const DEATH_MARK_COLOR = 0xff2e4d;
-const SLOW_COLOR = 0x7fd3ff;
 const SLASH_SECONDS = 0.3;
-const THRUST_SECONDS = 0.25;
 const WIND_COLOR = 0xcfe8ff;
-const WALL_HEIGHT = 260;
 /** How high a knocked-up unit rises at the top of its arc, in world units. */
 const AIRBORNE_LIFT = 120;
 /** Enemy turret range shows up when you come this close to it. */
@@ -68,10 +63,28 @@ const TURRET_RING_NOTICE = 450;
 /** Auto-attacks and bolts fly at about chest height. */
 const ATTACK_HEIGHT = 90;
 const BACKGROUND = 0x0d1a12;
-const BEAM_SECONDS = 0.45;
 const STUN_COLOR = 0xffe066;
 /** The monk's golden ki: Echo Strike's mark and Thunder Stomp. */
 const KI_COLOR = 0xffb347;
+/** What color a missile comes apart in when it ends without hitting anyone. */
+const FIZZLE_COLORS: Partial<Record<MissileLook, number>> = {
+  arcane: 0xffbf3f,
+  orb: FLUX_GOLD,
+  shock: ARCANE_COLOR,
+  sonic: 0xffb347,
+  tornado: 0xcfe8ff,
+  skillshot: 0xcfe8ff,
+  barrage: ULT_COLOR,
+};
+
+/** Spells that leave the hands with a flash, by champion and slot. */
+const MUZZLES: Record<string, Partial<Record<string, { color: number; scale: number }>>> = {
+  wayfinder: { Q: { color: 0xffbf3f, scale: 1 }, W: { color: FLUX_GOLD, scale: 1.1 }, R: { color: ULT_COLOR, scale: 1.7 } },
+  ascendant: { E: { color: ARCANE_COLOR, scale: 1 } },
+};
+
+/** Each champion's spell color, for its hits and bursts. */
+const FX_COLORS: Record<string, number> = { wayfinder: 0x6fe3ff, exiledblade: WIND_COLOR, ascendant: ARCANE_COLOR, veiledfist: KI_COLOR };
 
 interface ClickMarker {
   pos: Vec;
@@ -92,21 +105,32 @@ interface SlashRing {
   age: number;
 }
 
-interface Thrust {
-  pos: Vec;
-  dir: Vec;
-  range: number;
-  width: number;
-  age: number;
+/** Where a missile was last drawn, so it can be seen through to where it really ended. */
+interface MissileSeen {
+  p: Projectile;
+  at: Vec;
+  height: number;
+  heading: number;
 }
 
-interface Beam {
-  unitId: number;
-  pos: Vec;
-  dir: Vec;
-  range: number;
-  width: number;
-  age: number;
+/**
+ * A missile the sim is done with, still flying on screen to where it ended: into the body
+ * it hit, or to the end of its range. The sim calls the hit at the edge of the target's
+ * hitbox, a tick before the frame shows it there, so without this a hit would vanish short
+ * of the body and look like a miss.
+ */
+interface MissileEnding {
+  view: MissileView;
+  from: Vec;
+  to: Vec;
+  h0: number;
+  h1: number;
+  heading: number;
+  speed: number;
+  length: number;
+  travelled: number;
+  /** It hit someone; otherwise it fizzles where it stops. */
+  hit: boolean;
 }
 
 interface BlinkTrail {
@@ -138,12 +162,13 @@ export class Renderer {
   private readonly sun = new DirectionalLight(0xfff1d6, 2.6);
   private readonly map: MapScene;
   private readonly painter = new GroundPainter();
+  private readonly vfx = new Vfx();
+  private readonly bufferSize = new Vector2();
   private readonly models = new Map<number, UnitModel>();
   private readonly shadowModels = new Map<number, ChampionModel>();
   private readonly missiles = new Map<number, MissileView>();
-  private readonly wallMeshes = new Map<number, Mesh>();
-  private thrusts: Thrust[] = [];
-  private beams: Beam[] = [];
+  private readonly missilesSeen = new Map<number, MissileSeen>();
+  private endings: MissileEnding[] = [];
   /** Screen-space overlay layers. */
   private readonly bars = new Container();
   private readonly air = new Graphics();
@@ -185,7 +210,7 @@ export class Renderer {
     this.scene.add(sun, sun.target);
 
     this.map = buildMap(gl.capabilities.getMaxAnisotropy());
-    this.scene.add(this.map.root, this.painter.mesh);
+    this.scene.add(this.map.root, this.painter.mesh, this.vfx.root);
     this.bars.sortableChildren = true;
     overlay.addChild(this.bars, this.air, this.texts);
   }
@@ -202,32 +227,48 @@ export class Renderer {
           model.flash = 1;
           model.pop = 1;
         }
+        const attacker = this.world.units.get(ev.sourceId);
+        const victim = this.world.units.get(ev.targetId);
+        const chest = victim ? modelHeight(victim.def) * 0.55 : ATTACK_HEIGHT;
+        const shown = this.hitFx(ev, attacker, chest);
         // Like LoL, only show numbers for damage you deal or take; the minion war stays quiet.
         if (ev.sourceId !== this.playerId && ev.targetId !== this.playerId) {
-          this.sparks.push({ pos: { ...ev.pos }, color: COLORS.muted, age: SPARK_SECONDS * 0.4 });
+          if (!shown) this.sparks.push({ pos: { ...ev.pos }, color: COLORS.muted, age: SPARK_SECONDS * 0.4 });
           break;
         }
         const color = ev.detonation
-          ? MARK_COLOR
+          ? FLUX_GOLD
           : ev.source !== 'attack'
             ? 0x8fd0ff
             : ev.targetId === this.playerId
               ? 0xff6b6b
               : COLORS.text;
-        this.sparks.push({ pos: { ...ev.pos }, color, age: 0 });
+        if (!shown) this.sparks.push({ pos: { ...ev.pos }, color, age: 0 });
         this.float(String(Math.round(ev.amount)), ev.pos, color, ev.detonation ? 32 : ev.source !== 'attack' ? 28 : 24);
         break;
       }
       case 'marked': {
         const u = this.world.units.get(ev.unitId);
-        if (u) this.float(t().floats.marked, u.pos, MARK_COLOR, 16);
+        if (!u) break;
+        const sonic = u.statuses.some((st) => st.kind === 'sonicMark' && st.sourceId === ev.sourceId);
+        if (sonic) {
+          this.vfx.sonicHit(u.pos, modelHeight(u.def) * 0.55, u.def.radius);
+          this.float(t().floats.marked, u.pos, KI_COLOR, 18);
+        } else {
+          this.vfx.fluxHit(u.pos, modelHeight(u.def) * 0.6, u.def.radius);
+          this.float(t().floats.marked, u.pos, FLUX_GOLD, 18);
+        }
+        break;
+      }
+      case 'resonate': {
+        const target = this.world.units.get(ev.targetId);
+        const h = target ? modelHeight(target.def) * 0.55 : ATTACK_HEIGHT;
+        this.vfx.resonate(target?.pos ?? ev.pos, h, target?.def.radius ?? 60);
         break;
       }
       case 'blink': {
         const u = this.world.units.get(ev.unitId);
-        const color = u ? teamLight(u.team) : COLORS.text;
-        this.blinks.push({ from: ev.from, to: ev.to, color, age: 0 });
-        this.sparks.push({ pos: ev.from, color, age: 0 }, { pos: ev.to, color, age: 0 });
+        this.vfx.blink(ev.from, ev.to, u ? modelHeight(u.def) * 0.55 : ATTACK_HEIGHT, !!ev.flash);
         break;
       }
       case 'summoner': {
@@ -235,14 +276,15 @@ export class Renderer {
         const target = ev.targetId === null ? undefined : this.world.units.get(ev.targetId);
         const color = SUMMONER_COLORS[ev.spell];
         if (u && target) {
-          // Ignite and Exhaust: a quick line from caster to target.
-          this.blinks.push({ from: { ...u.pos }, to: { ...target.pos }, color, age: 0 });
-          this.float(ev.spell === 'ignite' ? t().floats.ignite : t().floats.exhaust, target.pos, color, 18);
+          const h = modelHeight(target.def);
+          if (ev.spell === 'ignite') this.vfx.ignite(u.pos, target.pos, h * 0.55);
+          else this.vfx.exhaust(u.pos, target.pos, h * 0.55, h, target.def.radius);
+          this.float(ev.spell === 'ignite' ? t().floats.ignite : t().floats.exhaust, target.pos, color, 20);
         } else if (u && ev.spell === 'heal') {
           this.float(`+${Math.round(ev.amount)}`, u.pos, color, 24);
-          this.sparks.push({ pos: { ...u.pos }, color, age: 0 });
+          this.vfx.heal(u.pos, modelHeight(u.def));
         } else if (u && ev.spell === 'barrier') {
-          this.sparks.push({ pos: { ...u.pos }, color, age: 0 });
+          this.vfx.barrier(u.pos, modelHeight(u.def));
         }
         break;
       }
@@ -254,18 +296,23 @@ export class Renderer {
       case 'slash': {
         const u = this.world.units.get(ev.unitId);
         this.slashes.push({ pos: ev.pos, radius: ev.radius, color: u ? teamLight(u.team) : COLORS.text, age: 0 });
+        this.vfx.burst(ev.pos, ev.radius, this.fxColor(u));
         break;
       }
-      case 'beam':
-        this.beams.push({ unitId: ev.unitId, pos: ev.pos, dir: ev.dir, range: ev.range, width: ev.width, age: 0 });
+      case 'beam': {
+        const u = this.world.units.get(ev.unitId);
+        this.vfx.beam(ev.pos, ev.dir, ev.range, ev.width, u ? modelHeight(u.def) * 0.62 : ATTACK_HEIGHT);
         break;
+      }
       case 'zoneBurst':
-        this.slashes.push({ pos: ev.pos, radius: ev.radius, color: ev.kind === 'rite' ? ARCANE_COLOR : 0x9fe2ff, age: 0 });
-        this.sparks.push({ pos: ev.pos, color: ARCANE_COLOR, age: 0 });
+        // Eye of Destruction's sweet spot is two-fifths of its radius.
+        this.vfx.eyeBurst(ev.pos, ev.radius, ev.kind === 'eye' ? ev.radius * 0.4 : ev.radius * 0.3);
         break;
       case 'stunned': {
         const u = this.world.units.get(ev.unitId);
-        if (u && isChampion(u)) this.float(t().floats.stunned, u.pos, STUN_COLOR, 22);
+        if (!u) break;
+        this.vfx.stunBurst(u.pos, modelHeight(u.def) + 20);
+        if (isChampion(u)) this.float(t().floats.stunned, u.pos, STUN_COLOR, 22);
         break;
       }
       case 'manaSurge': {
@@ -273,16 +320,18 @@ export class Renderer {
         if (u && ev.unitId === this.playerId) this.float(`+${Math.round(ev.amount)}`, u.pos, ARCANE_COLOR, 18);
         break;
       }
-      case 'thrust':
-        this.thrusts.push({ pos: ev.pos, dir: ev.dir, range: ev.range, width: ev.width, age: 0 });
+      case 'thrust': {
+        const u = this.world.units.get(ev.unitId);
+        this.vfx.thrust(ev.pos, ev.dir, ev.range, ev.width, u ? modelHeight(u.def) * 0.5 : ATTACK_HEIGHT);
         break;
+      }
       case 'knockup': {
         const u = this.world.units.get(ev.unitId);
         if (u && isChampion(u)) this.float(t().floats.airborne, u.pos, WIND_COLOR, 22);
         break;
       }
       case 'blocked':
-        this.sparks.push({ pos: ev.pos, color: WIND_COLOR, age: 0 });
+        this.vfx.windBlock(ev.pos, MISSILE_HEIGHT + 30);
         break;
       case 'flowShield': {
         const u = this.world.units.get(ev.unitId);
@@ -324,6 +373,9 @@ export class Renderer {
       case 'castFired': {
         const model = this.models.get(ev.unitId);
         if (model) model.pop = Math.max(model.pop, 0.5);
+        const u = this.world.units.get(ev.unitId);
+        const muzzle = u && MUZZLES[u.def.id]?.[ev.slot];
+        if (u && muzzle) this.vfx.muzzle(ev.pos, ev.dir, modelHeight(u.def) * 0.55, muzzle.color, muzzle.scale);
         break;
       }
       case 'attackCanceled':
@@ -333,7 +385,7 @@ export class Renderer {
         }
         break;
       case 'skillshotExpired':
-        this.sparks.push({ pos: ev.pos, color: COLORS.muted, age: 0 });
+        // The missile flies on to this point and comes apart there (see endingOf).
         break;
       case 'death':
         if (ev.kind === 'champion') this.float(ev.unitId === this.playerId ? 'SLAIN' : 'KILL', ev.pos, COLORS.gold, 40);
@@ -355,10 +407,11 @@ export class Renderer {
     this.drawGroundFx(renderPos, projectilePos, shadowPos, dt);
     this.drawUnits(renderPos, dt);
     this.drawShadows(shadowPos, dt);
-    this.drawWalls();
+    this.vfx.walls(this.world.walls, dt);
     this.drawMissiles(renderPos, projectilePos, dt);
     this.drawAir(renderPos, dt);
     this.drawFloats(dt);
+    this.vfx.update(dt, this.camera.three, this.gl.getDrawingBufferSize(this.bufferSize).y);
     this.gl.render(this.scene, this.camera.three);
   }
 
@@ -390,23 +443,15 @@ export class Renderer {
       const hovered = this.controls.hoverId === u.id;
       // Selection ring under champions, and under whatever enemy the cursor is on.
       if (isChampion(u) || hovered) g.ring(p, u.def.radius + 6, hovered ? 8 : 5, teamColor(u.team), 0.9);
-      if (u.statuses.some((st) => st.kind === 'mark')) g.ring(p, u.def.radius + 16 + pulse * 4, 6, MARK_COLOR, 0.6 + 0.4 * pulse);
       const deathMark = u.statuses.find((st) => st.kind === 'deathMark');
       if (deathMark) {
         // Tightens as the detonation approaches.
         g.ring(p, u.def.radius + 10 + deathMark.remaining * 18, 7, DEATH_MARK_COLOR, 0.6 + 0.4 * pulse);
       }
-      if (u.statuses.some((st) => st.kind === 'burn')) g.ring(p, u.def.radius + 8 + pulse * 3, 6, SUMMONER_COLORS.ignite, 0.5 + 0.4 * pulse);
-      if (u.statuses.some((st) => st.kind === 'exhausted')) g.ring(p, u.def.radius + 12, 7, SUMMONER_COLORS.exhaust, 0.75);
       if (shieldOf(u) > 0) g.disc(p, u.def.radius + 4, SUMMONER_COLORS.barrier, 0.15).ring(p, u.def.radius + 4, 6, SUMMONER_COLORS.barrier, 0.85);
-      if (u.statuses.some((st) => st.kind === 'slow')) g.disc(p, u.def.radius + 2, SLOW_COLOR, 0.18);
-      if (isAirborne(u)) g.ring(p, u.def.radius + 10 + pulse * 4, 6, WIND_COLOR, 0.8);
-      if (u.statuses.some((st) => st.kind === 'sonicMark')) g.ring(p, u.def.radius + 14 + pulse * 4, 7, KI_COLOR, 0.7 + 0.3 * pulse);
       if (u.statuses.some((st) => st.kind === 'tempestMark')) g.ring(p, u.def.radius + 8, 5, KI_COLOR, 0.45);
       if (u.statuses.some((st) => st.kind === 'omnivamp')) g.ring(p, u.def.radius + 10 + pulse * 3, 6, 0xff5a5a, 0.7);
-      if (isStunned(u)) g.ring(p, u.def.radius + 12 + pulse * 3, 7, STUN_COLOR, 0.85);
-      // Gathering power: a charging beam or an artillery channel glows at the caster's feet.
-      if (chargingOf(u)) g.disc(p, u.def.radius + 20, ARCANE_COLOR, 0.12 + 0.1 * pulse).ring(p, u.def.radius + 20, 5, ARCANE_COLOR, 0.8);
+      // An artillery channel glows at the caster's feet (a charging beam's glow is in 3D).
       if (riteOf(u)) g.disc(p, u.def.radius + 60, ARCANE_COLOR, 0.15).ring(p, u.def.radius + 60 + pulse * 6, 8, ARCANE_COLOR, 0.9);
     }
 
@@ -419,6 +464,20 @@ export class Renderer {
 
     // Blasts on their way down: both teams see where they will land, filling up until they do.
     for (const z of this.world.zones) this.drawZone(g, z);
+    this.vfx.zones(
+      this.world.zones.map((z) => ({ id: z.id, pos: z.pos, radius: z.radius, centerRadius: z.centerRadius, k: 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total) })),
+      dt,
+    );
+
+    // A charged beam let go: both teams see the lane it is about to strike, brightening until it fires.
+    for (const u of this.world.units.values()) {
+      const pulseAbility = u.cast && u.def.abilities[u.cast.slot];
+      if (!u.cast || pulseAbility?.kind !== 'arcanopulse' || !this.world.isAlive(u)) continue;
+      const k = 1 - u.cast.remaining / Math.max(1e-6, u.cast.total);
+      const reach = u.cast.range ?? pulseAbility.maxRange;
+      drawLane(g, renderPos(u), u.cast.dir, reach, pulseAbility.width, ARCANE_COLOR, 0.06 + 0.2 * k, 0.35 + 0.55 * k);
+      g.line(renderPos(u), add(renderPos(u), scale(u.cast.dir, reach)), 4 + 6 * k, 0xe8fbff, 0.3 + 0.6 * k, true);
+    }
 
     // Each skillshot's shadow on the floor, as wide as it hits: where it really is, under the
     // glowing missile. Dodge the shadow, not the glow.
@@ -429,6 +488,9 @@ export class Renderer {
 
     if (player && playerAlive) {
       const pp = renderPos(player);
+      // The whirlwind is ready: a faint ring at its reach, as LoL shows it.
+      const tempest = Object.values(player.def.abilities).find((a) => a?.kind === 'steelTempest');
+      if (tempest?.kind === 'steelTempest' && stormStacks(player) >= tempest.stacksForTornado) g.ring(pp, tempest.tornado.range, 4, WIND_COLOR, 0.22 + 0.08 * pulse);
       if (this.controls.attackMoveArmed) g.ring(pp, player.def.attackRange + player.def.radius, 5, 0xffffff, 0.45);
       const slot = this.controls.aiming;
       const myShadows = this.world.shadows.filter((sh) => sh.ownerId === player.id);
@@ -556,18 +618,6 @@ export class Renderer {
       }
     }
 
-    this.beams = this.beams.filter((b) => (b.age += dt) < BEAM_SECONDS);
-    for (const b of this.beams) {
-      const k = b.age / BEAM_SECONDS;
-      drawLane(g, b.pos, b.dir, b.range, b.width * (1 + 0.3 * k), ARCANE_COLOR, 0.5 * (1 - k), 0.95 * (1 - k));
-    }
-
-    this.thrusts = this.thrusts.filter((t) => (t.age += dt) < THRUST_SECONDS);
-    for (const t of this.thrusts) {
-      const k = t.age / THRUST_SECONDS;
-      drawLane(g, t.pos, t.dir, t.range * (0.7 + 0.3 * k), t.width * (1 - 0.5 * k), WIND_COLOR, 0.45 * (1 - k), 0.9 * (1 - k));
-    }
-
     this.slashes = this.slashes.filter((r) => (r.age += dt) < SLASH_SECONDS);
     for (const r of this.slashes) {
       const t = r.age / SLASH_SECONDS;
@@ -601,8 +651,8 @@ export class Renderer {
   private drawZone(g: GroundPainter, z: Zone): void {
     const k = 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total);
     const color = z.kind === 'rite' ? ARCANE_COLOR : 0x9fe2ff;
-    g.disc(z.pos, z.radius * k, color, 0.25).ring(z.pos, z.radius, 6, color, 0.9);
-    if (z.centerRadius > 0) g.ring(z.pos, z.centerRadius, 4, color, 0.6);
+    g.disc(z.pos, z.radius * k, color, 0.18).ring(z.pos, z.radius, 5, color, 0.75);
+    if (z.centerRadius > 0) g.ring(z.pos, z.centerRadius, 3, color, 0.45);
   }
 
   private drawUnits(renderPos: RenderPos, dt: number): void {
@@ -640,9 +690,44 @@ export class Renderer {
       const air = u.statuses.find((st) => st.kind === 'airborne');
       const lift = air?.kind === 'airborne' && alive ? AIRBORNE_LIFT * Math.sin(Math.PI * Math.min(1, 1 - air.remaining / air.total)) : 0;
       model.root.position.y = lift;
+      this.vfx.unit(u.id, p, lift, modelHeight(u.def), u.def.radius, alive ? fxState(u) : null, dt);
       const head = this.camera.worldToScreen(p, modelHeight(u.def) + BAR_LIFT + lift);
       this.unitBars.get(u.id)!.update(u, alive, head, this.camera.worldToScreen(p));
     }
+    this.vfx.sweep();
+  }
+
+  /** A spell or auto-attack landing, drawn in 3D; false when it is left to the flat spark. */
+  private hitFx(ev: Extract<SimEvent, { type: 'damage' }>, attacker: Unit | undefined, chest: number): boolean {
+    if (!attacker || !isChampion(attacker)) return false;
+    if (ev.source === 'ignite') {
+      this.vfx.sparks(ev.pos, chest, 4, 0xffe39a, 0xff7a2f, 160, { up: 140, size: 18, life: 0.4 });
+      return true;
+    }
+    if (ev.detonation) {
+      this.vfx.fluxBurst(ev.pos, chest, this.world.units.get(ev.targetId)?.def.radius ?? 60);
+      return true;
+    }
+    if (ev.source === 'attack') {
+      this.vfx.hit(ev.pos, chest, this.fxColor(attacker));
+      return true;
+    }
+    const ability = attacker.def.abilities[ev.source];
+    // Sonic Wave and Resonating Strike have their own, bigger moments.
+    if (ability?.kind === 'sonicWave') return true;
+    const radius = this.world.units.get(ev.targetId)?.def.radius ?? 60;
+    if (attacker.def.id === 'wayfinder' && ability?.kind === 'skillshot' && ev.source === 'Q') this.vfx.arcaneHit(ev.pos, chest);
+    else if (attacker.def.id === 'exiledblade') this.vfx.windHit(ev.pos, chest, ev.source === 'R');
+    else if (ability?.kind === 'skillshot' && ability.stun) this.vfx.shockHit(ev.pos, chest, radius);
+    else if (ability?.kind === 'arcanopulse') this.vfx.arcZap(ev.pos, chest);
+    else if (ability?.kind === 'eye' || ability?.kind === 'rite') this.vfx.arcZap(ev.pos, chest, 0.7);
+    else this.vfx.impact(ev.pos, chest, this.fxColor(attacker), 1);
+    return true;
+  }
+
+  private fxColor(u: Unit | undefined): number {
+    if (!u) return COLORS.text;
+    return FX_COLORS[u.def.id] ?? teamLight(u.team);
   }
 
   private drawShadows(shadowPos: ShadowPos, dt: number): void {
@@ -667,39 +752,32 @@ export class Renderer {
     }
   }
 
-  // --- wind walls ------------------------------------------------------------
-
-  /** Each wind wall as a pale standing sheet across its width, fading out at the end. */
-  private drawWalls(): void {
-    const live = new Set(this.world.walls.map((w) => w.id));
-    for (const [id, mesh] of this.wallMeshes) {
-      if (live.has(id)) continue;
-      mesh.removeFromParent();
-      mesh.geometry.dispose();
-      (mesh.material as MeshBasicMaterial).dispose();
-      this.wallMeshes.delete(id);
-    }
-    for (const w of this.world.walls) {
-      let mesh = this.wallMeshes.get(w.id);
-      if (!mesh) {
-        mesh = makeWall(w);
-        this.wallMeshes.set(w.id, mesh);
-        this.scene.add(mesh);
-      }
-      const fade = Math.min(1, w.remaining / 0.4, (w.total - w.remaining) / 0.15 + 0.2);
-      (mesh.material as MeshBasicMaterial).opacity = 0.42 * fade;
-    }
-  }
-
   // --- missiles -------------------------------------------------------------
 
   private drawMissiles(renderPos: RenderPos, projectilePos: ProjectilePos, dt: number): void {
     const live = new Set(this.world.projectiles.map((p) => p.id));
     for (const [id, view] of this.missiles) {
       if (live.has(id)) continue;
-      view.dispose();
       this.missiles.delete(id);
+      const seen = this.missilesSeen.get(id);
+      this.missilesSeen.delete(id);
+      const ending = seen && this.endingOf(view, seen, renderPos);
+      if (ending) this.endings.push(ending);
+      else view.dispose();
     }
+    this.endings = this.endings.filter((e) => {
+      e.travelled = Math.min(e.length, e.travelled + e.speed * dt);
+      const k = e.length > 0 ? e.travelled / e.length : 1;
+      const at = lerpVec(e.from, e.to, k);
+      const h = e.h0 + (e.h1 - e.h0) * k;
+      e.view.update(at.x, at.y, h, e.heading, dt);
+      this.vfx.trail(e.view.look, at, h, e.heading, dt, COLORS.text);
+      if (k < 1) return true;
+      e.view.dispose();
+      const fizzle = FIZZLE_COLORS[e.view.look];
+      if (!e.hit && fizzle !== undefined) this.vfx.fizzle(at, h, fizzle);
+      return false;
+    });
     for (const p of this.world.projectiles) {
       const owner = this.world.units.get(p.ownerId);
       let view = this.missiles.get(p.id);
@@ -707,12 +785,14 @@ export class Renderer {
         view = new MissileView(missileLook(p, owner), p, { main: teamColor(p.team), light: teamLight(p.team) });
         this.missiles.set(p.id, view);
         this.scene.add(view.root);
+        if (view.look === 'tornado') this.vfx.gust(owner ? renderPos(owner) : p.pos, owner ? modelHeight(owner.def) : 170);
       }
       const at = projectilePos(p);
       let height = MISSILE_HEIGHT;
       let heading = 0;
       if (p.kind === 'skillshot') {
         heading = angleOf(p.dir);
+        if (view.look === 'orb') height = ATTACK_HEIGHT;
       } else {
         const target = this.world.units.get(p.targetId);
         const goal = target ? renderPos(target) : at;
@@ -729,7 +809,56 @@ export class Renderer {
         }
       }
       view.update(at.x, at.y, height, heading, dt);
+      this.vfx.trail(view.look, at, height, heading, dt, teamLight(p.team));
+      this.missilesSeen.set(p.id, { p, at, height, heading });
     }
+  }
+
+  /**
+   * Where a missile the sim just finished really went: into the target's body for a homing
+   * shot; for a skillshot, into the first body along its path if it stops on hits, else on to
+   * the end of its range or the wind wall that broke it. Null when there is nothing to show.
+   */
+  private endingOf(view: MissileView, seen: MissileSeen, renderPos: RenderPos): MissileEnding | null {
+    const { p, at } = seen;
+    // Cover what's left quickly: the hit has already been called.
+    const finish = (to: Vec, h1: number, hit: boolean): MissileEnding | null => {
+      const length = dist(at, to);
+      if (length < 2) return null;
+      return { view, from: at, to, h0: seen.height, h1, heading: seen.heading, speed: Math.max(p.speed, length / 0.07), length, travelled: 0, hit };
+    };
+    if (p.kind === 'homing') {
+      const target = this.world.units.get(p.targetId);
+      if (!target) return null;
+      return finish(renderPos(target), modelHeight(target.def) * 0.55, true);
+    }
+    const dir = p.dir;
+    const left = Math.max(0, p.range - p.travelled) + dist(at, p.pos);
+    if (p.stopsAtFirstHit) {
+      const owner = this.world.units.get(p.ownerId);
+      const ability = owner?.def.abilities[p.slot];
+      const championsOnly = ability?.kind === 'skillshot' && !!ability.championsOnly;
+      const reach = Math.min(left, dist(at, p.pos) + p.speed * 0.1 + 60);
+      const ahead = add(at, scale(dir, reach));
+      let best: { u: Unit; along: number } | null = null;
+      for (const u of this.world.units.values()) {
+        if (u.team === p.team || isStructure(u) || !this.world.isAlive(u) || (championsOnly && !isChampion(u))) continue;
+        const c = renderPos(u);
+        const hitAt = segmentCircleHit(at, ahead, c, u.def.radius + p.width / 2 + 12);
+        if (hitAt === null) continue;
+        // Into the body: on to the point of the path nearest its center.
+        const along = Math.max(hitAt * reach, (c.x - at.x) * dir.x + (c.y - at.y) * dir.y);
+        if (!best || along < best.along) best = { u, along };
+      }
+      if (best) return finish(add(at, scale(dir, best.along)), modelHeight(best.u.def) * 0.55, true);
+    }
+    let length = left;
+    for (const w of this.world.walls) {
+      if (w.team === p.team) continue;
+      const t = wallCrossing(at, add(at, scale(dir, length)), w);
+      if (t !== null) length *= t;
+    }
+    return finish(add(at, scale(dir, length)), seen.height, false);
   }
 
   // --- turret beams and hit sparks (screen space, above everything) ---------
@@ -750,15 +879,6 @@ export class Renderer {
       g.moveTo(from.x, from.y)
         .lineTo(to.x, to.y)
         .stroke({ width: (onMe ? 4 : 2) * z, color: onMe ? COLORS.red : teamLight(t.team), alpha: onMe ? 0.85 : 0.35 });
-    }
-
-    // Charged beams: a bright line from the caster's hands to the end of the lane.
-    for (const b of this.beams) {
-      const k = b.age / BEAM_SECONDS;
-      const from = this.camera.worldToScreen(b.pos, ATTACK_HEIGHT + 30);
-      const to = this.camera.worldToScreen(add(b.pos, scale(b.dir, b.range)), ATTACK_HEIGHT);
-      g.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ width: b.width * 0.5 * z * (1 - k), color: ARCANE_COLOR, alpha: 0.55 * (1 - k) });
-      g.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ width: b.width * 0.15 * z * (1 - k) + 1, color: 0xffffff, alpha: 1 - k });
     }
 
     this.sparks = this.sparks.filter((sp) => (sp.age += dt) < SPARK_SECONDS);
@@ -798,6 +918,26 @@ export class Renderer {
   }
 }
 
+/** What lasting effects a unit is showing. */
+function fxState(u: Unit): UnitFxState {
+  let slowed = false, burning = false, exhausted = false, sonicMarked = false, flux = 0;
+  for (const st of u.statuses) {
+    if (st.kind === 'mark') flux = Math.max(flux, st.remaining);
+    else if (st.kind === 'slow') slowed = true;
+    else if (st.kind === 'burn') burning = true;
+    else if (st.kind === 'exhausted') exhausted = true;
+    else if (st.kind === 'sonicMark') sonicMarked = true;
+  }
+  const tempest = Object.values(u.def.abilities).find((a) => a?.kind === 'steelTempest');
+  const storm = u.statuses.find((st) => st.kind === 'gatheringStorm');
+  const stormReady = tempest?.kind === 'steelTempest' && storm?.kind === 'gatheringStorm' && storm.stacks >= tempest.stacksForTornado ? storm.remaining : 0;
+  const charging = chargingOf(u);
+  const pulse = charging && u.def.abilities[charging.slot];
+  const charge = pulse?.kind === 'arcanopulse' ? Math.max(0.05, Math.min(1, charging!.elapsed / pulse.chargeTime)) : 0;
+  const released = u.cast && u.def.abilities[u.cast.slot]?.kind === 'arcanopulse' ? 1 - u.cast.remaining / Math.max(1e-6, u.cast.total) : 0;
+  return { stunned: isStunned(u), slowed, burning, exhausted, sonicMarked, flux, stormReady, airborne: isAirborne(u), charge, release: u.cast && released >= 0 && u.def.abilities[u.cast.slot]?.kind === 'arcanopulse' ? Math.max(0.02, released) : 0, facing: u.facing };
+}
+
 /** Which 3D figure a missile gets. */
 function missileLook(p: Projectile, owner: Unit | undefined): MissileLook {
   if (p.kind === 'homing') {
@@ -806,8 +946,10 @@ function missileLook(p: Projectile, owner: Unit | undefined): MissileLook {
     return p.source === 'attack' ? 'attack' : 'bolt';
   }
   if (p.knockup) return 'tornado';
+  if (p.sonicMark) return 'sonic';
   if (p.stun) return 'shock';
   if (p.slot === 'W' && owner?.def.id === 'wayfinder') return 'orb';
+  if (p.slot === 'Q' && owner?.def.id === 'wayfinder') return 'arcane';
   if (p.slot === 'R') return 'barrage';
   if (owner?.def.id === 'shadeblade' || p.fromShadow) return 'shuriken';
   return 'skillshot';
@@ -831,20 +973,17 @@ function drawLane(g: GroundPainter, origin: Vec, dir: Vec, length: number, width
   );
 }
 
-/** A wind wall's sheet: a vertical plane across the wall, bowed slightly toward the enemy. */
-function makeWall(w: WindWall): Mesh {
-  const geometry = new PlaneGeometry(w.width, WALL_HEIGHT, 12, 1);
-  const pos = geometry.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) / (w.width / 2);
-    pos.setZ(i, (1 - x * x) * 40); // bow forward (away from the caster) in the middle
-  }
-  geometry.computeVertexNormals();
-  const material = new MeshBasicMaterial({ color: WIND_COLOR, transparent: true, opacity: 0.4, side: DoubleSide, depthWrite: false });
-  const mesh = new Mesh(geometry, material);
-  // The plane's normal (+Z) should point along the wall's facing; sim (x, y) is three (x, z).
-  mesh.position.set(w.pos.x, WALL_HEIGHT / 2, w.pos.y);
-  mesh.rotation.y = Math.atan2(w.dir.x, w.dir.y);
-  mesh.renderOrder = 2;
-  return mesh;
+/** How far along a-b (0..1) it crosses a wind wall, or null. */
+function wallCrossing(a: Vec, b: Vec, w: WindWall): number | null {
+  const half = w.width / 2;
+  const p = { x: w.pos.x - w.dir.y * half, y: w.pos.y + w.dir.x * half };
+  const q = { x: w.pos.x + w.dir.y * half, y: w.pos.y - w.dir.x * half };
+  const r = sub(b, a);
+  const sv = sub(q, p);
+  const den = r.x * sv.y - r.y * sv.x;
+  if (Math.abs(den) < 1e-9) return null;
+  const ap = sub(p, a);
+  const t = (ap.x * sv.y - ap.y * sv.x) / den;
+  const u = (ap.x * r.y - ap.y * r.x) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
 }

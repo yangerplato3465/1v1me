@@ -56,6 +56,8 @@ describe('Flash', () => {
     const { world, me, use } = setup('flash');
     use(me, { x: 1000, y: 750 }); // far: the full 400
     expect(me.pos).toEqual({ x: 2600, y: 750 });
+    // Its blink says it is Flash, so it isn't drawn like a champion's blink spell.
+    expect(world.drainEvents().find((e) => e.type === 'blink')).toMatchObject({ flash: true, to: { x: 2600, y: 750 } });
     expect(me.summonerCooldowns.D).toBe(FLASH.cooldown);
     use(me, { x: 0, y: 750 });
     expect(me.pos.x).toBe(2600); // on cooldown

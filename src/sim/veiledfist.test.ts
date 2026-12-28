@@ -63,6 +63,9 @@ describe('Veiled Fist: Echo Strike', () => {
     expect(me.dash).not.toBeNull();
     const second = run(world, 1);
     expect(damageTo(second, foes[0])[0]?.amount).toBeCloseTo(q1 * 1.5);
+    // The arrival is its own moment, for the client's impact effect.
+    expect(second.filter((e) => e.type === 'resonate' && e.unitId === me.id && e.targetId === foes[0].id)).toHaveLength(1);
+    expect(first.some((e) => e.type === 'resonate')).toBe(false);
     expect(me.pos.x).toBeGreaterThan(1800 - 200);
     expect(recastOf(me, 'Q')).toBeNull();
     // 50 for the throw, 25 for the dash (Flurry and regen give a little back).

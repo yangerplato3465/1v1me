@@ -1,4 +1,4 @@
-import { type SkillshotAbility } from '../sim/defs';
+import { type SkillshotAbility, type SonicWaveAbility } from '../sim/defs';
 import { add, dist, scale, segmentCircleHit, sub, type Vec } from '../sim/math';
 import type { HomingProjectile, Projectile, SkillshotProjectile, Unit } from '../sim/world';
 
@@ -47,6 +47,31 @@ export class CosmeticMissiles {
       hitIds: [],
       castId: 0,
       fromShadow,
+    } satisfies SkillshotProjectile);
+  }
+
+  /** Sonic Wave: a skillshot that stops on the first enemy, drawn as the monk's crescent. */
+  sonicWave(owner: Unit, slot: SkillshotProjectile['slot'], ability: SonicWaveAbility, from: Vec, dir: Vec): void {
+    this.list.push({
+      kind: 'skillshot',
+      id: this.nextId--,
+      ownerId: owner.id,
+      team: owner.team,
+      pos: { ...from },
+      prev: { ...from },
+      speed: ability.speed,
+      damage: 0,
+      slot,
+      dir,
+      width: ability.width,
+      range: ability.range,
+      travelled: 0,
+      stopsAtFirstHit: true,
+      subsequentDamage: 0,
+      hitIds: [],
+      castId: 0,
+      fromShadow: false,
+      sonicMark: true,
     } satisfies SkillshotProjectile);
   }
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spell effects viewer</title>
+    <!--
+      Dev-only review sheet for the spell effects (src/client/three/vfx.ts), played between two
+      champion models under the match's camera and light. Served by `npm run dev` at
+      /tools/viewer/vfx.html (not part of the build). Query parameters:
+        cells=sonic:0.3,stun:0.8:0.5,...   effect:seconds[:zoom[:c|t]], zoom 1 = the match's default view,
+                                             c or t centers the view on the caster or the target
+          effects: sonic resonate flux mystic shift flash stun slow ignite exhaust heal barrier burst
+                                             thrust q3ready tornado wall pulse eye
+        cols=4  size=360                   grid columns and cell size in pixels
+        loop=sonic                         instead of a sheet, play one effect over and over, live
+      window.done turns true once every cell is drawn.
+    -->
+    <style>
+      html, body { margin: 0; background: #111; }
+      canvas { display: block; }
+      #labels { position: absolute; inset: 0; pointer-events: none; font: 12px system-ui; color: #cfd6dd; }
+      #labels div { position: absolute; padding: 3px 6px; background: #0008; }
+    </style>
+  </head>
+  <body>
+    <div id="labels"></div>
+    <script type="module" src="./vfx.js"></script>
+  </body>
+</html>

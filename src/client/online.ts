@@ -315,6 +315,10 @@ export class OnlineSession implements Session, Lobby {
       this.cosmetic.attack(me, event.targetId, this.renderPos(me));
     } else if (event.type === 'castFired') {
       const ability = me.def.abilities[event.slot];
+      if (ability?.kind === 'sonicWave') {
+        this.cosmetic.sonicWave(me, event.slot, ability, this.renderPos(me), event.dir);
+        return;
+      }
       if (ability?.kind !== 'skillshot') return;
       this.cosmetic.skillshot(me, event.slot, ability, this.renderPos(me), event.dir);
       // Your shadows throw their copies at the same point.
@@ -326,10 +330,18 @@ export class OnlineSession implements Session, Lobby {
     }
   }
 
-  /** Server missiles, minus the ones of yours already drawn as cosmetic copies. */
+  /**
+   * Server missiles, minus the ones of yours already drawn as cosmetic copies. Only kinds
+   * that get a copy are hidden: anything else (a whirlwind, say) still flies from the server.
+   */
   private showProjectiles(): void {
-    const hideOwn = (p: Projectile) =>
-      this.predict && p.ownerId === this.playerId && (p.kind === 'skillshot' || p.source === 'attack');
+    const me = this.view.units.get(this.playerId);
+    const copied = (p: Projectile) => {
+      if (p.kind !== 'skillshot') return p.source === 'attack';
+      const kind = me?.def.abilities[p.slot]?.kind;
+      return (kind === 'skillshot' && !p.knockup) || (kind === 'sonicWave' && !!p.sonicMark);
+    };
+    const hideOwn = (p: Projectile) => this.predict && p.ownerId === this.playerId && copied(p);
     this.view.projectiles = [...this.serverProjectiles.filter((p) => !hideOwn(p)), ...this.cosmetic.list];
   }
 

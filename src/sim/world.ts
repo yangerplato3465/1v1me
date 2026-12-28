@@ -381,10 +381,13 @@ export type SimEvent =
   | { type: 'attackCanceled'; unitId: number }
   | { type: 'castStart'; unitId: number; slot: AbilitySlot }
   | { type: 'castFired'; unitId: number; slot: AbilitySlot; pos: Vec; dir: Vec; target: Vec }
-  | { type: 'blink'; unitId: number; from: Vec; to: Vec }
+  /** A blink spell, or the Flash summoner spell (`flash`). */
+  | { type: 'blink'; unitId: number; from: Vec; to: Vec; flash?: boolean }
   | { type: 'swap'; unitId: number; from: Vec; to: Vec }
   | { type: 'slash'; unitId: number; pos: Vec; radius: number }
   | { type: 'marked'; unitId: number; sourceId: number }
+  /** Resonating Strike arrived on the unit Sonic Wave marked. */
+  | { type: 'resonate'; unitId: number; targetId: number; pos: Vec }
   | { type: 'deathMarked'; unitId: number; sourceId: number }
   | { type: 'skillshotExpired'; pos: Vec; team: Team }
   /** Steel Tempest's thrust, as a line from `pos` along `dir`. */
@@ -1251,7 +1254,7 @@ export class World {
           u.pos = clampToWorld(add(u.pos, scale(to, Math.min(d, FLASH.range) / d)));
           u.facing = angleOf(to);
         }
-        this.events.push({ type: 'blink', unitId: u.id, from, to: { ...u.pos } });
+        this.events.push({ type: 'blink', unitId: u.id, from, to: { ...u.pos }, flash: true });
         break;
       }
       case 'ignite':
@@ -1553,6 +1556,7 @@ export class World {
       if (!this.authoritative) return;
       const base = atRank(ability.damage, u.ranks[follow.slot]) + ability.bonusAdRatio * bonusAttackDamage(u);
       const missing = 1 - target.hp / target.stats.maxHp;
+      this.events.push({ type: 'resonate', unitId: u.id, targetId: target.id, pos: { ...target.pos } });
       this.hit(target, u.id, base * (1 + ability.missingHpBonus * missing), follow.slot);
     }
   }
