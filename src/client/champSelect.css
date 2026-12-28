@@ -1,0 +1,289 @@
+/*
+ * Champion select and loading screen, after the LoL client's look: near-black navy, hextech
+ * gold frames, serif small caps for titles, a live champion "splash" behind everything.
+ */
+.cs {
+  --hex-black: #010a13;
+  --blue6: #0a1428;
+  --blue5: #091428;
+  --blue4: #005a82;
+  --blue2: #0ac8b9;
+  --blue1: #cdfafa;
+  --gold1: #f0e6d2;
+  --gold2: #c8aa6e;
+  --gold3: #c89b3c;
+  --gold4: #785a28;
+  --gold5: #463714;
+  --grey1: #a09b8c;
+  --grey2: #5b5a56;
+  --grey3: #3c3c41;
+  --red: #e84057;
+  --title: 'Beaufort for LOL', 'Cinzel', 'Trajan Pro', 'Optima', Georgia, 'Noto Serif CJK TC', serif;
+  --body: 'Spiegel', Inter, 'Segoe UI', system-ui, sans-serif;
+
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  color: var(--gold1);
+  font-family: var(--body);
+  background: radial-gradient(ellipse 70% 60% at 50% 55%, #0c2236 0%, #06121f 45%, var(--hex-black) 100%);
+  user-select: none;
+  animation: cs-fade-in 0.5s ease-out;
+}
+.cs * { box-sizing: border-box; }
+@keyframes cs-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* The live splash and what sits over it. */
+.cs-splash { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.92; }
+.cs-vignette {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(1, 10, 19, 0.85) 0%, rgba(1, 10, 19, 0) 26%, rgba(1, 10, 19, 0) 62%, rgba(1, 10, 19, 0.95) 100%),
+    radial-gradient(ellipse 60% 70% at 50% 50%, rgba(1, 10, 19, 0) 40%, rgba(1, 10, 19, 0.9) 100%);
+}
+.cs-embers { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.cs-embers i {
+  position: absolute; bottom: -10px; width: 3px; height: 3px; border-radius: 50%;
+  background: #ffd98a; box-shadow: 0 0 6px 2px rgba(255, 190, 90, 0.7);
+  opacity: 0; animation: cs-ember var(--d, 9s) linear var(--delay, 0s) infinite;
+}
+@keyframes cs-ember {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  10% { opacity: 0.9; }
+  100% { transform: translate(var(--drift, 40px), -105vh) scale(0.4); opacity: 0; }
+}
+
+/* Header: mode, title, timer and its shrinking bar. */
+.cs-top { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); text-align: center; width: min(720px, 90vw); }
+.cs-mode { font: 600 12px var(--body); letter-spacing: 0.25em; color: var(--grey1); }
+.cs-title {
+  margin: 6px 0 0; font: 700 26px var(--title); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--gold1); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+}
+.cs-timer {
+  margin-top: 2px; font: 700 34px var(--title); color: var(--gold1); letter-spacing: 0.04em;
+  text-shadow: 0 0 18px rgba(200, 170, 110, 0.45);
+}
+.cs-timer.urgent { color: #ffe3a3; animation: cs-pulse 1s ease-in-out infinite; }
+@keyframes cs-pulse { 50% { transform: scale(1.12); text-shadow: 0 0 24px rgba(255, 200, 100, 0.9); } }
+.cs-bar { position: relative; height: 2px; margin: 4px auto 0; width: 100%; background: rgba(120, 90, 40, 0.25); }
+.cs-bar i {
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 100%; transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(200, 170, 110, 0), var(--gold2) 20%, var(--gold1) 50%, var(--gold2) 80%, rgba(200, 170, 110, 0));
+  box-shadow: 0 0 8px rgba(240, 230, 210, 0.6); transition: width 0.2s linear;
+}
+
+/* Player cards: yours on the left, the enemy's mirrored on the right. */
+.cs-team { position: absolute; top: 140px; width: 300px; }
+.cs-ally { left: 24px; }
+.cs-enemy { right: 24px; }
+.cs-side-label { font: 600 12px var(--body); letter-spacing: 0.2em; color: var(--grey1); margin: 0 0 8px 4px; text-transform: uppercase; }
+.cs-enemy .cs-side-label { text-align: right; margin: 0 4px 8px 0; }
+.cs-card {
+  position: relative; display: flex; align-items: center; gap: 12px; height: 96px; padding: 0 14px;
+  background: linear-gradient(90deg, rgba(10, 20, 40, 0.92), rgba(1, 10, 19, 0.75));
+  border: 1px solid var(--gold5); overflow: hidden;
+}
+.cs-enemy .cs-card { flex-direction: row-reverse; text-align: right; background: linear-gradient(270deg, rgba(40, 10, 16, 0.9), rgba(1, 10, 19, 0.75)); }
+.cs-card.picking { border-color: var(--gold3); animation: cs-picking 1.6s ease-in-out infinite; }
+.cs-card.picking::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(240, 230, 210, 0.12) 50%, transparent 70%);
+  background-size: 250% 100%; animation: cs-shimmer 2.2s linear infinite;
+}
+@keyframes cs-picking {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(200, 155, 60, 0.35), 0 0 12px rgba(200, 155, 60, 0.25); }
+  50% { box-shadow: 0 0 0 1px rgba(240, 230, 210, 0.75), 0 0 26px rgba(200, 155, 60, 0.6); }
+}
+@keyframes cs-shimmer { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+.cs-card.locked { border-color: var(--gold4); }
+.cs-card.flash::after {
+  content: ''; position: absolute; inset: -40%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 250, 230, 0.95) 0%, rgba(240, 210, 140, 0.5) 25%, rgba(200, 170, 110, 0) 60%);
+  animation: cs-burst 0.9s ease-out forwards;
+}
+@keyframes cs-burst { from { opacity: 1; transform: scale(0.3); } to { opacity: 0; transform: scale(1.4); } }
+.cs-portrait {
+  position: relative; flex: none; width: 72px; height: 72px; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #1b3550, #050d18 75%);
+  box-shadow: 0 0 0 2px var(--gold4), 0 0 0 4px rgba(1, 10, 19, 0.9), 0 0 0 5px var(--gold5);
+}
+.cs-portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cs-card.flash .cs-portrait { animation: cs-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes cs-pop { 40% { transform: scale(1.14); } }
+.cs-portrait.unknown::after {
+  content: '?'; position: absolute; inset: 0; display: grid; place-items: center;
+  font: 700 32px var(--title); color: rgba(200, 170, 110, 0.55);
+}
+.cs-info { flex: 1; min-width: 0; }
+.cs-champ { font: 700 17px var(--title); letter-spacing: 0.04em; color: var(--gold1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-card.picking .cs-champ { color: var(--gold2); font-family: var(--body); font-style: italic; font-weight: 500; }
+.cs-player { margin-top: 4px; font-size: 13px; color: var(--grey1); }
+.cs-card-spells { display: flex; flex-direction: column; gap: 4px; }
+
+/* Summoner spell icons. */
+.cs-spell {
+  position: relative; display: grid; place-items: center; width: 26px; height: 26px;
+  border: 1px solid var(--gold4); background: radial-gradient(circle at 50% 40%, var(--c, #888) -30%, #0b1420 85%);
+}
+.cs-spell svg { width: 70%; height: 70%; fill: var(--c, #ccc); filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.8)); }
+.cs-spell.hidden { --c: #3c3c41; }
+
+/* The champion grid. */
+.cs-grid-panel {
+  position: absolute; top: 140px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 700px));
+  min-width: 300px; padding: 12px 14px 14px;
+  background: linear-gradient(to bottom, rgba(1, 10, 19, 0.82), rgba(1, 10, 19, 0.55));
+  border: 1px solid rgba(120, 90, 40, 0.55); backdrop-filter: blur(3px);
+}
+.cs-filters { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+.cs-tab {
+  padding: 4px 10px; font: 600 12px var(--body); letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;
+  color: var(--grey1); background: none; border: none; border-bottom: 2px solid transparent;
+}
+.cs-tab:hover { color: var(--gold1); }
+.cs-tab.on { color: var(--gold1); border-bottom-color: var(--gold2); }
+.cs-search {
+  margin-left: auto; width: 170px; padding: 6px 10px; font: 13px var(--body); color: var(--gold1);
+  background: rgba(1, 10, 19, 0.9); border: 1px solid var(--grey3); outline: none;
+}
+.cs-search:focus { border-color: var(--gold4); }
+.cs-search::placeholder { color: var(--grey2); }
+.cs-grid { display: flex; flex-wrap: wrap; gap: 14px; }
+.cs-tile { width: 96px; cursor: pointer; text-align: center; background: none; border: none; padding: 0; color: inherit; font: inherit; }
+.cs-tile .cs-face {
+  position: relative; width: 96px; height: 96px; overflow: hidden;
+  background: radial-gradient(circle at 50% 30%, #1d3a57, #050d18 80%);
+  border: 1px solid var(--gold5); transition: border-color 0.15s, box-shadow 0.15s, filter 0.15s;
+}
+.cs-tile .cs-face img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.25s; }
+.cs-tile:hover .cs-face { border-color: var(--gold2); box-shadow: 0 0 10px rgba(200, 170, 110, 0.45); }
+.cs-tile:hover .cs-face img { transform: scale(1.06); }
+.cs-tile.on .cs-face { border: 2px solid var(--gold1); box-shadow: 0 0 0 1px var(--gold3), 0 0 18px rgba(240, 230, 210, 0.55), inset 0 0 14px rgba(240, 230, 210, 0.35); }
+.cs-tile .cs-name { margin-top: 5px; font-size: 12px; color: var(--grey1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-tile.on .cs-name, .cs-tile:hover .cs-name { color: var(--gold1); }
+.cs-tile .cs-role { font-size: 10px; color: var(--grey2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs.locked .cs-tile:not(.on) { pointer-events: none; }
+.cs.locked .cs-tile:not(.on) .cs-face { filter: grayscale(1) brightness(0.45); }
+.cs-face .cs-fallback { position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px var(--title); color: var(--gold4); }
+
+/* Bottom: spells, LOCK IN and the rule note. */
+.cs-bottom { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; }
+.cs-bottom-row { display: flex; align-items: center; gap: 18px; }
+.cs-spell-buttons { display: flex; gap: 8px; }
+.cs-spell-button { padding: 0; cursor: pointer; background: none; border: none; }
+.cs-spell-button .cs-spell { width: 44px; height: 44px; transition: box-shadow 0.15s, border-color 0.15s; }
+.cs-spell-button:hover .cs-spell { border-color: var(--gold2); box-shadow: 0 0 10px rgba(200, 170, 110, 0.5); }
+.cs-spell-button .cs-key { display: block; margin-top: 2px; font-size: 11px; color: var(--grey1); text-align: center; }
+.cs-lock {
+  position: relative; min-width: 210px; padding: 14px 30px; cursor: pointer;
+  font: 700 18px var(--title); letter-spacing: 0.12em; text-transform: uppercase; color: #cdbe91;
+  background: linear-gradient(to bottom, #1e2328, #0f1419);
+  border: 2px solid transparent; border-image: linear-gradient(to bottom, var(--gold2), var(--gold4)) 1;
+  box-shadow: 0 0 0 1px rgba(1, 10, 19, 0.9), 0 6px 24px rgba(0, 0, 0, 0.6);
+  transition: color 0.15s, box-shadow 0.2s, background 0.2s;
+}
+.cs-lock::before {
+  content: ''; position: absolute; inset: 3px; pointer-events: none; border: 1px solid rgba(200, 170, 110, 0.25);
+}
+.cs-lock:hover:not(:disabled) {
+  color: var(--gold1); background: linear-gradient(to bottom, #2a2f35, #12181e);
+  border-image: linear-gradient(to bottom, var(--gold1), var(--gold2)) 1;
+  box-shadow: 0 0 0 1px rgba(1, 10, 19, 0.9), 0 0 22px rgba(200, 170, 110, 0.55), inset 0 0 18px rgba(200, 170, 110, 0.25);
+}
+.cs-lock:active:not(:disabled) { color: #fff; background: #0a0e12; }
+.cs-lock:disabled { cursor: default; color: var(--grey2); border-image: linear-gradient(to bottom, var(--grey2), var(--grey3)) 1; }
+.cs-lock.done { color: var(--gold2); border-image: linear-gradient(to bottom, var(--gold4), var(--gold5)) 1; }
+.cs-note { margin: 0; max-width: 520px; text-align: center; font-size: 12px; color: var(--grey1); text-shadow: 0 1px 4px #000; }
+.cs-screen-flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 60%, rgba(255, 245, 220, 0.35), transparent 60%); animation: cs-flash 0.7s ease-out forwards; }
+@keyframes cs-flash { from { opacity: 1; } to { opacity: 0; } }
+
+/* Summoner spell picker. */
+.cs-spell-picker {
+  position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); padding: 14px 16px;
+  background: rgba(1, 10, 19, 0.96); border: 1px solid var(--gold4); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+}
+.cs-spell-picker[hidden] { display: none; }
+.cs-spell-picker h3 { margin: 0 0 10px; font: 700 14px var(--title); letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold1); }
+.cs-spell-options { display: flex; gap: 10px; }
+.cs-spell-option { width: 64px; padding: 0; cursor: pointer; background: none; border: none; color: var(--grey1); font: 11px var(--body); text-align: center; }
+.cs-spell-option .cs-spell { width: 48px; height: 48px; margin: 0 auto 4px; }
+.cs-spell-option:hover .cs-spell, .cs-spell-option.on .cs-spell { border-color: var(--gold1); box-shadow: 0 0 10px rgba(200, 170, 110, 0.6); }
+.cs-spell-option.on { color: var(--gold1); }
+.cs-spell-blurb { margin: 10px 0 0; min-height: 1.3em; font-size: 12px; color: var(--grey1); max-width: 360px; }
+
+/* Finding a match / waiting for the friend. */
+.cs-waiting {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center;
+  background: radial-gradient(ellipse at 50% 50%, rgba(12, 34, 54, 0.96), rgba(1, 10, 19, 0.98) 70%);
+}
+.cs-waiting[hidden] { display: none; }
+.cs-waiting h2 { margin: 0; font: 700 30px var(--title); letter-spacing: 0.14em; color: var(--gold1); }
+.cs-ring {
+  width: 92px; height: 92px; border-radius: 50%; border: 2px solid rgba(120, 90, 40, 0.35); border-top-color: var(--gold2);
+  box-shadow: 0 0 24px rgba(10, 200, 185, 0.15), inset 0 0 18px rgba(10, 200, 185, 0.12); animation: cs-spin 1.3s linear infinite;
+}
+@keyframes cs-spin { to { transform: rotate(360deg); } }
+.cs-elapsed { font: 700 22px var(--title); color: var(--gold2); letter-spacing: 0.06em; }
+.cs-code { font-size: 15px; color: var(--grey1); }
+.cs-code b { display: block; margin: 4px 0; font: 700 44px var(--title); letter-spacing: 0.3em; color: var(--gold1); text-shadow: 0 0 18px rgba(200, 170, 110, 0.5); }
+.cs-cancel {
+  margin-top: 6px; padding: 9px 26px; cursor: pointer; font: 600 13px var(--body); letter-spacing: 0.12em; text-transform: uppercase;
+  color: #cdbe91; background: #1e2328; border: 1px solid var(--gold4);
+}
+.cs-cancel:hover { color: var(--gold1); border-color: var(--gold2); }
+
+/* MATCH FOUND! */
+.cs-found { position: absolute; inset: 0; display: grid; place-content: center; pointer-events: none; }
+.cs-found span {
+  font: 700 54px var(--title); letter-spacing: 0.12em; color: var(--gold1);
+  text-shadow: 0 0 30px rgba(10, 200, 185, 0.65), 0 0 60px rgba(200, 170, 110, 0.5); animation: cs-found 1.6s ease-out forwards;
+}
+.cs-found::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 120px; transform: translateY(-50%);
+  background: linear-gradient(90deg, transparent, rgba(10, 200, 185, 0.18), rgba(1, 10, 19, 0.85) 30%, rgba(1, 10, 19, 0.85) 70%, rgba(10, 200, 185, 0.18), transparent);
+  animation: cs-found-band 1.6s ease-out forwards;
+}
+@keyframes cs-found { 0% { opacity: 0; transform: scale(1.5); letter-spacing: 0.4em; } 20% { opacity: 1; transform: scale(1); letter-spacing: 0.12em; } 75% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cs-found-band { 0% { opacity: 0; transform: translateY(-50%) scaleY(0); } 20% { opacity: 1; transform: translateY(-50%) scaleY(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Loading screen: both picks revealed, LoL's tall cards with a VS between. */
+.cs-loading {
+  position: absolute; inset: 0; display: grid; place-content: center; grid-auto-flow: column; align-items: center; gap: 56px;
+  background: radial-gradient(ellipse at 50% 50%, #0e2235 0%, #050d18 60%, var(--hex-black) 100%);
+  animation: cs-fade-in 0.4s ease-out;
+}
+.cs-loading[hidden] { display: none; }
+.cs-lcard { width: 250px; animation: cs-slide-left 0.7s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.cs-lcard.right { animation-name: cs-slide-right; }
+@keyframes cs-slide-left { from { opacity: 0; transform: translateX(-80px); } }
+@keyframes cs-slide-right { from { opacity: 0; transform: translateX(80px); } }
+.cs-lframe {
+  position: relative; height: 430px; overflow: hidden; padding: 4px;
+  background: linear-gradient(to bottom, var(--gold2), var(--gold4) 40%, var(--gold5));
+  box-shadow: 0 0 0 1px #000, 0 18px 50px rgba(0, 0, 0, 0.75);
+}
+.cs-lframe .cs-lart {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 35%, var(--tint, #1a3d5c) 0%, #071321 70%);
+}
+.cs-lart img { position: absolute; inset: 0 0 auto; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+.cs-lplate {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 10px 10px; text-align: center;
+  background: linear-gradient(to bottom, rgba(1, 10, 19, 0), rgba(1, 10, 19, 0.92) 35%);
+}
+.cs-lname { font: 700 19px var(--title); letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold1); }
+.cs-lplayer { margin-top: 2px; font-size: 13px; color: var(--grey1); }
+.cs-lspells { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
+.cs-lprogress { height: 4px; margin-top: 10px; background: rgba(120, 90, 40, 0.3); }
+.cs-lprogress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--blue4), var(--blue2)); box-shadow: 0 0 8px var(--blue2); transition: width 0.25s linear; }
+.cs-lpct { margin-top: 4px; font-size: 12px; text-align: center; color: var(--grey1); }
+.cs-vs { font: 700 64px var(--title); color: var(--gold2); text-shadow: 0 0 30px rgba(200, 170, 110, 0.6); animation: cs-vs 0.9s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes cs-vs { from { opacity: 0; transform: scale(2.4); } }
+.cs-ltitle { position: absolute; top: 28px; left: 0; right: 0; text-align: center; font: 700 14px var(--body); letter-spacing: 0.3em; color: var(--grey1); }
+
+@media (max-width: 1100px) {
+  .cs-team { width: 230px; }
+  .cs-grid-panel { width: min(440px, calc(100vw - 520px)); }
+}

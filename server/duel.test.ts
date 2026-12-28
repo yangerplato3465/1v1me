@@ -1,13 +1,16 @@
 import { Client, type Room } from '@colyseus/sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MSG, ROOM_NAME, type Snapshot, type Welcome } from '../src/net/protocol';
+import { MSG, ROOM_NAME, type SelectState, type Snapshot, type Welcome } from '../src/net/protocol';
 import { OnlineSession } from '../src/client/online';
-import { CHAMPIONS } from '../src/sim/defs';
-import { newRoomCode } from './DuelRoom';
+import { CHAMPIONS, PLAYABLE } from '../src/sim/defs';
+import { DuelRoom, newRoomCode } from './DuelRoom';
 import { createServer } from './app';
 
 const PORT = 2599;
+// A short pick and no loading screen, so matches start quickly.
+DuelRoom.timing = { selectSeconds: 1, finalizeSeconds: 0 };
 const server = createServer();
+const selects = new Map<Room, SelectState[]>();
 
 interface Player {
   room: Room;
@@ -15,9 +18,13 @@ interface Player {
   latest: () => Snapshot | null;
 }
 
-function track(room: Room): Player {
+/** Follows a room's snapshots; locks in `champ` at once unless it is null. */
+function track(room: Room, champ: string | null = 'wayfinder'): Player {
   let latest: Snapshot | null = null;
   room.onMessage(MSG.snapshot, (s: Snapshot) => (latest = s));
+  room.onMessage(MSG.select, (state: SelectState) => (selects.get(room)?.push(state)));
+  selects.set(room, []);
+  if (champ) room.send(MSG.pick, { champ, lock: true });
   const welcome = new Promise<Welcome>((resolve) => room.onMessage(MSG.welcome, resolve));
   return { room, welcome, latest: () => latest };
 }
@@ -70,15 +77,31 @@ describe('DuelRoom', () => {
     await Promise.all([a.room.leave(), b.room.leave()]);
   });
 
-  it('spawns the champion picked in champion select, and falls back for unknown ids', async () => {
-    const picked = track(await client().create(ROOM_NAME, { practice: true, champ: 'wayfinder' }));
+  it('spawns the champion locked in champion select', async () => {
+    const picked = track(await client().create(ROOM_NAME, { practice: true }), 'exiledblade');
     const { unitId } = await picked.welcome;
-    expect(unitIn(await until(picked.latest), unitId)!.champ).toBe('wayfinder');
-    // Shadeblade is no longer in champion select, so asking for it falls back too.
-    const odd = track(await client().create(ROOM_NAME, { practice: true, champ: 'shadeblade' }));
-    const odd_ = await odd.welcome;
-    expect(unitIn(await until(odd.latest), odd_.unitId)!.champ).toBe('wayfinder');
-    await Promise.all([picked.room.leave(), odd.room.leave()]);
+    expect(unitIn(await until(picked.latest), unitId)!.champ).toBe('exiledblade');
+    await picked.room.leave();
+  });
+
+  it('blind pick: hides the enemy until both lock, ignores unpickable champions, and picks at random when time runs out', async () => {
+    const a = track(await client().joinOrCreate(ROOM_NAME, {}), null);
+    const b = track(await client().joinOrCreate(ROOM_NAME, {}), null);
+    // Shadeblade is not in champion select: hovering or locking it does nothing.
+    a.room.send(MSG.pick, { champ: 'shadeblade', lock: true });
+    b.room.send(MSG.pick, { champ: 'exiledblade' });
+    const picking = await until(() => [...selects.get(a.room)!].reverse().find((s) => s.phase === 'select' && s.enemy));
+    expect(picking.total).toBe(1);
+    expect(picking.you!.champ).toBeNull();
+    expect(picking.enemy!.champ).toBeNull(); // b hovers, but a can't see it
+
+    const [wa, wb] = await Promise.all([a.welcome, b.welcome]);
+    const s = await until(() => (champions(a.latest()).length === 2 ? a.latest() : null));
+    // b's hover locked in; a hovered nothing, so got a random champion.
+    expect(unitIn(s, wb.unitId)!.champ).toBe('exiledblade');
+    expect(PLAYABLE.map((c) => c.id)).toContain(unitIn(s, wa.unitId)!.champ);
+    expect(selects.get(a.room)!.some((st) => st.phase === 'final' && st.enemy?.champ === 'exiledblade')).toBe(true);
+    await Promise.all([a.room.leave(), b.room.leave()]);
   });
 
   it('drops malformed commands', async () => {
@@ -184,21 +207,24 @@ describe('room codes', () => {
     await Promise.all([host.room.leave(), friend.room.leave()]);
   });
 
-  it('online sessions show the code while waiting for the friend', async () => {
-    const host = await OnlineSession.connect(`http://localhost:${PORT}`, { mode: 'create' });
+  it('online sessions wait in champion select for the friend, then start together', async () => {
+    const host = await OnlineSession.join(`http://localhost:${PORT}`, { mode: 'create' });
     expect(host.roomCode).toMatch(/^[1-9]\d{3}$/);
+    expect((await until(() => host.selectState)).phase).toBe('waiting');
+    host.pick({ champ: 'exiledblade', lock: true }); // too early: nobody to fight yet
+
+    const friend = await OnlineSession.join(`http://localhost:${PORT}`, { mode: 'join', code: host.roomCode! });
+    expect(friend.roomCode).toBe(host.roomCode);
+    await until(() => host.selectState?.phase === 'select');
+    host.pick({ champ: 'exiledblade', lock: true });
+    friend.pick({ champ: 'wayfinder', lock: true });
+    await Promise.all([host.ready, friend.ready]);
     await until(() => {
       host.update(1 / 60);
       return host.view.units.get(host.playerId);
     });
-    expect(host.banner()).toContain(`Room code  ${host.roomCode}`);
-
-    const friend = await OnlineSession.connect(`http://localhost:${PORT}`, { mode: 'join', code: host.roomCode! });
-    expect(friend.roomCode).toBe(host.roomCode);
-    await until(() => {
-      host.update(1 / 60);
-      return host.banner() === null;
-    });
+    expect(host.view.units.get(host.playerId)!.def.id).toBe('exiledblade');
+    expect(host.banner()).toBeNull();
     await Promise.all([host.leave(), friend.leave()]);
   });
 

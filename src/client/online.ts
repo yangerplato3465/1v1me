@@ -1,12 +1,14 @@
 import { t } from './i18n';
 import { Client, type Room } from '@colyseus/sdk';
-import type { SummonerId, SummonerSlot } from '../sim/defs';
+import { PLAYABLE, type SummonerId, type SummonerSlot } from '../sim/defs';
 import {
   DEFAULT_PORT,
   MSG,
   ROOM_NAME,
   fromUnitSnapshot,
   type JoinOptions,
+  type PickMessage,
+  type SelectState,
   type Snapshot,
   type Welcome,
 } from '../net/protocol';
@@ -14,7 +16,7 @@ import { clamp, dist, lerpVec, normalize, sub, type Vec } from '../sim/math';
 import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit, type WindWall } from '../sim/world';
 import { CosmeticMissiles } from './cosmetic';
 import { Predictor } from './prediction';
-import type { Session } from './session';
+import type { Lobby, Session } from './session';
 
 /**
  * Render this many ticks behind the newest snapshot, so there is usually a later
@@ -25,7 +27,6 @@ const INTERP_DELAY_TICKS = 2;
 const RESYNC_TICKS = 4;
 const MAX_FRAMES = 60;
 const SNAP_DISTANCE = 200;
-const WELCOME_TIMEOUT_MS = 5000;
 /** Idle clients still ping this often so the prediction offset tracks latency changes. */
 const CALIBRATE_SECONDS = 1;
 /** Your own events that prediction shows instantly; the server's later copies are dropped. */
@@ -74,6 +75,7 @@ export interface ConnectOptions {
   code?: string;
   /** Client-side prediction of your own champion (default on). */
   predict?: boolean;
+  /** connect() locks this champion in at once (default: the first playable). */
   champ?: string;
   summoners?: Record<SummonerSlot, SummonerId>;
 }
@@ -83,7 +85,7 @@ export interface ConnectOptions {
  * about 2 ticks in the past. Your own champion is predicted (see Predictor) so it
  * responds instantly, unless prediction is turned off for comparison.
  */
-export class OnlineSession implements Session {
+export class OnlineSession implements Session, Lobby {
   readonly view = new MirrorView();
   playerId = -1;
   tickRate = 30;
@@ -101,22 +103,31 @@ export class OnlineSession implements Session {
   private serverShadows: Shadow[] = [];
   private calibrateIn = 0;
 
+  /** Joins a room and goes straight through champion select with `how.champ`. */
   static async connect(endpoint: string, how: ConnectOptions = { mode: 'duel' }): Promise<OnlineSession> {
+    const session = await OnlineSession.join(endpoint, how);
+    session.pick({ champ: how.champ ?? PLAYABLE[0].id, lock: true });
+    await session.ready;
+    return session;
+  }
+
+  /** Joins a room in champion select; `ready` resolves when the match starts. */
+  static async join(endpoint: string, how: ConnectOptions = { mode: 'duel' }): Promise<OnlineSession> {
     const client = new Client(endpoint);
-    const { mode, champ, summoners } = how;
-    const options: JoinOptions = { champ, summoners };
+    const { mode, summoners } = how;
+    const options: JoinOptions = { summoners };
     let room: Room;
     if (mode === 'practice') room = await client.create(ROOM_NAME, { ...options, practice: true });
     else if (mode === 'create') room = await client.create(ROOM_NAME, { ...options, privateRoom: true });
     else if (mode === 'join') room = await client.joinById(how.code ?? '', options);
     else room = await client.joinOrCreate(ROOM_NAME, options);
     const code = mode === 'create' || mode === 'join' ? room.roomId : null;
-    const session = new OnlineSession(room, mode === 'practice', how.predict ?? true, code);
-    await session.welcomed;
-    return session;
+    return new OnlineSession(room, mode === 'practice', how.predict ?? true, code);
   }
 
-  private readonly welcomed: Promise<void>;
+  readonly ready: Promise<Session>;
+  selectState: SelectState | null = null;
+  private readonly selectListeners: ((state: SelectState) => void)[] = [];
 
   private constructor(
     private readonly room: Room,
@@ -127,17 +138,32 @@ export class OnlineSession implements Session {
   ) {
     // Register every handler before the first await so no early snapshot is dropped.
     room.onMessage(MSG.snapshot, (s: Snapshot) => this.onSnapshot(s));
-    room.onLeave(() => (this.disconnected = true));
-    this.welcomed = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('No welcome from server')), WELCOME_TIMEOUT_MS);
+    room.onMessage(MSG.select, (s: SelectState) => {
+      this.selectState = s;
+      for (const listener of this.selectListeners) listener(s);
+    });
+    this.ready = new Promise((resolve, reject) => {
+      room.onLeave(() => {
+        this.disconnected = true;
+        reject(new Error('Left the room before the match started'));
+      });
       room.onMessage(MSG.welcome, (w: Welcome) => {
-        clearTimeout(timer);
         this.playerId = w.unitId;
         this.tickRate = w.tickRate;
         this.predictor = new Predictor(w.unitId, w.tickRate);
-        resolve();
+        resolve(this);
       });
     });
+    // Leaving after the match started rejects nothing anyone waits on.
+    this.ready.catch(() => {});
+  }
+
+  onSelect(listener: (state: SelectState) => void): void {
+    this.selectListeners.push(listener);
+  }
+
+  pick(msg: PickMessage): void {
+    if (!this.disconnected) this.room.send(MSG.pick, msg);
   }
 
   leave(): Promise<number> {

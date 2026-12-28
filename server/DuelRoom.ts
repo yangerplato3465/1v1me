@@ -1,5 +1,6 @@
 import { Room, type Client } from '@colyseus/core';
 import { Authority } from '../src/net/authority';
+import type { SelectTiming } from '../src/net/champSelect';
 import { MSG, parseSummoners, type JoinOptions } from '../src/net/protocol';
 import { TICK_RATE } from '../src/sim/defs';
 
@@ -21,7 +22,10 @@ export class DuelRoom extends Room {
   /** Hold-right-click repeats moves at 10/s; anything far above that is abuse. */
   maxMessagesPerSecond = 60;
 
-  private readonly match = new Authority();
+  /** Champion select timing; tests shorten it. */
+  static timing: SelectTiming = {};
+
+  private readonly match = new Authority({ champSelect: { ...DuelRoom.timing } });
   private practice = false;
   private code: string | null = null;
 
@@ -38,19 +42,32 @@ export class DuelRoom extends Room {
       void this.setPrivate(true);
     }
     this.onMessage(MSG.command, (client, raw) => this.match.receive(client.sessionId, raw));
+    this.onMessage(MSG.pick, (client, raw) => this.match.pick(client.sessionId, raw));
     this.setFixedTimestep((ctx) => {
       const shared = this.match.step(ctx.dt);
-      for (const client of this.clients) client.send(MSG.snapshot, this.match.snapshotFor(client.sessionId, shared));
+      // Welcomes go out on the tick the champions spawn; snapshots start on the next.
+      for (const [seatId, welcome] of this.match.drainWelcomes()) this.clients.getById(seatId)?.send(MSG.welcome, welcome);
+      for (const client of this.clients) {
+        if (shared) client.send(MSG.snapshot, this.match.snapshotFor(client.sessionId, shared));
+        else {
+          const state = this.match.selectStateFor(client.sessionId);
+          if (state) client.send(MSG.select, state);
+        }
+      }
     }, TICK_RATE);
   }
 
   onJoin(client: Client, options: JoinOptions = {}): void {
     const champ = typeof options.champ === 'string' ? options.champ : undefined;
-    client.send(MSG.welcome, this.match.join(client.sessionId, this.practice, champ, parseSummoners(options.summoners)));
+    this.match.enter(client.sessionId, this.practice, parseSummoners(options.summoners), champ);
+    // Once two are in champion select nobody else gets in, even if one leaves mid-match.
+    if (this.clients.length >= this.maxClients) void this.lock();
   }
 
   onLeave(client: Client): void {
     this.match.leave(client.sessionId);
+    // Left during champion select: the room opens again for someone else.
+    if (this.match.selecting && !this.practice) void this.unlock();
   }
 
   onDispose(): void {

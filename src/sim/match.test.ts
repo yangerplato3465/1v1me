@@ -89,7 +89,7 @@ describe('win conditions', () => {
     match.world.units.get(unitId)!.pos = { x: red.pos.x - 500, y: red.pos.y };
     match.receive('a', { seq: 1, cmd: { type: 'attack', targetId: red.id } });
     const events: SimEvent[] = [];
-    for (let i = 0; i < TICK_RATE * 2; i++) events.push(...match.step(STEP).events);
+    for (let i = 0; i < TICK_RATE * 2; i++) events.push(...match.step(STEP)!.events);
     expect(events.filter((e) => e.type === 'gameOver')).toEqual([{ type: 'gameOver', winner: 'blue', reason: 'firstBlood' }]);
   });
 });

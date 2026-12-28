@@ -5,25 +5,26 @@ import { Controls } from './client/controls';
 import { showEndScreen } from './client/endScreen';
 import { setupFullscreenButton } from './client/fullscreen';
 import { Hud } from './client/hud';
-import { OfflineSession } from './client/offline';
+import { OfflineLobby } from './client/offline';
+import { ChampSelectScreen } from './client/champSelectScreen';
 import { OnlineSession, defaultServerUrl } from './client/online';
 import { isRoomCode } from './net/protocol';
 import { VERSION } from './net/version';
 import { Renderer } from './client/renderer';
-import type { Session } from './client/session';
+import type { Lobby, Session } from './client/session';
 import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
-import { LANE_Y, PLAYABLE, SUMMONERS, SUMMONER_IDS, WORLD_SIZE, type SummonerId, type SummonerSlot } from './sim/defs';
+import { LANE_Y, WORLD_SIZE } from './sim/defs';
 import { isChampion } from './sim/world';
-import { LANGUAGES, setLanguage, t, tName, type Lang } from './client/i18n';
+import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
 
 type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
 
-async function startSession(mode: Mode, settings: Settings, code?: string): Promise<Session> {
-  const champ = PLAYABLE.find((c) => c.id === settings.champion) ?? PLAYABLE[0];
-  if (mode === 'offline') return new OfflineSession(champ, settings.summoners);
+/** Matchmaking: a room (or the offline bot) to pick champions in. */
+async function openLobby(mode: Mode, settings: Settings, code?: string): Promise<Lobby> {
+  if (mode === 'offline') return new OfflineLobby(settings.summoners);
   // ?predict=0 turns client-side prediction off, to compare against plain interpolation.
   const predict = new URLSearchParams(location.search).get('predict') !== '0';
-  return OnlineSession.connect(defaultServerUrl(), { mode, code, predict, champ: champ.id, summoners: settings.summoners });
+  return OnlineSession.join(defaultServerUrl(), { mode, code, predict, summoners: settings.summoners });
 }
 
 /** Fills every element tagged with data-i18n (text), data-i18n-placeholder or data-i18n-aria. */
@@ -35,31 +36,6 @@ function translatePage(): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n]')) el.textContent = lookup(el.dataset.i18n!);
   for (const el of document.querySelectorAll<HTMLInputElement>('[data-i18n-placeholder]')) el.placeholder = lookup(el.dataset.i18nPlaceholder!);
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-aria]')) el.setAttribute('aria-label', lookup(el.dataset.i18nAria!));
-}
-
-function setupChampionSelect(settings: Settings): void {
-  const row = document.getElementById('champions')!;
-  const buttons = PLAYABLE.map((champ) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('role', 'radio');
-    button.dataset.champ = champ.id;
-    button.textContent = tName(champ.name);
-    const small = document.createElement('small');
-    small.textContent = t().roles[champ.id] ?? (champ.attackProjectileSpeed > 0 ? t().ranged : t().melee);
-    button.append(small);
-    row.append(button);
-    return button;
-  });
-  const show = () => buttons.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.champ === settings.champion)));
-  for (const button of buttons) {
-    button.addEventListener('click', () => {
-      settings.champion = button.dataset.champ!;
-      saveSettings(settings);
-      show();
-    });
-  }
-  show();
 }
 
 async function runGame(session: Session, settings: Settings): Promise<void> {
@@ -193,8 +169,6 @@ function setupSettings(settings: Settings): void {
   const attackMoveCursor = document.getElementById('attack-move-cursor') as HTMLInputElement;
   const hint = document.getElementById('cast-hint')!;
   const perSlot = [...form.querySelectorAll<HTMLSelectElement>('select[data-slot]')];
-  const summonerSelects = [...form.querySelectorAll<HTMLSelectElement>('select[data-summoner]')];
-  const summonerHint = document.getElementById('summoner-hint')!;
   const option = (value: string, label: string) => new Option(label, value);
 
   const castLabel = (mode: CastMode) => t().castModes[mode].label;
@@ -203,19 +177,6 @@ function setupSettings(settings: Settings): void {
   for (const select of perSlot) {
     select.add(option('', t().settings.useCastMode));
     for (const m of CAST_MODES) select.add(option(m.value, castLabel(m.value)));
-  }
-  for (const select of summonerSelects) for (const id of SUMMONER_IDS) select.add(option(id, tName(SUMMONERS[id].name)));
-  const showSummoners = () =>
-    (summonerHint.textContent = summonerSelects.map((s) => `${s.dataset.summoner}: ${t().summonerBlurbs[s.value as SummonerId]}`).join(' · '));
-  // The two keys always hold different spells: picking the other key's spell swaps them.
-  const shown = new Map<HTMLSelectElement, string>();
-  for (const select of summonerSelects) {
-    select.addEventListener('change', () => {
-      const other = summonerSelects.find((s) => s !== select)!;
-      if (other.value === select.value) other.value = shown.get(select)!;
-      for (const s of summonerSelects) shown.set(s, s.value);
-      showSummoners();
-    });
   }
   const showHint = () => (hint.textContent = t().castModes[fallback.value as CastMode].hint);
   const fill = () => {
@@ -226,12 +187,7 @@ function setupSettings(settings: Settings): void {
     autoAttack.checked = settings.autoAttack;
     attackMoveCursor.checked = settings.attackMoveOnCursor;
     for (const select of perSlot) select.value = settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] ?? '';
-    for (const select of summonerSelects) {
-      select.value = settings.summoners[select.dataset.summoner as SummonerSlot];
-      shown.set(select, select.value);
-    }
     showHint();
-    showSummoners();
   };
 
   fallback.addEventListener('change', showHint);
@@ -252,7 +208,6 @@ function setupSettings(settings: Settings): void {
     for (const select of perSlot) {
       settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] = (select.value || null) as CastMode | null;
     }
-    for (const select of summonerSelects) settings.summoners[select.dataset.summoner as SummonerSlot] = select.value as SummonerId;
     saveSettings(settings);
     // Reload so every label on the page comes up in the new language.
     if (languageChanged) location.reload();
@@ -269,7 +224,6 @@ function showMenu(): void {
   setLanguage(settings.language);
   translatePage();
   setupSettings(settings);
-  setupChampionSelect(settings);
   setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
 
   const codeInput = document.getElementById('room-code') as HTMLInputElement;
@@ -290,10 +244,9 @@ function showMenu(): void {
       }
       buttons.forEach((b) => (b.disabled = true));
       error.textContent = mode === 'offline' ? '' : t().menu.connecting;
+      let lobby: Lobby;
       try {
-        const session = await startSession(mode, settings, code);
-        menu.remove();
-        await runGame(session, settings);
+        lobby = await openLobby(mode, settings, code);
       } catch (err) {
         console.error(err);
         const reason = err instanceof Error ? err.message : String(err);
@@ -302,7 +255,27 @@ function showMenu(): void {
             ? t().menu.noRoom(code)
             : t().menu.cantConnect(defaultServerUrl());
         buttons.forEach((b) => (b.disabled = false));
+        return;
       }
+      // Matched (or waiting for a match): champion select takes over until the fight.
+      menu.hidden = true;
+      const leave = () => {
+        lobby.leave();
+        location.reload();
+      };
+      const screen = new ChampSelectScreen(lobby, settings, leave);
+      let session: Session;
+      try {
+        session = await lobby.ready;
+      } catch (err) {
+        // The server went away during champion select.
+        console.error(err);
+        location.reload();
+        return;
+      }
+      menu.remove();
+      await runGame(session, settings);
+      screen.destroy();
     });
   }
 }

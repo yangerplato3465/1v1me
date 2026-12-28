@@ -12,6 +12,7 @@
         position: fixed; inset: 0; display: grid; place-content: center; gap: 12px; text-align: center;
         font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #f4f1e8;
       }
+      #menu[hidden] { display: none; }
       #menu h1 { margin: 0 0 8px; font-size: 44px; letter-spacing: 0.04em; color: #c8aa6e; }
       #version { position: fixed; left: 14px; bottom: 10px; margin: 0; color: #6f7d76; font-size: 12px; }
       #menu button {
@@ -38,9 +39,6 @@
       #menu.show-settings #settings { display: grid; }
       #menu.show-settings #main { display: none; }
       #main { display: grid; gap: 12px; }
-      #champions { display: flex; gap: 10px; justify-content: center; }
-      #menu #champions button { min-width: 0; flex: 1; padding: 10px 12px; border-color: #44515c; }
-      #menu #champions button[aria-checked="true"] { border-color: #c8aa6e; background: #1c3a28; }
       #settings h2 { margin: 0; color: #c8aa6e; text-align: center; }
       #settings label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; font-weight: 600; }
       #settings select {
@@ -88,7 +86,6 @@
       <h1>1v1me</h1>
       <p id="version"></p>
       <div id="main">
-        <div id="champions" role="radiogroup" aria-label="Champion" data-i18n-aria="menu.champion"></div>
         <button data-mode="duel"><span data-i18n="menu.duel">Find a duel</span><small data-i18n="menu.duelSub">Online 1v1 — open two tabs to test</small></button>
         <button data-mode="create"><span data-i18n="menu.create">Create a room</span><small data-i18n="menu.createSub">Get a 4-digit code to share with a friend</small></button>
         <div id="join-row">
@@ -112,12 +109,6 @@
           <label>W <select data-slot="W"></select></label>
           <label>E <select data-slot="E"></select></label>
           <label>R <select data-slot="R"></select></label>
-        </fieldset>
-        <fieldset>
-          <legend data-i18n="settings.summoners">Summoner spells</legend>
-          <label>D <select data-summoner="D"></select></label>
-          <label>F <select data-summoner="F"></select></label>
-          <p class="hint" id="summoner-hint"></p>
         </fieldset>
         <label><span data-i18n="settings.cameraStart">Camera at start</span> <select id="camera-mode">
           <option value="free" data-i18n="settings.cameraFree">Free (Y to lock)</option>

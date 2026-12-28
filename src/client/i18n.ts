@@ -99,6 +99,15 @@ export interface Messages {
     reason: (victory: boolean, reason: WinReason, cs: number) => string;
     stats: (k: number, d: number, cs: number, enemyCs: number, gold: number) => string;
   };
+  /** Champion select and the loading screen. */
+  cs: {
+    choose: string; blindPick: string;
+    findingMatch: string; waitingFriend: string;
+    matchFound: string;
+    lockIn: string; lockedIn: string; picking: string; hidden: string;
+    bot: string; search: string; all: string;
+    cancel: string; loading: string; randomNote: string; chooseSpell: string;
+  };
   /** Champion, ability and summoner spell names, keyed by their English name. */
   names: Record<string, string>;
 }
@@ -194,6 +203,15 @@ const en: Messages = {
           : v ? `First to ${cs} CS: you got there first.` : `First to ${cs} CS: the enemy got there first.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (enemy ${e}) · ${g} gold`,
   },
+  cs: {
+    choose: 'CHOOSE YOUR CHAMPION!', blindPick: 'BLIND PICK',
+    findingMatch: 'FINDING MATCH', waitingFriend: 'WAITING FOR YOUR FRIEND',
+    matchFound: 'MATCH FOUND!',
+    lockIn: 'LOCK IN', lockedIn: 'LOCKED IN', picking: 'Picking…', hidden: 'Hidden until the game loads',
+    bot: 'Bot', search: 'Search', all: 'All',
+    cancel: 'Cancel', loading: 'LOADING', randomNote: 'When time runs out, your selection locks in — or a random champion if you have none.',
+    chooseSpell: 'Choose a summoner spell',
+  },
   names: {},
 };
 
@@ -287,6 +305,15 @@ const zhTW: Messages = {
           ? v ? '首座防禦塔：你摧毀了敵方防禦塔。' : '首座防禦塔：你的防禦塔先被摧毀。'
           : v ? `率先 ${cs} 補刀：你先達成了。` : `率先 ${cs} 補刀：敵方先達成了。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · 補刀 ${cs}（敵方 ${e}） · ${g} 金幣`,
+  },
+  cs: {
+    choose: '選擇你的英雄！', blindPick: '盲選模式',
+    findingMatch: '正在尋找對戰', waitingFriend: '等待朋友加入',
+    matchFound: '已找到對戰！',
+    lockIn: '鎖定', lockedIn: '已鎖定', picking: '選擇中…', hidden: '遊戲載入時揭曉',
+    bot: '電腦', search: '搜尋', all: '全部',
+    cancel: '取消', loading: '載入中', randomNote: '時間到時會鎖定你選中的英雄；若尚未選擇則隨機分配。',
+    chooseSpell: '選擇召喚師技能',
   },
   names: {
     Wayfinder: '尋路者', 'Exiled Blade': '流放之刃', Shadeblade: '影刃',
@@ -388,6 +415,15 @@ const ja: Messages = {
           : v ? `先に ${cs} CS：あなたが先に達成しました。` : `先に ${cs} CS：敵が先に達成しました。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs}（敵 ${e}） · ${g} ゴールド`,
   },
+  cs: {
+    choose: 'チャンピオンを選択してください！', blindPick: 'ブラインドピック',
+    findingMatch: 'マッチを検索中', waitingFriend: '友達を待っています',
+    matchFound: 'マッチが見つかりました！',
+    lockIn: '決定', lockedIn: '決定済み', picking: '選択中…', hidden: 'ロード画面で公開',
+    bot: 'ボット', search: '検索', all: 'すべて',
+    cancel: 'キャンセル', loading: 'ロード中', randomNote: '時間切れになると選択中のチャンピオンで決定します。未選択ならランダムです。',
+    chooseSpell: 'サモナースペルを選択',
+  },
   names: {
     Wayfinder: 'ウェイファインダー', 'Exiled Blade': '追放の剣', Shadeblade: 'シェイドブレード',
     'Spell Momentum': '魔力の勢い', 'Arcane Bolt': '秘術の矢', 'Rune Orb': 'ルーンオーブ', 'Phase Step': 'フェイズステップ', 'Skyline Barrage': 'スカイライン・バラージ',
@@ -487,6 +523,15 @@ const ko: Messages = {
           ? v ? '첫 포탑: 적 포탑을 파괴했습니다.' : '첫 포탑: 아군 포탑이 먼저 무너졌습니다.'
           : v ? `먼저 CS ${cs}: 당신이 먼저 달성했습니다.` : `먼저 CS ${cs}: 적이 먼저 달성했습니다.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (적 ${e}) · ${g} 골드`,
+  },
+  cs: {
+    choose: '챔피언을 선택하세요!', blindPick: '블라인드 픽',
+    findingMatch: '매치 찾는 중', waitingFriend: '친구를 기다리는 중',
+    matchFound: '매치를 찾았습니다!',
+    lockIn: '확정', lockedIn: '확정됨', picking: '선택 중…', hidden: '로딩 화면에서 공개',
+    bot: '봇', search: '검색', all: '전체',
+    cancel: '취소', loading: '로딩 중', randomNote: '시간이 다 되면 선택한 챔피언으로 확정됩니다. 선택하지 않았다면 무작위입니다.',
+    chooseSpell: '소환사 주문 선택',
   },
   names: {
     Wayfinder: '길잡이', 'Exiled Blade': '추방된 검', Shadeblade: '그림자 칼날',

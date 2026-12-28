@@ -1,6 +1,6 @@
 import { parseSummoners } from '../net/protocol';
 import { detectLanguage, isLang, type Lang } from './i18n';
-import { ABILITY_SLOTS, DEFAULT_SUMMONERS, PLAYABLE, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { ABILITY_SLOTS, DEFAULT_SUMMONERS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
 
 /**
  * LoL's three cast modes:
@@ -19,8 +19,6 @@ export const CAST_MODES: { value: CastMode; label: string; hint: string }[] = [
 export interface Settings {
   /** UI language. */
   language: Lang;
-  /** Champion id from PLAYABLE. */
-  champion: string;
   /** Used by every slot without an override. */
   castMode: CastMode;
   /** Per-key overrides; null means "use the default". */
@@ -33,7 +31,7 @@ export interface Settings {
   autoAttack: boolean;
   /** LoL's "Attack Move on Cursor": A-click targets the enemy nearest the cursor first. */
   attackMoveOnCursor: boolean;
-  /** Summoner spells on D and F; always two different ones. */
+  /** Summoner spells on D and F, as last picked in champion select; always two different ones. */
   summoners: Record<SummonerSlot, SummonerId>;
 }
 
@@ -43,7 +41,6 @@ const STORAGE_KEY = '1v1me.settings';
 
 export const DEFAULT_SETTINGS: Settings = {
   language: detectLanguage(),
-  champion: PLAYABLE[0].id,
   castMode: 'quick',
   slotCastModes: { Q: null, W: null, E: null, R: null },
   cameraLocked: false,
@@ -73,13 +70,11 @@ export function loadSettings(): Settings {
     const mode = saved.slotCastModes?.[slot];
     if (isCastMode(mode)) slotCastModes[slot] = mode;
   }
-  const champion = PLAYABLE.some((c) => c.id === saved.champion) ? saved.champion! : DEFAULT_SETTINGS.champion;
   const cameraLocked = typeof saved.cameraLocked === 'boolean' ? saved.cameraLocked : DEFAULT_SETTINGS.cameraLocked;
   const cameraLockMode = saved.cameraLockMode === 'fixed' || saved.cameraLockMode === 'perSide' ? saved.cameraLockMode : DEFAULT_SETTINGS.cameraLockMode;
   const flag = (key: 'autoAttack' | 'attackMoveOnCursor') => (typeof saved[key] === 'boolean' ? saved[key] : DEFAULT_SETTINGS[key]);
   return {
     language: isLang(saved.language) ? saved.language : DEFAULT_SETTINGS.language,
-    champion,
     castMode: isCastMode(saved.castMode) ? saved.castMode : DEFAULT_SETTINGS.castMode,
     slotCastModes,
     cameraLocked,

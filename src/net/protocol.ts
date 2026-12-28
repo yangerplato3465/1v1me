@@ -17,12 +17,16 @@ export const MSG = {
   welcome: 'welcome',
   /** server → client: Snapshot, every tick */
   snapshot: 'snap',
+  /** server → client: SelectState, every tick until the match starts */
+  select: 'select',
+  /** client → server: a PickMessage, during champion select */
+  pick: 'pick',
 } as const;
 
 export interface JoinOptions {
   /** Solo room against the server-side practice bot. */
   practice?: boolean;
-  /** Champion id from PLAYABLE; anything else falls back to the first. */
+  /** Champion id from PLAYABLE to lock in at once, skipping the pick (tests and tools). */
   champ?: string;
   /** Summoner spells on D and F; invalid or duplicate picks fall back to the defaults. */
   summoners?: Record<SummonerSlot, SummonerId>;
@@ -35,6 +39,44 @@ export interface JoinOptions {
 
 /** Room codes are 4 digits, 1000-9999 (no leading zero to get lost). */
 export const isRoomCode = (s: string): boolean => /^[1-9]\d{3}$/.test(s);
+
+/** One player's champion select input. */
+export interface PickMessage {
+  /** Champion id to hover (or lock with `lock`). */
+  champ?: string;
+  lock?: boolean;
+  summoners?: Record<SummonerSlot, SummonerId>;
+}
+
+/** A seat as one player sees it. The enemy's champion and spells stay null until revealed. */
+export interface SeatView {
+  team: Team;
+  champ: string | null;
+  locked: boolean;
+  summoners: Record<SummonerSlot, SummonerId> | null;
+  bot: boolean;
+}
+
+export interface SelectState {
+  /** waiting: for a second player; select: picking; final: loading screen; done: fight. */
+  phase: 'waiting' | 'select' | 'final' | 'done';
+  /** Seconds left in this phase, and its full length. */
+  remaining: number;
+  total: number;
+  you: SeatView | null;
+  enemy: SeatView | null;
+}
+
+/** Validates an untrusted pick. */
+export function parsePick(raw: unknown): PickMessage | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const m = raw as Record<string, unknown>;
+  const pick: PickMessage = {};
+  if (typeof m.champ === 'string') pick.champ = m.champ;
+  if (m.lock === true) pick.lock = true;
+  if (m.summoners !== undefined) pick.summoners = parseSummoners(m.summoners);
+  return pick;
+}
 
 export interface Welcome {
   unitId: number;

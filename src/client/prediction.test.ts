@@ -36,7 +36,7 @@ function harness(latency: (tick: number) => number, champ?: string, lane = false
     now++;
     for (const m of toServer.filter((m) => m.at <= now)) server.receive('me', m.msg);
     toServer.splice(0, toServer.length, ...toServer.filter((m) => m.at > now));
-    const snap = server.snapshotFor('me', server.step(STEP));
+    const snap = server.snapshotFor('me', server.step(STEP)!);
     toClient.push({ at: now + latency(now), snap: JSON.parse(JSON.stringify(snap)) });
     // Deliver in send order, the way a single WebSocket does even when latency varies.
     while (toClient.length && toClient[0].at <= now) {

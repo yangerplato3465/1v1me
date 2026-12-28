@@ -4,7 +4,9 @@ import { DEFAULT_SUMMONERS, FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFIND
 import { Lane } from '../sim/lane';
 import { dist, lerpVec, type Vec } from '../sim/math';
 import { World, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit } from '../sim/world';
-import type { Session } from './session';
+import { ChampSelect } from '../net/champSelect';
+import type { PickMessage, SelectState } from '../net/protocol';
+import type { Lobby, Session } from './session';
 
 const STEP = 1 / TICK_RATE;
 /** Positions that jump further than this in one tick (respawns) snap instead of sliding. */
@@ -66,5 +68,56 @@ export class OfflineSession implements Session {
 
   status(): string {
     return t().status.offline;
+  }
+}
+
+const YOU = 'you';
+
+/** Champion select in the browser, against the practice bot (locked in as the Wayfinder). */
+export class OfflineLobby implements Lobby {
+  readonly roomCode = null;
+  readonly ready: Promise<Session>;
+  selectState: SelectState | null = null;
+  private readonly select = new ChampSelect();
+  private readonly listeners: ((state: SelectState) => void)[] = [];
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS) {
+    this.select.add(YOU, 'blue', summoners);
+    this.select.add('bot', 'red', BOT_SUMMONERS, WAYFINDER.id);
+    this.ready = new Promise((resolve) => {
+      let last = performance.now();
+      this.timer = setInterval(() => {
+        const now = performance.now();
+        const done = this.select.update((now - last) / 1000);
+        last = now;
+        this.emit();
+        if (done) {
+          this.leave();
+          const seat = this.select.seats.find((s) => s.id === YOU)!;
+          resolve(new OfflineSession(PLAYABLE.find((c) => c.id === seat.champ) ?? PLAYABLE[0], seat.summoners));
+        }
+      }, 100);
+    });
+    queueMicrotask(() => this.emit());
+  }
+
+  onSelect(listener: (state: SelectState) => void): void {
+    this.listeners.push(listener);
+  }
+
+  pick(msg: PickMessage): void {
+    this.select.pick(YOU, msg);
+    this.emit();
+  }
+
+  leave(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  private emit(): void {
+    this.selectState = this.select.stateFor(YOU);
+    for (const listener of this.listeners) listener(this.selectState);
   }
 }

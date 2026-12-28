@@ -31,7 +31,7 @@ port 2568), and `PORT` to change the server port.
 | A + left-click | Attack-move: attacks the enemy nearest your champion, or walks there attacking whatever comes into range (Settings → "Attack move on cursor" targets near the cursor first) |
 | ` (hold) | Target champions only: clicks and attack-moves ignore minions and turrets |
 | Q W E R | Cast, per your cast mode (see Settings). Right-click while aiming cancels |
-| D F | Summoner spells (Flash and Ignite by default; pick them in Settings). They cast at the cursor at once; Ignite and Exhaust go on the enemy champion under or nearest the cursor |
+| D F | Summoner spells (Flash and Ignite by default; pick them in champion select). They cast at the cursor at once; Ignite and Exhaust go on the enemy champion under or nearest the cursor |
 | S | Stop, and pause auto-attack until your next order |
 | Ctrl/Alt + Q W E R, or click **+** | Spend a skill point on that ability. Browsers keep Ctrl+W for closing the tab, so Alt works too; in full screen (Chrome/Edge) Ctrl+W reaches the game |
 | **Full screen** button (menu, or bottom-right in game) | Toggle full screen. In Chrome/Edge it also captures the keyboard, so hold Esc to leave |
@@ -61,6 +61,28 @@ saved in the browser:
 Settings also has a **Language** picker: English, 繁體中文, 日本語 or 한국어 (all text is in
 `src/client/i18n.ts`). It starts in the browser's language when that's one of these.
 
+## Matchmaking and champion select
+
+Every mode goes the same way, like LoL's blind pick:
+
+1. **Match.** "Find a duel" waits for an opponent (and "Create a room" for your friend),
+   showing how long you've waited. Practice modes match you with the bot at once.
+2. **Champion select**, 60 seconds (`src/net/champSelect.ts`). Both players pick at the
+   same time, and neither sees the other's champion until the loading screen, only whether
+   they have locked in. Click a champion to select it, set your summoner spells (D and F)
+   and press LOCK IN. When time runs out, whatever you selected locks in; if you selected
+   nothing, you get a random champion. If someone leaves, the other goes back to waiting.
+3. **Loading screen**, 5 seconds after both lock in. It reveals both picks, then the fight
+   starts and the minion waves march.
+
+The server runs the timer and decides the picks, so nobody can stall or change a locked
+champion. Offline practice runs the same `ChampSelect` in the browser. The screen
+(`src/client/champSelectScreen.ts`, `champSelect.css`) copies the LoL client's look: navy
+and hextech gold, a live 3D "splash" of your pick (`src/client/three/showcase.ts` renders
+it, and the portraits, from the champions' Blender models), a shrinking timer bar, a
+glowing card while picking, a burst and chime on LOCK IN, and tall cards with a VS on the
+loading screen. The sounds are synthesized (`src/client/sfx.ts`).
+
 ## How online play works
 
 - **Room codes.** "Create a room" asks the server for a private room; `server/DuelRoom.ts`
@@ -68,7 +90,7 @@ Settings also has a **Language** picker: English, 繁體中文, 日本語 or 한
   is Colyseus's `joinById(code)`. Private rooms stay out of "Find a duel" matchmaking.
   A room holds two players, so a third can't join. A code is freed when its room closes
   (both players gone), and no two open rooms share one. The minion waves start when the
-  friend arrives. A wrong, full or closed code shows an error on the start page. The
+  match does, after champion select. A wrong, full or closed code shows an error on the start page. The
   code entry takes digits only.
 
 - **The server is authoritative.** `src/net/authority.ts` owns the only real `World`;
@@ -319,7 +341,7 @@ Zed's 63 base AD plus 20 for items). It uses **energy** (200, +10/s) instead of 
 | E | Umbral Slash | Instant 315-radius slash around him and each shadow; 70 to each enemy once. Shadow hits slow 20% (30% if hit twice) for 1.5 s; each champion hit by his own slash takes 3 s off W |
 | R | Final Mark | Target an enemy within 625: untargetable, 0.6 s later dash just behind them. The mark detonates after 3 s for 100% of his AD plus 25% of the damage he dealt meanwhile. A shadow stays at the start; recast swaps back to it |
 
-Pick the champion on the start page. Prediction covers his shadow placement, swaps and the
+He isn't in champion select any more. Prediction covers his shadow placement, swaps and the
 R dash; slows, the mark, refunds and damage come from the server.
 
 ## Practice bot
