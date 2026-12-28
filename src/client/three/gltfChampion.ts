@@ -53,11 +53,21 @@ export const ASCENDANT_MODEL: GltfChampionSpec = {
   teamMaterial: 'Sash',
 };
 
+/** Made in art/veiledfist.blend, on Exiled Blade's skeleton and clips: its Dash plays during the leaps and the kick. */
+export const VEILED_FIST_MODEL: GltfChampionSpec = {
+  file: 'veiledfist.glb',
+  fileHeight: 1.94,
+  release: { Attack: 9 / 30, Cast: 9 / 30 },
+  runSpeed: 345,
+  teamMaterial: 'Band',
+};
+
 /** Champions drawn from a Blender model, by champion id; the rest use the built-in ChampionModel. */
 export const GLTF_CHAMPIONS: Record<string, GltfChampionSpec> = {
   wayfinder: WAYFINDER_MODEL,
   exiledblade: EXILED_BLADE_MODEL,
   ascendant: ASCENDANT_MODEL,
+  veiledfist: VEILED_FIST_MODEL,
 };
 
 const assets = new Map<string, Promise<GLTF>>();
