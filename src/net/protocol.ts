@@ -1,6 +1,6 @@
 import { ABILITY_SLOTS, DEFAULT_SUMMONERS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import { statsAt, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall } from '../sim/world';
+import { statsAt, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 
 // Messages shared by the Colyseus server and the browser client. The server is
 // authoritative: clients send numbered CommandMessages, the server sends a Snapshot every
@@ -46,9 +46,11 @@ export interface PickMessage {
   champ?: string;
   lock?: boolean;
   summoners?: Record<SummonerSlot, SummonerId>;
+  /** Practice only: the champion the bot plays. */
+  botChamp?: string;
 }
 
-/** A seat as one player sees it. The enemy's champion and spells stay null until revealed. */
+/** A seat as one player sees it. The enemy's champion and spells stay null until revealed (a bot's always show). */
 export interface SeatView {
   team: Team;
   champ: string | null;
@@ -74,6 +76,7 @@ export function parsePick(raw: unknown): PickMessage | null {
   const pick: PickMessage = {};
   if (typeof m.champ === 'string') pick.champ = m.champ;
   if (m.lock === true) pick.lock = true;
+  if (typeof m.botChamp === 'string') pick.botChamp = m.botChamp;
   if (m.summoners !== undefined) pick.summoners = parseSummoners(m.summoners);
   return pick;
 }
@@ -136,6 +139,7 @@ export interface Snapshot {
   projectiles: Projectile[];
   shadows: Shadow[];
   walls: WindWall[];
+  zones: Zone[];
   /** Events that happened during this tick. */
   events: SimEvent[];
   you?: OwnState;
@@ -232,7 +236,7 @@ export function parsePlayerCommand(raw: unknown): PlayerCommand | null {
       return isNum(m.targetId) ? { type: 'attack', targetId: m.targetId } : null;
     case 'cast':
       return isSlot(m.slot) && isVec(m.target)
-        ? { type: 'cast', slot: m.slot, target: { x: m.target.x, y: m.target.y } }
+        ? { type: 'cast', slot: m.slot, target: { x: m.target.x, y: m.target.y }, ...(m.release === true ? { release: true } : {}) }
         : null;
     case 'levelUp':
       return isSlot(m.slot) ? { type: 'levelUp', slot: m.slot } : null;

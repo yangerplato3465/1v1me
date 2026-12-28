@@ -287,3 +287,16 @@
   .cs-team { width: 230px; }
   .cs-grid-panel { width: min(440px, calc(100vw - 520px)); }
 }
+
+/* Practice: choosing the bot's champion under its card. */
+.cs-opponents { margin-top: 14px; text-align: right; animation: cs-fade-in 0.3s ease both; }
+.cs-opponent-label { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #a09b8c; margin: 0 4px 8px 0; }
+.cs-opponent-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.cs-opponent {
+  width: 52px; height: 52px; padding: 0; border: 2px solid #463714; border-radius: 50%; overflow: hidden; cursor: pointer;
+  background: radial-gradient(circle at 50% 35%, #3a1a22, #0a0f16); color: #c8aa6e; font: 600 18px/1 inherit;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s, filter 0.15s; filter: saturate(0.6) brightness(0.8);
+}
+.cs-opponent img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cs-opponent:hover { border-color: #c8aa6e; transform: translateY(-2px); filter: none; }
+.cs-opponent.on { border-color: #e84057; box-shadow: 0 0 12px rgba(232, 64, 87, 0.7); filter: none; }

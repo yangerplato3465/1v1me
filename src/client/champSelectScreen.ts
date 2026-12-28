@@ -71,6 +71,11 @@ export class ChampSelectScreen {
   private readonly elapsed = el('div', 'cs-elapsed', '0:00');
   private readonly loading = el('div', 'cs-loading');
   private readonly tiles = new Map<string, HTMLButtonElement>();
+  /** Practice: the bot's card, and the champions you can set it to play. */
+  private readonly enemyCard = el('div', 'cs-card-slot');
+  private readonly opponents = el('div', 'cs-opponents');
+  private readonly opponentTiles = new Map<string, HTMLButtonElement>();
+  private opponentSynced = false;
   private portraits: Portraits = { blue: {}, red: {} };
   private filter: 'all' | 'melee' | 'ranged' = 'all';
   private state: SelectState | null = null;
@@ -97,6 +102,7 @@ export class ChampSelectScreen {
       e.style.setProperty('--drift', `${(Math.random() - 0.5) * 160}px`);
       embers.append(e);
     }
+    this.enemy.append(el('div', 'cs-side-label', t().hud.enemy), this.enemyCard, this.opponentPanel());
     this.root.append(this.showcase.canvas, el('div', 'cs-vignette'), embers, this.header(), this.ally, this.enemy, this.gridPanel(), this.bottom(), this.picker, this.waitingPanel(), this.loading);
     this.picker.hidden = true;
     this.loading.hidden = true;
@@ -170,7 +176,42 @@ export class ChampSelectScreen {
     return panel;
   }
 
+  /** Practice only: a row of champions to choose for the bot, under its card. */
+  private opponentPanel(): HTMLElement {
+    this.opponents.hidden = true;
+    const row = el('div', 'cs-opponent-row');
+    for (const champ of PLAYABLE) {
+      const tile = el('button', 'cs-opponent');
+      tile.type = 'button';
+      tile.dataset.champ = champ.id;
+      tile.title = tName(champ.name);
+      tile.append(el('span', 'cs-fallback', tName(champ.name).slice(0, 1)));
+      tile.addEventListener('mouseenter', () => sfx.hover());
+      tile.addEventListener('click', () => this.chooseOpponent(champ.id));
+      this.opponentTiles.set(champ.id, tile);
+      row.append(tile);
+    }
+    this.opponents.append(el('div', 'cs-opponent-label', t().cs.opponent), row);
+    return this.opponents;
+  }
+
+  private chooseOpponent(id: string): void {
+    sfx.select();
+    this.settings.practiceOpponent = id;
+    saveSettings(this.settings);
+    this.lobby.pick({ botChamp: id });
+  }
+
   private fillTiles(): void {
+    const enemyTeam = this.state?.enemy?.team ?? 'red';
+    for (const [id, tile] of this.opponentTiles) {
+      const src = this.portraits[enemyTeam][id]?.icon;
+      if (!src || tile.querySelector('img')) continue;
+      const img = el('img');
+      img.src = src;
+      img.alt = '';
+      tile.replaceChildren(img);
+    }
     const team = this.state?.you?.team ?? 'blue';
     for (const [id, tile] of this.tiles) {
       const src = this.portraits[team][id]?.icon;
@@ -323,7 +364,15 @@ export class ChampSelectScreen {
 
     // Cards.
     this.ally.replaceChildren(el('div', 'cs-side-label', t().hud.you), this.card(you, true));
-    this.enemy.replaceChildren(el('div', 'cs-side-label', t().hud.enemy), this.card(state.enemy, false));
+    this.enemyCard.replaceChildren(this.card(state.enemy, false));
+    // Practice: choose the bot's champion until the loading screen (the last choice is remembered).
+    const choosing = !!state.enemy?.bot && (state.phase === 'select' || state.phase === 'waiting');
+    this.opponents.hidden = !choosing;
+    for (const [id, tile] of this.opponentTiles) tile.classList.toggle('on', state.enemy?.champ === id);
+    if (choosing && !this.opponentSynced) {
+      this.opponentSynced = true;
+      if (state.enemy?.champ !== this.settings.practiceOpponent) this.lobby.pick({ botChamp: this.settings.practiceOpponent });
+    }
     const locked = !!you?.locked;
     if (locked && !this.wasLocked && state.phase !== 'waiting') {
       sfx.lockIn();

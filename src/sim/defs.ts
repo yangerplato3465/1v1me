@@ -10,10 +10,10 @@ export const CHAMPION_BOUNTY = 300;
 /**
  * How a lane match is won: the first of these ends it. First blood: the first champion to
  * die (to anything) loses. First turret: the first turret to fall loses. CS: the first
- * champion to last-hit this many minions wins.
+ * champion to last-hit this many minions wins. Forfeit: leaving a match in progress loses it.
  */
 export const CS_TO_WIN = 50;
-export type WinReason = 'firstBlood' | 'firstTurret' | 'cs';
+export type WinReason = 'firstBlood' | 'firstTurret' | 'cs' | 'forfeit';
 
 type Sides<T> = { blue: T; red: T };
 
@@ -158,6 +158,76 @@ export interface SkillshotAbility extends AbilityBase {
   /** Damage to each enemy after the first, for piercing missiles (default: same as `damage`). */
   subsequentDamage?: Ranked;
   onHit?: OnAbilityHit;
+  /** Extra damage as a fraction of the caster's ability power. */
+  apRatio?: number;
+  /** Stuns the enemy hit, longer the further the missile flew (LoL's Shocking Orb). */
+  stun?: { min: number; max: number; perUnit: number };
+}
+
+/**
+ * A charged beam (LoL's Arcanopulse). The first cast starts charging: the caster may walk,
+ * slowed more and more, but not attack or cast. Its range grows from `minRange` to `maxRange`
+ * over `chargeTime`. Recasting releases it: the caster stands still for `castTime`, then the
+ * beam hits every enemy in the line. Held past `maxHold`, it fizzles and refunds part of the cost.
+ */
+export interface ArcanopulseAbility extends AbilityBase {
+  kind: 'arcanopulse';
+  minRange: number;
+  maxRange: number;
+  chargeTime: number;
+  maxHold: number;
+  /** Self-slow at full charge; it ramps up from 0 with the range. */
+  maxSlow: number;
+  width: number;
+  damage: Ranked;
+  apRatio: number;
+  /** Fraction of the mana cost refunded when the charge fizzles. */
+  fizzleRefund: number;
+}
+
+/**
+ * A ground-targeted blast that lands after a delay (LoL's Eye of Destruction). Enemies in the
+ * center take more damage and a stronger slow, which decays to the outer slow.
+ */
+export interface EyeAbility extends AbilityBase {
+  kind: 'eye';
+  range: number;
+  /** Both reach to the target's edge. */
+  radius: number;
+  centerRadius: number;
+  delay: number;
+  damage: Ranked;
+  apRatio: number;
+  centerMultiplier: number;
+  slow: number;
+  centerSlow: Ranked;
+  slowDuration: number;
+}
+
+/**
+ * A long channel (LoL's Rite of the Arcane): rooted at first, the caster recasts to call down
+ * artillery anywhere in `range`. Each shot lands after `delay`; each one that hits a champion
+ * makes the later ones stronger. Moving after `rootTime` ends it; ending it without firing
+ * refunds part of the cooldown.
+ */
+export interface RiteAbility extends AbilityBase {
+  kind: 'rite';
+  range: number;
+  shots: Ranked;
+  duration: number;
+  /** Seconds from the start of the channel to the first possible shot, and between shots. */
+  firstShotDelay: number;
+  shotInterval: number;
+  delay: number;
+  radius: number;
+  damage: Ranked;
+  apRatio: number;
+  /** Bonus per champion hit for the later shots, plus a share of ability power per stack. */
+  stackDamage: Ranked;
+  stackApRatio: number;
+  rootTime: number;
+  /** Fraction of the cooldown refunded when the channel ends with no shot fired. */
+  unusedRefund: number;
 }
 
 export interface BlinkAbility extends AbilityBase {
@@ -298,7 +368,10 @@ export type AbilityDef =
   | SteelTempestAbility
   | WindWallAbility
   | SweepingBladeAbility
-  | LastBreathAbility;
+  | LastBreathAbility
+  | ArcanopulseAbility
+  | EyeAbility
+  | RiteAbility;
 
 /** Each enemy hit by an ability grants a stack of bonus attack speed, refreshing the duration. */
 export interface AbilityHitAttackSpeedPassive {
@@ -334,7 +407,21 @@ export interface FlowShieldPassive {
   shieldDuration: number;
 }
 
-export type PassiveDef = AbilityHitAttackSpeedPassive | ExecuteAttackPassive | FlowShieldPassive;
+/**
+ * Every `cooldown` seconds the next basic attack restores mana (double against champions).
+ * Kills take time off the cooldown. It doesn't go off at full mana.
+ */
+export interface ManaSurgePassive {
+  kind: 'manaSurge';
+  name: string;
+  cooldown: number;
+  /** Mana restored by level (1-18) against minions and structures. */
+  restore: number[];
+  championMultiplier: number;
+  killReduction: number;
+}
+
+export type PassiveDef = AbilityHitAttackSpeedPassive | ExecuteAttackPassive | FlowShieldPassive | ManaSurgePassive;
 
 /** Champions are played; minions and turrets are run by the lane (see lane.ts). */
 export type UnitKind = 'champion' | 'minion' | 'turret';
@@ -390,6 +477,8 @@ export interface ChampionDef {
   /** Fraction of the attack period spent winding up. Moving during it cancels the attack. */
   windupPct: number;
   attackDamage: number;
+  /** Ability power, for AP ratios (only mages have any: their stand-in items). */
+  abilityPower?: number;
   /** 0 = melee (instant hit when the windup completes). */
   attackProjectileSpeed: number;
   passive?: PassiveDef;
@@ -409,6 +498,8 @@ export interface ChampionDef {
  * Bolt, Final Mark) count it, as they would items.
  */
 export const ITEM_AD = 20;
+/** The same for mages: ability power from stand-in starting items. */
+export const ITEM_AP = 40;
 
 /** The original prototype champion: a plain ranged attacker with one skillshot. */
 export const MARKSMAN: ChampionDef = {
@@ -794,11 +885,114 @@ export const OUTER_TURRET: ChampionDef = {
   abilities: {},
 };
 
+/**
+ * An artillery mage whose kit mirrors Xerath's (live patch 26.24 numbers from LoL's game data
+ * and wiki; see reports/Xerath stats and ability scaling.md). Names are original; Riot's are
+ * trademarks. 40 AP stands in for his starting items.
+ */
+export const ARCANE_ASCENDANT: ChampionDef = {
+  id: 'ascendant',
+  name: 'Arcane Ascendant',
+  radius: 65,
+  moveSpeed: 340,
+  turnRate: 25,
+  maxHp: 575,
+  maxMana: 400,
+  hpRegen: 1.1, // 5.5 per 5 s
+  manaRegen: 1.37, // 6.85 per 5 s
+  attackRange: 525,
+  attackSpeed: 0.658,
+  windupPct: 0.2,
+  attackDamage: 55,
+  abilityPower: ITEM_AP,
+  attackProjectileSpeed: 2000,
+  growth: { maxHp: 106, maxMana: 22, hpRegen: 0.11, manaRegen: 0.16, attackDamage: 3, attackSpeed: 0.0136 },
+  passive: {
+    kind: 'manaSurge',
+    name: 'Mana Torrent',
+    cooldown: 16,
+    restore: [30, 33, 36, 42, 48, 54, 63, 72, 81, 90, 102, 114, 126, 138, 150, 165, 180, 195],
+    championMultiplier: 2,
+    killReduction: 3.5,
+  },
+  abilities: {
+    Q: {
+      kind: 'arcanopulse',
+      name: 'Arc Lance',
+      cooldown: [9, 8, 7, 6, 5],
+      manaCost: [80, 90, 100, 110, 120],
+      castTime: 0.528, // standing still after the release, before the beam hits
+      minRange: 700,
+      maxRange: 1450,
+      chargeTime: 1.5,
+      maxHold: 3,
+      maxSlow: 0.4,
+      width: 145,
+      damage: [70, 110, 150, 190, 230],
+      apRatio: 0.9,
+      fizzleRefund: 0.5,
+    },
+    W: {
+      kind: 'eye',
+      name: 'Eye of Ruin',
+      cooldown: [14, 13, 12, 11, 10],
+      manaCost: [80, 90, 100, 110, 120],
+      castTime: 0.25,
+      range: 1000,
+      // LoL's game data: measured to the target's edge (the wiki's 275/125 include a body).
+      radius: 250,
+      centerRadius: 100,
+      delay: 0.5,
+      damage: [50, 85, 120, 155, 190],
+      apRatio: 0.65,
+      centerMultiplier: 1.667,
+      slow: 0.25,
+      centerSlow: [0.6, 0.65, 0.7, 0.75, 0.8],
+      slowDuration: 2.5,
+    },
+    E: {
+      kind: 'skillshot',
+      name: 'Static Orb',
+      cooldown: [13, 12.5, 12, 11.5, 11],
+      manaCost: [60, 65, 70, 75, 80],
+      castTime: 0.25,
+      range: 1125,
+      speed: 1400,
+      width: 120,
+      damage: [70, 100, 130, 160, 190],
+      apRatio: 0.45,
+      stopsAtFirstHit: true,
+      stun: { min: 0.75, max: 2.25, perUnit: 0.0017 }, // ~0.17 s per 100 units flown
+    },
+    R: {
+      kind: 'rite',
+      name: 'Rite of Ascension',
+      cooldown: [130, 115, 100],
+      manaCost: 100,
+      castTime: 0,
+      range: 5000,
+      shots: [4, 5, 6],
+      duration: 10,
+      firstShotDelay: 0.5,
+      shotInterval: 0.627,
+      delay: 0.627,
+      radius: 200,
+      damage: [170, 220, 270],
+      apRatio: 0.45,
+      stackDamage: [20, 25, 30],
+      stackApRatio: 0.05,
+      rootTime: 1.25,
+      unusedRefund: 0.5,
+    },
+  },
+};
+
 export const CHAMPIONS: Record<string, ChampionDef> = {
   [MARKSMAN.id]: MARKSMAN,
   [WAYFINDER.id]: WAYFINDER,
   [SHADEBLADE.id]: SHADEBLADE,
   [EXILED_BLADE.id]: EXILED_BLADE,
+  [ARCANE_ASCENDANT.id]: ARCANE_ASCENDANT,
 };
 
 /** Every unit definition by id, for rebuilding units from snapshots. */
@@ -811,7 +1005,7 @@ export const UNIT_DEFS: Record<string, ChampionDef> = {
 };
 
 /** Champions offered in champion select. */
-export const PLAYABLE = [WAYFINDER, EXILED_BLADE];
+export const PLAYABLE = [WAYFINDER, EXILED_BLADE, ARCANE_ASCENDANT];
 
 // --- summoner spells ------------------------------------------------------------
 // Numbers from the LoL wiki pages for each spell (Summoner's Rift values). Unit-targeted

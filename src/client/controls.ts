@@ -1,6 +1,6 @@
 import type { AbilitySlot, SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import type { GameView, PlayerCommand, Unit } from '../sim/world';
+import { chargingOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
 import type { Camera } from './camera';
 import { castModeFor, type Settings } from './settings';
 import { bodyRadius, modelHeight } from './theme';
@@ -26,6 +26,8 @@ export class Controls {
   private backquoteHeld = false;
   hoverId: number | null = null;
   private rightHeld = false;
+  /** The charged ability whose key is held down. */
+  private chargeKey: AbilitySlot | null = null;
   private repeatIn = 0;
   private readonly arrows = new Set<string>();
   /** Middle-button drag in progress: the last mouse position seen. */
@@ -147,6 +149,12 @@ export class Controls {
       this.issueMove(true);
       this.rightHeld = true;
       this.repeatIn = MOVE_REPEAT_SECONDS;
+    } else if (e.button === 0 && this.player && chargingOf(this.player)) {
+      // Charging a beam: a click lets it go.
+      this.release(chargingOf(this.player)!.slot);
+    } else if (e.button === 0 && this.player && riteOf(this.player)) {
+      // Channeling artillery: each click fires a shot at the cursor.
+      this.cast(riteOf(this.player)!.slot);
     } else if (e.button === 0 && this.aiming && castModeFor(this.settings, this.aiming) === 'normal') {
       this.cast(this.aiming);
     } else if (e.button === 0 && this.attackMoveArmed) {
@@ -218,6 +226,20 @@ export class Controls {
 
   private pressSlot(slot: AbilitySlot): void {
     this.attackMoveArmed = false;
+    const player = this.player;
+    // Charged abilities start charging on key down in every cast mode, and fire on key up (or a click).
+    if (player?.def.abilities[slot]?.kind === 'arcanopulse') {
+      const charge = chargingOf(player);
+      if (charge?.slot === slot) this.release(slot);
+      else this.cast(slot);
+      this.chargeKey = slot;
+      return;
+    }
+    // While channeling artillery, the key fires a shot (with an indicator in the indicator modes).
+    if (player && riteOf(player)?.slot === slot && castModeFor(this.settings, slot) === 'quick') {
+      this.cast(slot);
+      return;
+    }
     switch (castModeFor(this.settings, slot)) {
       case 'quick':
         this.cast(slot);
@@ -235,6 +257,11 @@ export class Controls {
   private onKeyUp(e: KeyboardEvent): void {
     // "Quick cast with indicator": aim while held, fire on release.
     const slot = SLOT_KEYS[e.code];
+    if (slot && this.chargeKey === slot) {
+      this.chargeKey = null;
+      // Normal cast keeps charging until a click or a second press.
+      if (castModeFor(this.settings, slot) !== 'normal') this.release(slot);
+    }
     if (slot && this.aiming === slot && castModeFor(this.settings, slot) === 'quickIndicator') this.cast(slot);
     if (e.code === 'Space') this.spaceHeld = false;
     if (e.code === 'F1') this.selfHeld = false;
@@ -245,6 +272,11 @@ export class Controls {
   private cast(slot: AbilitySlot): void {
     this.aiming = null;
     this.send({ type: 'cast', slot, target: this.mouseWorld });
+  }
+
+  /** Lets go of a charging ability toward the cursor. */
+  private release(slot: AbilitySlot): void {
+    this.send({ type: 'cast', slot, target: this.mouseWorld, release: true });
   }
 
   private issueMove(withMarker: boolean): void {

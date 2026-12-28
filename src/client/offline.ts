@@ -22,11 +22,11 @@ export class OfflineSession implements Session {
   private readonly prev = new Map<number, Vec>();
   private acc = 0;
 
-  constructor(champ: ChampionDef = PLAYABLE[0], summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS) {
+  constructor(champ: ChampionDef = PLAYABLE[0], summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS, opponent: ChampionDef = WAYFINDER) {
     const world = new World();
     this.lane = new Lane(world);
     const player = world.addUnit(champ, 'blue', FOUNTAINS.blue, { level: START_LEVEL, summoners });
-    const enemy = world.addUnit(WAYFINDER, 'red', FOUNTAINS.red, { level: START_LEVEL, summoners: BOT_SUMMONERS });
+    const enemy = world.addUnit(opponent, 'red', FOUNTAINS.red, { level: START_LEVEL, summoners: BOT_SUMMONERS });
     this.view = world;
     this.playerId = player.id;
     enemy.autoAttack = true;
@@ -72,8 +72,9 @@ export class OfflineSession implements Session {
 }
 
 const YOU = 'you';
+const BOT = 'bot';
 
-/** Champion select in the browser, against the practice bot (locked in as the Wayfinder). */
+/** Champion select in the browser, against the practice bot (the Wayfinder unless you choose another). */
 export class OfflineLobby implements Lobby {
   readonly roomCode = null;
   readonly ready: Promise<Session>;
@@ -82,9 +83,9 @@ export class OfflineLobby implements Lobby {
   private readonly listeners: ((state: SelectState) => void)[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS) {
+  constructor(summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS, opponent: string = WAYFINDER.id) {
     this.select.add(YOU, 'blue', summoners);
-    this.select.add('bot', 'red', BOT_SUMMONERS, WAYFINDER.id);
+    this.select.add(BOT, 'red', BOT_SUMMONERS, PLAYABLE.some((c) => c.id === opponent) ? opponent : WAYFINDER.id);
     this.ready = new Promise((resolve) => {
       let last = performance.now();
       this.timer = setInterval(() => {
@@ -95,7 +96,9 @@ export class OfflineLobby implements Lobby {
         if (done) {
           this.leave();
           const seat = this.select.seats.find((s) => s.id === YOU)!;
-          resolve(new OfflineSession(PLAYABLE.find((c) => c.id === seat.champ) ?? PLAYABLE[0], seat.summoners));
+          const bot = this.select.seats.find((s) => s.id === BOT)!;
+          const def = (id: string | null) => PLAYABLE.find((c) => c.id === id);
+          resolve(new OfflineSession(def(seat.champ) ?? PLAYABLE[0], seat.summoners, def(bot.champ) ?? WAYFINDER));
         }
       }, 100);
     });

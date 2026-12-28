@@ -13,7 +13,7 @@ import {
   type Welcome,
 } from '../net/protocol';
 import { clamp, dist, lerpVec, normalize, sub, type Vec } from '../sim/math';
-import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit, type WindWall } from '../sim/world';
+import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit, type WindWall, type Zone } from '../sim/world';
 import { CosmeticMissiles } from './cosmetic';
 import { Predictor } from './prediction';
 import type { Lobby, Session } from './session';
@@ -41,6 +41,7 @@ const PREDICTED_EVENTS = new Set<SimEvent['type']>([
   'slash',
   'thrust',
   'lastBreath',
+  'beam',
 ]);
 
 interface Frame {
@@ -55,6 +56,7 @@ class MirrorView implements GameView {
   projectiles: Projectile[] = [];
   shadows: Shadow[] = [];
   walls: WindWall[] = [];
+  zones: Zone[] = [];
 
   isAlive(u: Unit): boolean {
     return u.respawnIn <= 0;
@@ -249,11 +251,16 @@ export class OnlineSession implements Session, Lobby {
     return `${mode} · ${s.room(this.room.roomId)}${waiting}\n${s.roundTrip(rtt)} · ${prediction}`;
   }
 
-  /** True until a second champion is in the match (never in practice: the bot is there). */
+  /**
+   * True until a second champion is in the match (never in practice: the bot is there).
+   * Once both have been in, an opponent who leaves has forfeited: nobody is coming.
+   */
   private waitingForOpponent(): boolean {
-    if (this.practice || this.disconnected) return false;
-    return [...this.view.units.values()].filter(isChampion).length < 2;
+    if (this.practice || this.disconnected || this.matched) return false;
+    this.matched = [...this.view.units.values()].filter(isChampion).length >= 2;
+    return !this.matched;
   }
+  private matched = false;
 
   banner(): string | null {
     if (!this.waitingForOpponent()) return null;
@@ -274,6 +281,7 @@ export class OnlineSession implements Session, Lobby {
     this.serverProjectiles = s.projectiles;
     this.serverShadows = s.shadows;
     this.view.walls = s.walls ?? [];
+    this.view.zones = s.zones ?? [];
     this.showProjectiles();
     this.frames.push({
       tick: s.tick,

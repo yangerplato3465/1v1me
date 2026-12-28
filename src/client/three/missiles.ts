@@ -35,7 +35,7 @@ function glow(color: number, opacity: number, additive = true): MeshBasicMateria
   return m;
 }
 
-export type MissileLook = 'turret' | 'minion' | 'attack' | 'bolt' | 'skillshot' | 'orb' | 'barrage' | 'shuriken' | 'tornado';
+export type MissileLook = 'turret' | 'minion' | 'attack' | 'bolt' | 'skillshot' | 'orb' | 'barrage' | 'shuriken' | 'tornado' | 'shock';
 
 export interface MissileColors {
   main: number;
@@ -44,6 +44,8 @@ export interface MissileColors {
 
 export const MARK_COLOR = 0xc77dff;
 export const ULT_COLOR = 0xffd166;
+/** The artillery mage's arcane blue. */
+export const ARCANE_COLOR = 0x5cc8ff;
 
 /**
  * A missile's 3D figure, built once from its look. Shapes stretch along local +X, the
@@ -111,6 +113,15 @@ export class MissileView {
         funnel.add(outer, inner);
         this.root.add(funnel);
         this.spinner = funnel;
+        break;
+      }
+      case 'shock': {
+        // A crackling orb: a soft halo around a spinning crystal of lightning.
+        const w = p.kind === 'skillshot' ? p.width : 120;
+        add(sphere(Math.round(w * 0.42)), glow(ARCANE_COLOR, 0.3));
+        this.spinner = new Mesh(geo(`shock${w}`, () => new OctahedronGeometry(w * 0.26)), glow(0xd8f3ff, 0.9, false));
+        this.root.add(this.spinner);
+        add(sphere(Math.round(w * 0.12)), glow(0xffffff, 1, false));
         break;
       }
       case 'skillshot': {

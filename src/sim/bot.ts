@@ -10,7 +10,7 @@ import {
   type SummonerSlot,
 } from './defs';
 import { add, clamp, dist, len, lerpVec, normalize, scale, sub, type Vec } from './math';
-import { canRankUp, isMinion, isStructure, type PlayerCommand, type Unit, type World } from './world';
+import { canRankUp, chargedRange, chargingOf, isAirborne, isChampion, isMinion, isStructure, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
 
 export interface BotOptions {
   /** Seconds before it reacts to a skillshot it can see coming (from the start of the cast). */
@@ -116,7 +116,17 @@ export class PracticeBot {
     }
     // Summoner spells don't interrupt anything, so they never take the bot's turn.
     this.useSummoners(me, foe);
+    // Channeling artillery: stand still and keep firing (moving would end it).
+    if (riteOf(me)) {
+      this.fireRite(me, foe);
+      return;
+    }
     if (this.dodge(me)) return;
+    // Charging a beam: let go once it reaches, or before it fizzles.
+    if (chargingOf(me)) {
+      this.releaseCharge(me, foe);
+      return;
+    }
     if (laning && this.avoidTurret(me)) return;
     const turret = this.enemyTurret(me);
     // A foe under its own turret is only worth poking, not diving.
@@ -218,6 +228,41 @@ export class PracticeBot {
 
   // --- abilities -----------------------------------------------------------
 
+  private releaseCharge(me: Unit, foe: Unit): void {
+    const charge = chargingOf(me)!;
+    const ability = me.def.abilities[charge.slot];
+    if (ability?.kind !== 'arcanopulse') return;
+    const needed = dist(me.pos, foe.pos) + foe.def.radius * 0.3;
+    const timeUp = charge.remaining < 0.4;
+    if (chargedRange(me, ability) >= needed || timeUp || !this.world.isAlive(foe)) {
+      this.issue({ type: 'cast', slot: charge.slot, target: this.aim(me, foe, Infinity, ability.castTime), release: true });
+    }
+  }
+
+  private fireRite(me: Unit, foe: Unit): void {
+    const rite = riteOf(me)!;
+    const ability = me.def.abilities[rite.slot];
+    if (ability?.kind !== 'rite' || rite.nextShotIn > 0) return;
+    if (!this.world.isAlive(foe) || !this.world.isTargetable(foe) || dist(me.pos, foe.pos) > ability.range) {
+      // Nothing to shoot: walk off to end it once it may.
+      if (rite.elapsed > ability.rootTime) this.issue({ type: 'move', target: me.spawn });
+      return;
+    }
+    this.issue({ type: 'cast', slot: rite.slot, target: this.aim(me, foe, Infinity, ability.delay) });
+  }
+
+  /** An enemy skillshot about to reach it, for a wind wall. */
+  private incomingSkillshot(me: Unit): Vec | null {
+    for (const p of this.world.projectiles) {
+      if (p.kind !== 'skillshot' || p.team === me.team || p.hitIds.includes(me.id)) continue;
+      const r = sub(me.pos, p.pos);
+      const along = r.x * p.dir.x + r.y * p.dir.y;
+      const cross = Math.abs(p.dir.x * r.y - p.dir.y * r.x);
+      if (along > 0 && along < 700 && cross < p.width / 2 + me.def.radius + 20) return p.pos;
+    }
+    return null;
+  }
+
   private readySlot(me: Unit, match: (a: AbilityDef) => boolean): AbilitySlot | null {
     for (const slot of ABILITY_SLOTS) {
       const a = me.def.abilities[slot];
@@ -310,6 +355,49 @@ export class PracticeBot {
             return true;
           }
           break;
+        }
+        case 'steelTempest': {
+          if (!targetable) break;
+          const tornado = stormStacks(me) >= ability.stacksForTornado;
+          const range = tornado ? ability.tornado.range : ability.range;
+          if (d > range + foe.def.radius * 0.5) break;
+          this.issue({ type: 'cast', slot, target: this.aim(me, foe, tornado ? ability.tornado.speed : Infinity, ability.castTime) });
+          return true;
+        }
+        case 'windWall': {
+          const threat = this.incomingSkillshot(me);
+          if (!threat) break;
+          this.issue({ type: 'cast', slot, target: threat });
+          return true;
+        }
+        case 'sweepingBlade': {
+          // Dash in to fight, or onto the foe to finish it; never twice through the same one.
+          const swept = foe.statuses.some((st) => st.kind === 'sweptBy' && st.sourceId === me.id);
+          if (!targetable || foeSafe || swept || d > ability.range + foe.def.radius || d < 250) break;
+          if (myHp < 0.4 || (foeHp > 0.6 && me.cooldowns.Q > 0)) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'lastBreath': {
+          if (!isChampion(foe) || !isAirborne(foe) || d > ability.range + foe.def.radius) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'arcanopulse': {
+          if (!targetable || d > ability.maxRange + foe.def.radius * 0.5) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'eye': {
+          if (!targetable || d > ability.range + ability.radius * 0.5) break;
+          this.issue({ type: 'cast', slot, target: this.aim(me, foe, Infinity, ability.castTime + ability.delay) });
+          return true;
+        }
+        case 'rite': {
+          // Sieging from afar: when the foe is hurt, or it is safe to stand still for a while.
+          if (!targetable || d > 3000 || d < 700 || myHp < 0.35 || foeHp > 0.6) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
         }
         case 'deathMark': {
           const comboReady = me.cooldowns.Q <= 0 || me.cooldowns.E <= 0;

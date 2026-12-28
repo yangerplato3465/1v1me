@@ -32,7 +32,9 @@ import {
   WORLD_SIZE,
   type AbilityDef,
   type AbilitySlot,
+  type ArcanopulseAbility,
   type AreaAbility,
+  type RiteAbility,
   type BlinkAbility,
   type ChampionDef,
   type DeathMarkAbility,
@@ -83,7 +85,15 @@ export type Order =
 export type Status =
   | { kind: 'attackSpeed'; stacks: number; perStack: number; remaining: number }
   | { kind: 'mark'; sourceId: number; remaining: number; damage: number; manaRefund: number }
-  | { kind: 'slow'; amount: number; remaining: number }
+  /** `decayTo` and `total`: the slow eases from `amount` down to `decayTo` over its duration. */
+  | { kind: 'slow'; amount: number; remaining: number; decayTo?: number; total?: number }
+  | { kind: 'stun'; remaining: number }
+  /** Charging a beam (Arcanopulse): `elapsed` grows its range; `remaining` until it fizzles. */
+  | { kind: 'charging'; slot: AbilitySlot; elapsed: number; remaining: number; cost: number }
+  /** Channeling artillery (Rite of the Arcane). */
+  | { kind: 'rite'; slot: AbilitySlot; elapsed: number; remaining: number; shotsLeft: number; fired: number; nextShotIn: number; stacks: number }
+  /** Mana Surge recharging. */
+  | { kind: 'surgeCooldown'; remaining: number }
   | { kind: 'untargetable'; remaining: number }
   | { kind: 'deathMark'; sourceId: number; remaining: number; stored: number; pct: number; baseDamage: number }
   | { kind: 'executeCooldown'; sourceId: number; remaining: number }
@@ -166,7 +176,8 @@ export interface Unit {
   /** Seconds until the next auto-attack may start. */
   attackCooldown: number;
   windup: { remaining: number; total: number; targetId: number } | null;
-  cast: { slot: AbilitySlot; remaining: number; total: number; dir: Vec; target: Vec; targetId: number | null } | null;
+  /** `range`: a charged beam's reach, fixed when it was released. */
+  cast: { slot: AbilitySlot; remaining: number; total: number; dir: Vec; target: Vec; targetId: number | null; range?: number } | null;
   /**
    * A forced movement (the death-mark dash, Sweeping Blade); orders wait until it ends.
    * `sweep` marks a Sweeping Blade dash, and `circleQ` a Steel Tempest cast during it,
@@ -218,6 +229,26 @@ export interface WindWall {
   total: number;
 }
 
+/** A blast that lands where it was aimed after a delay (Eye of Destruction, Rite of the Arcane shots). */
+export interface Zone {
+  id: number;
+  ownerId: number;
+  team: Team;
+  slot: AbilitySlot;
+  kind: 'eye' | 'rite';
+  pos: Vec;
+  /** Hits units whose edge is within `radius`; within `centerRadius` (eye) is the sweet spot. */
+  radius: number;
+  centerRadius: number;
+  remaining: number;
+  total: number;
+  damage: number;
+  centerDamage: number;
+  slow: number;
+  centerSlow: number;
+  slowDuration: number;
+}
+
 /** What a player asks for. The server attaches the unitId it owns; clients never choose it. */
 export type PlayerCommand =
   | { type: 'move'; target: Vec }
@@ -227,7 +258,8 @@ export type PlayerCommand =
    * then around the champion. `championsOnly`: LoL's "target champions only" key.
    */
   | { type: 'attackMove'; target: Vec; onCursor?: boolean; championsOnly?: boolean }
-  | { type: 'cast'; slot: AbilitySlot; target: Vec }
+  /** `release`: let go of a charged ability (key up); it never starts a new cast. */
+  | { type: 'cast'; slot: AbilitySlot; target: Vec; release?: boolean }
   | { type: 'levelUp'; slot: AbilitySlot }
   | { type: 'summoner'; slot: SummonerSlot; target: Vec }
   | { type: 'autoAttack'; enabled: boolean }
@@ -275,6 +307,8 @@ export interface SkillshotProjectile extends ProjectileBase {
   fromShadow: boolean;
   /** Seconds airborne for each unit it hits (Steel Tempest's whirlwind). */
   knockup?: number;
+  /** Stun on the unit hit: `min`, plus `perUnit` per unit flown, up to `max` (Shocking Orb). */
+  stun?: { min: number; max: number; perUnit: number };
 }
 
 export type Projectile = HomingProjectile | SkillshotProjectile;
@@ -285,6 +319,7 @@ export interface GameView {
   readonly projectiles: readonly Projectile[];
   readonly shadows: readonly Shadow[];
   readonly walls: readonly WindWall[];
+  readonly zones: readonly Zone[];
   isAlive(u: Unit): boolean;
 }
 
@@ -312,6 +347,11 @@ export type SimEvent =
   | { type: 'blocked'; pos: Vec; team: Team }
   | { type: 'flowShield'; unitId: number; amount: number }
   | { type: 'lastBreath'; unitId: number; targetId: number; from: Vec; to: Vec }
+  /** A charged beam went off along this line. */
+  | { type: 'beam'; unitId: number; pos: Vec; dir: Vec; range: number; width: number }
+  | { type: 'zoneBurst'; pos: Vec; radius: number; kind: Zone['kind']; team: Team }
+  | { type: 'stunned'; unitId: number; seconds: number }
+  | { type: 'manaSurge'; unitId: number; amount: number }
   | { type: 'gameOver'; winner: Team; reason: WinReason }
   /** A summoner spell went off; `amount` is the health restored or shield given, if any. */
   | { type: 'summoner'; unitId: number; spell: SummonerId; targetId: number | null; amount: number };
@@ -388,8 +428,17 @@ export function moveSpeedOf(u: Unit): number {
   let slow = 0;
   let bonus = 0;
   for (const s of u.statuses) {
-    if (s.kind === 'slow') slow = Math.max(slow, s.amount);
+    if (s.kind === 'slow') {
+      // A decaying slow eases from its full strength down to `decayTo`.
+      const amount = s.decayTo !== undefined && s.total ? s.decayTo + (s.amount - s.decayTo) * (s.remaining / s.total) : s.amount;
+      slow = Math.max(slow, amount);
+    }
     if (s.kind === 'haste') bonus += s.amount;
+    // Charging a beam slows its caster more and more as it grows.
+    if (s.kind === 'charging') {
+      const a = u.def.abilities[s.slot];
+      if (a?.kind === 'arcanopulse') slow = Math.max(slow, a.maxSlow * Math.min(1, s.elapsed / a.chargeTime));
+    }
   }
   return u.def.moveSpeed * (1 + bonus) * (1 - slow);
 }
@@ -413,7 +462,22 @@ const noSummonerCooldowns = (): Record<SummonerSlot, number> => ({ D: 0, F: 0 })
 export const isAirborne = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne');
 
 /** Airborne or locked in an animation: no moving, attacking or casting. */
-export const isDisabled = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne' || s.kind === 'busy');
+export const isDisabled = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne' || s.kind === 'busy' || s.kind === 'stun');
+
+export const isStunned = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'stun');
+
+/** Ability power, for AP ratios: the champion's stand-in items. */
+export const abilityPowerOf = (u: Unit): number => u.def.abilityPower ?? 0;
+
+/** How far a charging beam reaches right now (its range on release). */
+export function chargedRange(u: Unit, a: ArcanopulseAbility): number {
+  const charge = u.statuses.find((s) => s.kind === 'charging');
+  const t = charge?.kind === 'charging' ? Math.min(1, charge.elapsed / a.chargeTime) : 0;
+  return a.minRange + (a.maxRange - a.minRange) * t;
+}
+
+export const chargingOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'charging' }> => s.kind === 'charging') ?? null;
+export const riteOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'rite' }> => s.kind === 'rite') ?? null;
 
 /** Attack damage beyond the champion's base at level 1: level growth, plus the stand-in items (ITEM_AD). */
 export const bonusAttackDamage = (u: Unit): number => u.stats.attackDamage - (u.def.attackDamage - ITEM_AD);
@@ -488,6 +552,7 @@ export class World {
   projectiles: Projectile[] = [];
   shadows: Shadow[] = [];
   walls: WindWall[] = [];
+  zones: Zone[] = [];
   readonly authoritative: boolean;
   /** Recent hits, newest last, for minion and turret targeting. Authoritative worlds only. */
   calls: CallForHelp[] = [];
@@ -550,6 +615,7 @@ export class World {
     this.projectiles = this.projectiles.filter((p) => p.ownerId !== id);
     this.shadows = this.shadows.filter((s) => s.ownerId !== id);
     this.walls = this.walls.filter((w) => w.ownerId !== id);
+    this.zones = this.zones.filter((z) => z.ownerId !== id);
   }
 
   /** Makes future ids larger than `id` (used when copying server entities into a world). */
@@ -605,6 +671,13 @@ export class World {
       this.castSummoner(u, cmd.slot, cmd.target);
       return;
     }
+    // Channeling artillery: rooted at first; after that, any order but a cast ends the channel.
+    const rite = riteOf(u);
+    if (rite && cmd.type !== 'cast') {
+      const ability = u.def.abilities[rite.slot];
+      if (ability?.kind === 'rite' && rite.elapsed < ability.rootTime) return;
+      this.endRite(u);
+    }
     if (cmd.type !== 'cast') {
       // A new order clears a queued spell, and only Stop holds back auto-attacks.
       u.postponed = null;
@@ -636,7 +709,8 @@ export class World {
         break;
       }
       case 'cast':
-        this.cast(u, cmd.slot, cmd.target);
+        if (cmd.release) this.releaseCharge(u, cmd.slot, cmd.target);
+        else this.cast(u, cmd.slot, cmd.target);
         break;
       case 'stop':
         this.setOrder(u, IDLE);
@@ -659,6 +733,7 @@ export class World {
     this.resolveCollisions();
     this.stepShadows(dt);
     this.walls = this.walls.filter((w) => (w.remaining -= dt) > 0);
+    this.stepZones(dt);
     this.stepProjectiles(dt);
     for (const [id, record] of this.casts) if (this.time - record.time > CAST_TRACKING_SECONDS) this.casts.delete(id);
     this.calls = this.calls.filter((c) => this.time - c.time <= CALL_SECONDS);
@@ -698,6 +773,16 @@ export class World {
     const ability = u.def.abilities[slot];
     const rank = u.ranks[slot];
     if (!ability || rank <= 0) return false;
+    // Charging a beam: pressing it again lets go; nothing else can be cast meanwhile.
+    const charge = chargingOf(u);
+    if (charge) return charge.slot === slot && this.releaseCharge(u, slot, target);
+    // Channeling artillery: each recast fires a shot (queued until the next is ready).
+    const rite = riteOf(u);
+    if (rite) {
+      if (rite.slot !== slot || ability.kind !== 'rite') return false;
+      if (!this.riteShot(u, ability, target)) u.postponed = { slot, target: { ...target }, remaining: SPELL_BUFFER_SECONDS };
+      return true;
+    }
     // Steel Tempest during a Sweeping Blade dash: it cuts a circle where the dash ends.
     if (ability.kind === 'steelTempest' && u.dash?.sweep && !u.dash.circleQ && u.cooldowns[slot] <= 0 && !isDisabled(u)) {
       u.postponed = null;
@@ -747,6 +832,28 @@ export class World {
     let dir = normalize(sub(target, u.pos));
     if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
     u.mana -= cost;
+    if (ability.kind === 'arcanopulse') {
+      // Starts charging; the cooldown starts when it is let go (or fizzles).
+      u.statuses.push({ kind: 'charging', slot, elapsed: 0, remaining: ability.maxHold, cost });
+      this.events.push({ type: 'castStart', unitId: u.id, slot });
+      return true;
+    }
+    if (ability.kind === 'rite') {
+      u.cooldowns[slot] = atRank(ability.cooldown, rank);
+      u.order = IDLE;
+      u.statuses.push({
+        kind: 'rite',
+        slot,
+        elapsed: 0,
+        remaining: ability.duration,
+        shotsLeft: atRank(ability.shots, rank),
+        fired: 0,
+        nextShotIn: ability.firstShotDelay,
+        stacks: 0,
+      });
+      this.events.push({ type: 'castStart', unitId: u.id, slot });
+      return true;
+    }
     // Bonus attack speed shortens Steel Tempest's cooldown and cast time.
     const haste = ability.kind === 'steelTempest' ? tempestHaste(u, ability) : 0;
     const castTime = ability.kind === 'steelTempest' ? tempestCastTime(u, ability) : ability.castTime;
@@ -762,6 +869,130 @@ export class World {
     // Abilities without a cast time happen at once and never root.
     if (castTime <= 0) this.finishCast(u);
     return true;
+  }
+
+  /** Lets go of a charging beam: rooted for its cast time, then it hits along the line. */
+  private releaseCharge(u: Unit, slot: AbilitySlot, target: Vec): boolean {
+    const charge = chargingOf(u);
+    const ability = u.def.abilities[slot];
+    if (!charge || charge.slot !== slot || ability?.kind !== 'arcanopulse' || isDisabled(u)) return false;
+    const range = chargedRange(u, ability);
+    u.statuses = u.statuses.filter((s) => s !== charge);
+    let dir = normalize(sub(target, u.pos));
+    if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
+    u.cooldowns[slot] = atRank(ability.cooldown, u.ranks[slot]);
+    u.facing = angleOf(dir);
+    u.cast = { slot, remaining: ability.castTime, total: ability.castTime, dir, target: { ...target }, targetId: null, range };
+    return true;
+  }
+
+  /** A charge that timed out or was interrupted: part of the mana back, and the cooldown starts. */
+  private fizzleCharge(u: Unit): void {
+    const charge = chargingOf(u);
+    if (!charge) return;
+    u.statuses = u.statuses.filter((s) => s !== charge);
+    const ability = u.def.abilities[charge.slot];
+    if (ability?.kind !== 'arcanopulse') return;
+    u.mana = Math.min(u.stats.maxMana, u.mana + charge.cost * ability.fizzleRefund);
+    u.cooldowns[charge.slot] = atRank(ability.cooldown, u.ranks[charge.slot]);
+  }
+
+  /** Fires one artillery shot if the next is ready. */
+  private riteShot(u: Unit, ability: RiteAbility, target: Vec): boolean {
+    const rite = riteOf(u);
+    if (!rite || rite.nextShotIn > 0 || rite.shotsLeft <= 0) return false;
+    const rank = u.ranks[rite.slot];
+    const offset = sub(target, u.pos);
+    const d = len(offset);
+    const pos = clampToWorld(d > ability.range ? add(u.pos, scale(offset, ability.range / d)) : target);
+    const ap = abilityPowerOf(u);
+    const damage = atRank(ability.damage, rank) + ability.apRatio * ap + rite.stacks * (atRank(ability.stackDamage, rank) + ability.stackApRatio * ap);
+    this.spawnZone(u, rite.slot, 'rite', pos, ability.radius, 0, ability.delay, damage, damage, 0, 0, 0);
+    rite.shotsLeft--;
+    rite.fired++;
+    rite.nextShotIn = ability.shotInterval;
+    const dir = d > 0 ? scale(offset, 1 / d) : fromAngle(u.facing);
+    this.events.push({ type: 'castFired', unitId: u.id, slot: rite.slot, pos: { ...u.pos }, dir, target: pos });
+    if (rite.shotsLeft <= 0) this.endRite(u);
+    return true;
+  }
+
+  /** The channel is over. With no shot fired, part of the cooldown comes back. */
+  private endRite(u: Unit): void {
+    const rite = riteOf(u);
+    if (!rite) return;
+    u.statuses = u.statuses.filter((s) => s !== rite);
+    if (u.postponed?.slot === rite.slot) u.postponed = null;
+    const ability = u.def.abilities[rite.slot];
+    if (ability?.kind === 'rite' && rite.fired === 0) {
+      const full = atRank(ability.cooldown, u.ranks[rite.slot]);
+      u.cooldowns[rite.slot] = Math.max(0, u.cooldowns[rite.slot] - full * ability.unusedRefund);
+    }
+  }
+
+  private spawnZone(
+    u: Unit,
+    slot: AbilitySlot,
+    kind: Zone['kind'],
+    pos: Vec,
+    radius: number,
+    centerRadius: number,
+    delay: number,
+    damage: number,
+    centerDamage: number,
+    slow: number,
+    centerSlow: number,
+    slowDuration: number,
+  ): void {
+    if (!this.authoritative) return;
+    this.zones.push({
+      id: this.nextId++,
+      ownerId: u.id,
+      team: u.team,
+      slot,
+      kind,
+      pos: { ...pos },
+      radius,
+      centerRadius,
+      remaining: delay,
+      total: delay,
+      damage,
+      centerDamage,
+      slow,
+      centerSlow,
+      slowDuration,
+    });
+  }
+
+  /** Delayed blasts land: damage (more in the center), slows, and Rite's stacking bonus. */
+  private stepZones(dt: number): void {
+    const landing = this.zones.filter((z) => (z.remaining -= dt) <= 0);
+    if (!landing.length) return;
+    this.zones = this.zones.filter((z) => z.remaining > 0);
+    for (const z of landing) {
+      this.events.push({ type: 'zoneBurst', pos: { ...z.pos }, radius: z.radius, kind: z.kind, team: z.team });
+      let championHit = false;
+      for (const enemy of [...this.units.values()]) {
+        if (enemy.team === z.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+        const d = dist(z.pos, enemy.pos);
+        if (d > z.radius + enemy.def.radius) continue;
+        const center = z.centerRadius > 0 && d <= z.centerRadius + enemy.def.radius;
+        this.hit(enemy, z.ownerId, center ? z.centerDamage : z.damage, z.slot);
+        if (!this.isAlive(enemy)) continue;
+        if (isChampion(enemy)) championHit = true;
+        if (z.slowDuration > 0) {
+          enemy.statuses.push(
+            center
+              ? { kind: 'slow', amount: z.centerSlow, decayTo: z.slow, total: z.slowDuration, remaining: z.slowDuration }
+              : { kind: 'slow', amount: z.slow, remaining: z.slowDuration },
+          );
+        }
+      }
+      // Arcane Perfection: shots that hit a champion strengthen the rest of the channel.
+      const owner = this.units.get(z.ownerId);
+      const rite = owner && z.kind === 'rite' ? riteOf(owner) : null;
+      if (rite && championHit) rite.stacks++;
+    }
   }
 
   /** Whether casting this slot now would be a swap recast (those aren't blocked by cooldown). */
@@ -958,6 +1189,21 @@ export class World {
       this.cancelWindup(u);
       u.cast = null;
       if (isAirborne(u)) u.dash = null;
+      // Stuns and knock-ups break a charge (half the mana back) and end a channel.
+      this.fizzleCharge(u);
+      this.endRite(u);
+      return;
+    }
+
+    const charge = chargingOf(u);
+    if (charge) charge.elapsed += dt;
+    // Channeling artillery: rooted, no attacks; a queued shot fires when it can.
+    const rite = riteOf(u);
+    if (rite) {
+      rite.elapsed += dt;
+      rite.nextShotIn = Math.max(0, rite.nextShotIn - dt);
+      const ability = u.def.abilities[rite.slot];
+      if (u.postponed?.slot === rite.slot && ability?.kind === 'rite' && this.riteShot(u, ability, u.postponed.target)) u.postponed = null;
       return;
     }
 
@@ -998,7 +1244,7 @@ export class World {
     switch (u.order.kind) {
       case 'idle':
         // LoL's auto-attack: an idle champion attacks the nearest enemy that comes into range.
-        if (u.autoAttack && !u.holdPosition) {
+        if (u.autoAttack && !u.holdPosition && !charge) {
           const target = this.nearestEnemy(u, u.pos, u.def.attackRange + u.def.radius);
           if (target) u.order = { kind: 'attack', targetId: target.id, auto: true };
         }
@@ -1014,7 +1260,8 @@ export class World {
           // Wait it out, like LoL: the order resumes when the target is targetable again.
         } else if (this.inAttackRange(u, target)) {
           u.facing = angleOf(sub(target.pos, u.pos));
-          if (u.attackCooldown <= 0) this.startWindup(u, target);
+          // No attacks while charging a beam.
+          if (u.attackCooldown <= 0 && !charge) this.startWindup(u, target);
         } else if (u.order.auto) {
           u.order = IDLE; // auto-attack doesn't chase
         } else {
@@ -1072,6 +1319,12 @@ export class World {
       if (!this.isAlive(u)) return;
     }
     for (const s of u.statuses) if (s.kind !== 'burn') s.remaining -= dt;
+    // A charge held too long fizzles; a channel that runs out ends (both handle their own refunds).
+    for (const s of u.statuses) {
+      if (s.remaining > 0) continue;
+      if (s.kind === 'charging') this.fizzleCharge(u);
+      if (s.kind === 'rite') this.endRite(u);
+    }
     const expired = u.statuses.filter((s) => s.remaining <= 0);
     u.statuses = u.statuses.filter((s) => s.remaining > 0);
     for (const s of expired) {
@@ -1195,7 +1448,7 @@ export class World {
   }
 
   private finishCast(u: Unit): void {
-    const { slot, dir, target, targetId } = u.cast!;
+    const { slot, dir, target, targetId, range } = u.cast!;
     u.cast = null;
     const ability = u.def.abilities[slot];
     if (!ability) return;
@@ -1230,6 +1483,18 @@ export class World {
       case 'lastBreath':
         this.lastBreath(u, slot, ability, targetId);
         break;
+      case 'arcanopulse':
+        this.beam(u, slot, ability, dir, range ?? ability.minRange);
+        break;
+      case 'eye': {
+        const rank = u.ranks[slot];
+        const offset = sub(target, u.pos);
+        const d = len(offset);
+        const pos = clampToWorld(d > ability.range ? add(u.pos, scale(offset, ability.range / d)) : target);
+        const damage = atRank(ability.damage, rank) + ability.apRatio * abilityPowerOf(u);
+        this.spawnZone(u, slot, 'eye', pos, ability.radius, ability.centerRadius, ability.delay, damage, damage * ability.centerMultiplier, ability.slow, atRank(ability.centerSlow, rank), ability.slowDuration);
+        break;
+      }
     }
     this.events.push({ type: 'castFired', unitId: u.id, slot, pos: castPos, dir, target: { ...target } });
   }
@@ -1272,7 +1537,7 @@ export class World {
       pos: { ...from },
       prev: { ...from },
       speed: ability.speed,
-      damage: atRank(ability.damage, u.ranks[slot]) + (ability.adRatio ?? 0) * u.stats.attackDamage,
+      damage: atRank(ability.damage, u.ranks[slot]) + (ability.adRatio ?? 0) * u.stats.attackDamage + (ability.apRatio ?? 0) * abilityPowerOf(u),
       slot,
       dir,
       width: ability.width,
@@ -1283,6 +1548,7 @@ export class World {
       hitIds: [],
       castId,
       fromShadow,
+      ...(ability.stun ? { stun: ability.stun } : {}),
     });
   }
 
@@ -1416,6 +1682,19 @@ export class World {
       hitAny = true;
     }
     if (hitAny) this.addStormStack(u, ability);
+  }
+
+  /** A released charged beam: everything in the line takes the hit at once. Wind walls don't stop it. */
+  private beam(u: Unit, slot: AbilitySlot, ability: ArcanopulseAbility, dir: Vec, range: number): void {
+    this.events.push({ type: 'beam', unitId: u.id, pos: { ...u.pos }, dir, range, width: ability.width });
+    if (!this.authoritative) return;
+    const damage = atRank(ability.damage, u.ranks[slot]) + ability.apRatio * abilityPowerOf(u);
+    const end = add(u.pos, scale(dir, range));
+    for (const enemy of [...this.units.values()]) {
+      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (segmentCircleHit(u.pos, end, enemy.pos, ability.width / 2 + enemy.def.radius) === null) continue;
+      this.hit(enemy, u.id, damage, slot);
+    }
   }
 
   /** Steel Tempest cast during a dash: a circle around where it ended, knocking up if the whirlwind was ready. */
@@ -1659,6 +1938,7 @@ export class World {
       p.pos = lerpVec(p.pos, next, hits[0].at);
       this.hit(hits[0].unit, p.ownerId, scaled(hits[0].unit, p.damage), p.slot, ctx);
       if (p.knockup) this.knockUp(hits[0].unit, p.knockup, p.ownerId);
+      if (p.stun) this.stun(hits[0].unit, clamp(p.stun.min + p.stun.perUnit * (p.travelled + stepLen * hits[0].at), p.stun.min, p.stun.max));
       return false;
     }
     for (const { unit } of hits) {
@@ -1681,6 +1961,26 @@ export class World {
     return true;
   }
 
+  private stun(target: Unit, seconds: number): void {
+    if (!this.isAlive(target) || isStructure(target)) return;
+    const current = target.statuses.find((s) => s.kind === 'stun');
+    if (current) current.remaining = Math.max(current.remaining, seconds);
+    else target.statuses.push({ kind: 'stun', remaining: seconds });
+    this.events.push({ type: 'stunned', unitId: target.id, seconds });
+  }
+
+  /** Mana Surge: a ready passive turns this attack into a mana refill (double on champions). */
+  private manaSurge(attacker: Unit, target: Unit): void {
+    const passive = attacker.def.passive;
+    if (passive?.kind !== 'manaSurge' || attacker.statuses.some((s) => s.kind === 'surgeCooldown')) return;
+    if (attacker.mana >= attacker.stats.maxMana - 1e-6) return; // waits rather than going to waste
+    const base = passive.restore[Math.min(passive.restore.length, attacker.level) - 1];
+    const amount = base * (isChampion(target) ? passive.championMultiplier : 1);
+    attacker.mana = Math.min(attacker.stats.maxMana, attacker.mana + amount);
+    attacker.statuses.push({ kind: 'surgeCooldown', remaining: passive.cooldown });
+    this.events.push({ type: 'manaSurge', unitId: attacker.id, amount });
+  }
+
   // --- hits ---------------------------------------------------------------
 
   /** Resolves one landed attack or ability: damage, passives, marks, then on-hit effects. */
@@ -1694,6 +1994,7 @@ export class World {
     this.calls.push({ attackerId: sourceId, victimId: target.id, time: this.time, drawsMinions });
 
     if (source === 'attack' && attacker && !isStructure(target)) this.applyExecutePassive(attacker, target);
+    if (source === 'attack' && attacker) this.manaSurge(attacker, target);
     if (amount > 0) this.damage(target, sourceId, amount, source, false);
     if (ctx.castId) this.recordCastHit(ctx.castId, target.id, !!ctx.fromShadow);
 
@@ -1811,6 +2112,11 @@ export class World {
     target.dash = null;
     target.statuses = [];
     this.shadows = this.shadows.filter((s) => s.ownerId !== target.id);
+    // Mana Surge: each kill takes time off its cooldown.
+    if (dealer?.def.passive?.kind === 'manaSurge') {
+      const reduction = dealer.def.passive.killReduction;
+      for (const s of dealer.statuses) if (s.kind === 'surgeCooldown') s.remaining -= reduction;
+    }
     const bounty = target.def.bounty ?? (kind === 'champion' ? CHAMPION_BOUNTY : 0);
     this.events.push({ type: 'death', unitId: target.id, killerId: sourceId, kind, pos: { ...target.pos }, bounty });
     if (this.authoritative) this.awardXp(target, sourceId);
@@ -1832,7 +2138,16 @@ export class World {
         if (cs >= CS_TO_WIN) result = { winner: killer.team, reason: 'cs' };
       }
     }
-    if (!result) return;
+    if (result) this.end(result);
+  }
+
+  /** A champion's team gives up the match (its player left); the other team wins. */
+  concede(loser: Team): void {
+    if (this.result || !this.winConditions) return;
+    this.end({ winner: loser === 'blue' ? 'red' : 'blue', reason: 'forfeit' });
+  }
+
+  private end(result: MatchResult): void {
     this.result = result;
     this.events.push({ type: 'gameOver', ...result });
   }

@@ -21,7 +21,7 @@ type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
 
 /** Matchmaking: a room (or the offline bot) to pick champions in. */
 async function openLobby(mode: Mode, settings: Settings, code?: string): Promise<Lobby> {
-  if (mode === 'offline') return new OfflineLobby(settings.summoners);
+  if (mode === 'offline') return new OfflineLobby(settings.summoners, settings.practiceOpponent);
   // ?predict=0 turns client-side prediction off, to compare against plain interpolation.
   const predict = new URLSearchParams(location.search).get('predict') !== '0';
   return OnlineSession.join(defaultServerUrl(), { mode, code, predict, summoners: settings.summoners });

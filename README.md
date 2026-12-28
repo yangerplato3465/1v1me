@@ -72,6 +72,9 @@ Every mode goes the same way, like LoL's blind pick:
    they have locked in. Click a champion to select it, set your summoner spells (D and F)
    and press LOCK IN. When time runs out, whatever you selected locks in; if you selected
    nothing, you get a random champion. If someone leaves, the other goes back to waiting.
+   In practice (offline or online) you also choose the bot's champion: its card shows it
+   openly, with a **Practice opponent** row of portraits under it, until the loading screen.
+   Your last choice is remembered (the Wayfinder by default).
 3. **Loading screen**, 5 seconds after both lock in. It reveals both picks, then the fight
    starts and the minion waves march.
 
@@ -167,6 +170,10 @@ outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the 
   - **First blood:** the first champion to die loses, to anything (champion, minion or turret).
   - **First turret:** the side whose turret falls first loses.
   - **First to 50 CS** (`CS_TO_WIN`): the first champion to last-hit 50 minions wins.
+
+  Leaving a match in progress forfeits it: the player who stayed gets Victory. (Leaving
+  during champion select just sends the other player back to waiting.) Once two players
+  are in champion select the room is locked, so matchmaking never puts a stranger into it.
 
   The HUD lists the conditions and shows both CS counts. When one is met, the game
   freezes: no more time passes, waves stop and the bot stops. A Victory or Defeat screen
@@ -328,6 +335,30 @@ Wayfinder's skeleton with a new body, built for the top-down camera with a wide 
 scarf (the team color) and an oversized blade, and with its own Idle, Attack, Cast (the
 thrust) and Dash clips.
 
+## Champion: Arcane Ascendant
+
+A long-range artillery mage whose kit mirrors **Xerath's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; see
+`reports/Xerath stats and ability scaling.md`). Champions have no ability power of their own, so he gets **40 AP** standing in for
+starting items, as the 20 AD does for attackers. 575 HP (+106), 400 mana (+22), 525 attack range, 340 move speed.
+
+| Key | Ability | What it does |
+|---|---|---|
+| Passive | Mana Torrent | Every 16 s his next attack restores 30–195 mana by level, double against champions. Kills take 3.5 s off. It waits instead of firing at full mana |
+| Q | Arc Lance | Hold to charge (up to 3 s): the beam grows from 700 to 1450 over 1.5 s while he slows himself by up to 40% and can't attack or cast. Release: rooted 0.53 s, then a 145-wide beam hits everything in the line for 70 (+90% AP). Held too long it fizzles and refunds half its 80 mana. 9 s cooldown, from the release |
+| W | Eye of Ruin | Within 1000: after 0.25 s, a 250-radius blast lands 0.5 s later for 50 (+65% AP) and slows 25% for 2.5 s. The 100-radius center deals ×1.667 and slows 60% (decaying to 25%). 14 s cooldown |
+| E | Static Orb | 1125 range, 1400 speed, 120 wide: 70 (+45% AP) to the first enemy hit, stunned 0.75 s plus 0.17 s per 100 units flown (up to 2.25 s). 13 s cooldown |
+| R | Rite of Ascension | Channel up to 10 s with 4 shots (5/6 at ranks 2/3), each anywhere within 5000: a 200-radius blast 0.63 s later for 170 (+45% AP). Each shot that hits a champion adds 20 (+5% AP) to the later ones. Rooted for the first 1.25 s; moving after that ends it. Ending it without firing refunds half of its 130 s cooldown |
+
+Q starts charging on key down in every cast mode and fires on key up (in Normal mode, on a click or a
+second press). During R each press of R (or a left click) fires a shot at the cursor. Stuns stop
+everything, like knock-ups, and break a charge (half the mana back) or a channel. W's radii are the
+game data's 250/100 measured to the target's edge (the wiki's 275/125 include a body). The exact
+stun-by-distance curve isn't published; 0.17 s per 100 units is from the game data's tooltip value.
+
+The model is `art/ascendant.blend` (exported to `public/models/ascendant.glb`): the Wayfinder's
+skeleton with a floating body of dark stone plates and gold over blue energy, with huge pauldrons, a
+crowned helm and glowing hands and core for the top-down camera. Its sash takes the team color.
+
 ## Champion: Shadeblade
 
 A melee assassin whose kit mirrors **Zed's** (rank-1 numbers from the LoL wiki, which grow with rank and level;
@@ -360,12 +391,16 @@ commands a player sends:
   error. A global ult is saved to finish you. It blinks away when low and you're close, or
   in to finish. Shadow champions set up the shadow before Q/E so the copies join in, slash
   when you're in reach, death-mark when you're low or the combo is ready, and swap to
-  escape or chase.
+  escape or chase. As Exiled Blade it thrusts (and throws the whirlwind at range), dashes in
+  through you when Q is ready or you're hurt, raises the wind wall against a skillshot
+  about to hit it, and ults you while you're airborne. As Arcane Ascendant it charges Q
+  just long enough to reach you, leads W's delayed blast and the stun orb, and calls down
+  its ult from 700–3000 away when you're below 60% health, standing still to fire every shot.
 - **Dodging.** It sidesteps your skillshots (from your cast or the missile) after
   a 0.25 s reaction, but only tries 60% of the time, and blinks if walking is too slow.
 
-Tune it with `BotOptions` (reaction, dodge chance, aim error, lead). The bot plays
-Wayfinder.
+Tune it with `BotOptions` (reaction, dodge chance, aim error, lead). It plays whichever
+champion you choose for it in champion select.
 
 ## Tuning the feel
 

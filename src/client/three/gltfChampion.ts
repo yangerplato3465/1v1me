@@ -44,10 +44,20 @@ export const EXILED_BLADE_MODEL: GltfChampionSpec = {
   teamMaterial: 'Scarf',
 };
 
+/** Made in art/ascendant.blend, on the Wayfinder's skeleton: it floats on an energy plume. */
+export const ASCENDANT_MODEL: GltfChampionSpec = {
+  file: 'ascendant.glb',
+  fileHeight: 1.96,
+  release: { Attack: 9 / 30, Cast: 8 / 30 },
+  runSpeed: 340,
+  teamMaterial: 'Sash',
+};
+
 /** Champions drawn from a Blender model, by champion id; the rest use the built-in ChampionModel. */
 export const GLTF_CHAMPIONS: Record<string, GltfChampionSpec> = {
   wayfinder: WAYFINDER_MODEL,
   exiledblade: EXILED_BLADE_MODEL,
+  ascendant: ASCENDANT_MODEL,
 };
 
 const assets = new Map<string, Promise<GLTF>>();

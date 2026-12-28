@@ -1,5 +1,5 @@
 import { BOT_SUMMONERS, PracticeBot } from '../sim/bot';
-import { FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type SummonerId, type SummonerSlot } from '../sim/defs';
 import { Lane } from '../sim/lane';
 import { World, type Team } from '../sim/world';
 import { ChampSelect, type SelectTiming } from './champSelect';
@@ -62,7 +62,7 @@ export class Authority {
 
   /**
    * Takes a seat in champion select. `champ` locks that champion at once. Practice adds the
-   * bot, locked in. The seat's Welcome comes out of drainWelcomes when the match starts.
+   * bot, locked in as the Wayfinder until the player picks another for it. The seat's Welcome comes out of drainWelcomes when the match starts.
    */
   enter(seatId: string, practice = false, summoners?: Record<SummonerSlot, SummonerId>, champ?: string): void {
     if (!this.select) {
@@ -111,13 +111,15 @@ export class Authority {
       this.welcomes.push([pick.id, { unitId: unit.id, tickRate: TICK_RATE }]);
     }
     const human = [...this.seats.values()][0];
-    if (this.practice && human) this.addBot(human.team === 'blue' ? 'red' : 'blue', human.unitId);
+    const botPick = select.seats.find((s) => s.bot);
+    const opponent = PLAYABLE.find((c) => c.id === botPick?.champ) ?? WAYFINDER;
+    if (this.practice && human) this.addBot(human.team === 'blue' ? 'red' : 'blue', human.unitId, opponent);
     this.started = true;
   }
 
-  private addBot(botTeam: Team, targetId: number): void {
+  private addBot(botTeam: Team, targetId: number, def: ChampionDef = WAYFINDER): void {
     const progression = this.lane ? { level: START_LEVEL } : undefined;
-    const botUnit = this.world.addUnit(WAYFINDER, botTeam, FOUNTAINS[botTeam], progression);
+    const botUnit = this.world.addUnit(def, botTeam, FOUNTAINS[botTeam], progression);
     botUnit.summoners = { ...BOT_SUMMONERS };
     botUnit.autoAttack = true;
     this.bot = new PracticeBot(this.world, botUnit.id, targetId);
@@ -143,7 +145,11 @@ export class Authority {
     const seat = this.seats.get(seatId);
     this.seats.delete(seatId);
     this.select?.remove(seatId);
-    if (seat && seat.unitId >= 0) this.world.removeUnit(seat.unitId);
+    if (!seat || seat.unitId < 0) return;
+    // Leaving a match in progress loses it, so quitting can't dodge a defeat. (Leaving
+    // champion select just reopens the room.)
+    if (this.started) this.world.concede(seat.team);
+    this.world.removeUnit(seat.unitId);
   }
 
   receive(seatId: string, raw: unknown): void {
@@ -173,6 +179,7 @@ export class Authority {
       projectiles: this.world.projectiles,
       shadows: this.world.shadows,
       walls: this.world.walls,
+      zones: this.world.zones,
       events: this.world.drainEvents(),
     };
   }

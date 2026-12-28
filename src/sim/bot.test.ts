@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOT, PracticeBot, type BotOptions } from './bot';
-import { SHADEBLADE, TICK_RATE, WAYFINDER, type ChampionDef } from './defs';
+import { ARCANE_ASCENDANT, EXILED_BLADE, SHADEBLADE, TICK_RATE, WAYFINDER, type ChampionDef } from './defs';
 import { World, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
@@ -108,6 +108,45 @@ describe('PracticeBot as Shadeblade (melee)', () => {
     expect(used.indexOf('W')).toBeLessThan(used.indexOf('Q')); // shadow first, so the copies come along
     expect(used).toContain('R');
     expect(hitsBy(events, me, 'attack').length).toBeGreaterThan(0);
+  });
+});
+
+describe('PracticeBot as Arcane Ascendant (artillery)', () => {
+  it('charges its beam until it reaches, then lands it, and uses W and E', () => {
+    const { me, foe, run, events } = setup(ARCANE_ASCENDANT, { x: 2000, y: 800 }, { x: 900, y: 800 }, { aimError: 0 });
+    run(12, immortal(foe));
+    const used = new Set(casts(events, me));
+    expect(used).toContain('Q');
+    expect(used).toContain('W');
+    expect(used).toContain('E');
+    expect(hitsBy(events, me, 'Q').length).toBeGreaterThan(0);
+  });
+
+  it('calls down artillery on a hurt target from afar, standing still to fire every shot', () => {
+    const { me, foe, run, events } = setup(ARCANE_ASCENDANT, { x: 3000, y: 800 }, { x: 900, y: 800 }, { aimError: 0 });
+    me.cooldowns = { Q: 99, W: 99, E: 99, R: 0 };
+    foe.hp = foe.def.maxHp * 0.4;
+    const start = { ...me.pos };
+    run(5, () => {
+      foe.hp = Math.max(foe.hp, foe.def.maxHp * 0.4);
+    });
+    expect(casts(events, me)).toContain('R');
+    expect(hitsBy(events, me, 'R').length).toBeGreaterThanOrEqual(3);
+    expect(me.pos).toEqual(start);
+  });
+});
+
+describe('PracticeBot as Exiled Blade (melee)', () => {
+  it('thrusts, dashes in, and finishes its whirlwind knock-up with the ultimate', () => {
+    const { me, foe, run, events } = setup(EXILED_BLADE, { x: 1500, y: 800 }, { x: 900, y: 800 }, { aimError: 0 });
+    run(15, () => {
+      if (foe.hp < foe.def.maxHp * 0.5) foe.hp = foe.def.maxHp * 0.5;
+    });
+    const used = casts(events, me);
+    expect(used).toContain('Q');
+    expect(used).toContain('E');
+    expect(used).toContain('R');
+    expect(hitsBy(events, me, 'Q').length).toBeGreaterThan(0);
   });
 });
 

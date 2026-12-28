@@ -64,10 +64,15 @@ export class ChampSelect {
     for (const s of this.seats) if (!s.bot) s.locked = false;
   }
 
-  /** Hover, lock or change spells. Champions are fixed once locked; spells until the loading screen. */
+  /**
+   * Hover, lock or change spells. Champions are fixed once locked; spells until the loading
+   * screen. In practice the player also picks the bot's champion, until the loading screen.
+   */
   pick(id: string, msg: PickMessage): void {
     const seat = this.seats.find((s) => s.id === id);
     if (!seat || seat.bot || (this.phase !== 'select' && this.phase !== 'waiting')) return;
+    const bot = this.seats.find((s) => s.bot);
+    if (bot && isPlayable(msg.botChamp)) bot.champ = msg.botChamp;
     if (msg.summoners) seat.summoners = { ...msg.summoners };
     if (seat.locked || this.phase !== 'select') return;
     if (isPlayable(msg.champ)) seat.champ = msg.champ;
@@ -106,11 +111,12 @@ export class ChampSelect {
   /** What one player sees: their own seat in full, the enemy's champion only once revealed. */
   stateFor(id: string): SelectState {
     const reveal = this.phase === 'final' || this.phase === 'done';
+    // A bot hides nothing: in practice you choose what it plays.
     const view = (s: SelectSeat, own: boolean): SeatView => ({
       team: s.team,
-      champ: own || reveal ? s.champ : null,
+      champ: own || reveal || s.bot ? s.champ : null,
       locked: s.locked,
-      summoners: own || reveal ? s.summoners : null,
+      summoners: own || reveal || s.bot ? s.summoners : null,
       bot: s.bot,
     });
     const me = this.seats.find((s) => s.id === id);

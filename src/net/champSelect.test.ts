@@ -68,4 +68,28 @@ describe('champion select', () => {
     expect(select.phase).toBe('waiting');
     expect(select.seats[0].locked).toBe(false);
   });
+
+  it('practice: you choose the bot\'s champion, which it shows openly, until the loading screen', () => {
+    const select = new ChampSelect({ finalizeSeconds: 5 });
+    select.add('you', 'blue');
+    select.add('bot', 'red', undefined, 'wayfinder');
+    expect(select.stateFor('you').enemy?.champ).toBe('wayfinder');
+    select.pick('you', { botChamp: 'ascendant' });
+    expect(select.stateFor('you').enemy?.champ).toBe('ascendant');
+    select.pick('you', { botChamp: 'shadeblade' }); // not playable
+    select.pick('you', { botChamp: 'nobody' });
+    expect(select.seats[1].champ).toBe('ascendant');
+    select.pick('you', { champ: 'exiledblade', lock: true });
+    expect(select.phase).toBe('final');
+    select.pick('you', { botChamp: 'wayfinder' });
+    expect(select.seats[1].champ).toBe('ascendant');
+  });
+
+  it('only practice has a bot to choose for', () => {
+    const select = new ChampSelect();
+    select.add('a', 'blue');
+    select.add('b', 'red');
+    select.pick('a', { botChamp: 'ascendant' });
+    expect(select.seats.map((s) => s.champ)).toEqual([null, null]);
+  });
 });

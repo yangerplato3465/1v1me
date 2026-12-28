@@ -82,6 +82,12 @@ function describeReach(a: AbilityDef): string {
       return r.dash(a.range);
     case 'lastBreath':
       return r.airborne(a.range);
+    case 'arcanopulse':
+      return r.charge(a.minRange, a.maxRange);
+    case 'eye':
+      return r.blast(a.range, a.radius);
+    case 'rite':
+      return r.artillery(Array.isArray(a.shots) ? a.shots.join('/') : String(a.shots), a.range);
   }
 }
 

@@ -72,6 +72,9 @@ export interface Messages {
     wall: (s: number) => string;
     dash: (n: number) => string;
     airborne: (n: number) => string;
+    charge: (min: number, max: number) => string;
+    blast: (range: number, radius: number) => string;
+    artillery: (shots: string, range: number) => string;
   };
   hud: {
     goal: (cs: number) => string;
@@ -87,7 +90,7 @@ export interface Messages {
     farm: (cs: number, max: number, enemy: number, gold: number) => string;
     you: string; enemy: string;
   };
-  floats: { marked: string; ignite: string; exhaust: string; airborne: string; shield: string; level: string; cancel: string };
+  floats: { marked: string; ignite: string; exhaust: string; airborne: string; shield: string; level: string; cancel: string; stunned: string };
   status: {
     offline: string; disconnected: string; practice: string; duel: string;
     room: (id: string) => string; waiting: string;
@@ -106,7 +109,7 @@ export interface Messages {
     matchFound: string;
     lockIn: string; lockedIn: string; picking: string; hidden: string;
     bot: string; search: string; all: string;
-    cancel: string; loading: string; randomNote: string; chooseSpell: string;
+    cancel: string; loading: string; randomNote: string; opponent: string; chooseSpell: string;
   };
   /** Champion, ability and summoner spell names, keyed by their English name. */
   names: Record<string, string>;
@@ -127,7 +130,7 @@ const en: Messages = {
     noRoom: (code) => `No open room with code ${code}. Check the number; the room may be full or closed.`,
     cantConnect: (url) => `Could not connect to ${url}. Is the server running (npm run dev)?`,
   },
-  roles: { wayfinder: 'Ranged · poke', exiledblade: 'Melee · skirmisher', shadeblade: 'Melee · assassin' },
+  roles: { wayfinder: 'Ranged · poke', exiledblade: 'Melee · skirmisher', ascendant: 'Ranged · artillery mage', shadeblade: 'Melee · assassin' },
   ranged: 'Ranged', melee: 'Melee',
   settings: {
     title: 'Settings', language: 'Language',
@@ -166,6 +169,9 @@ const en: Messages = {
     wall: (s) => `blocks missiles ${s} s`,
     dash: (n) => `${n} dash through a target`,
     airborne: (n) => `${n} · needs an airborne enemy`,
+    charge: (a, b) => `hold to charge ${a}→${b}, release to fire`,
+    blast: (r, rad) => `${r} range · ${rad} blast after a delay`,
+    artillery: (n, r) => `${n} shots · ${r} range · recast to fire`,
   },
   hud: {
     goal: (cs) => `Win: first blood · first turret · first to ${cs} CS`,
@@ -184,7 +190,7 @@ const en: Messages = {
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (enemy ${enemy})  ·  ${gold} gold`,
     you: 'You', enemy: 'Enemy',
   },
-  floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel' },
+  floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel', stunned: 'STUNNED' },
   status: {
     offline: 'offline', disconnected: 'disconnected from server', practice: 'online practice', duel: 'online duel',
     room: (id) => `room ${id}`, waiting: 'waiting for opponent…',
@@ -200,6 +206,8 @@ const en: Messages = {
         ? v ? 'First blood: the enemy champion died first.' : 'First blood: you died first.'
         : r === 'firstTurret'
           ? v ? 'First turret: you destroyed the enemy turret.' : 'First turret: your turret fell first.'
+          : r === 'forfeit'
+            ? v ? 'Forfeit: your opponent left the match.' : 'Forfeit: you left the match.'
           : v ? `First to ${cs} CS: you got there first.` : `First to ${cs} CS: the enemy got there first.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (enemy ${e}) · ${g} gold`,
   },
@@ -209,7 +217,7 @@ const en: Messages = {
     matchFound: 'MATCH FOUND!',
     lockIn: 'LOCK IN', lockedIn: 'LOCKED IN', picking: 'Picking…', hidden: 'Hidden until the game loads',
     bot: 'Bot', search: 'Search', all: 'All',
-    cancel: 'Cancel', loading: 'LOADING', randomNote: 'When time runs out, your selection locks in — or a random champion if you have none.',
+    cancel: 'Cancel', loading: 'LOADING', opponent: 'Practice opponent', randomNote: 'When time runs out, your selection locks in — or a random champion if you have none.',
     chooseSpell: 'Choose a summoner spell',
   },
   names: {},
@@ -230,7 +238,7 @@ const zhTW: Messages = {
     noRoom: (code) => `找不到代碼為 ${code} 的房間。請確認號碼；房間可能已滿或已關閉。`,
     cantConnect: (url) => `無法連線到 ${url}。伺服器有在執行嗎（npm run dev）？`,
   },
-  roles: { wayfinder: '遠程 · 消耗', exiledblade: '近戰 · 遊擊', shadeblade: '近戰 · 刺客' },
+  roles: { wayfinder: '遠程 · 消耗', exiledblade: '近戰 · 遊擊', ascendant: '遠程 · 砲台法師', shadeblade: '近戰 · 刺客' },
   ranged: '遠程', melee: '近戰',
   settings: {
     title: '設定', language: '語言',
@@ -269,6 +277,9 @@ const zhTW: Messages = {
     wall: (s) => `阻擋飛行物 ${s} 秒`,
     dash: (n) => `穿過目標衝刺 ${n}`,
     airborne: (n) => `${n} · 需要被擊飛的敵人`,
+    charge: (a, b) => `按住蓄力 ${a}→${b}，放開發射`,
+    blast: (r, rad) => `射程 ${r} · 延遲後爆炸 半徑 ${rad}`,
+    artillery: (n, r) => `${n} 發 · 射程 ${r} · 再次施放發射`,
   },
   hud: {
     goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀`,
@@ -287,7 +298,7 @@ const zhTW: Messages = {
     farm: (cs, max, enemy, gold) => `補刀 ${cs}/${max}（敵方 ${enemy}）  ·  ${gold} 金幣`,
     you: '你', enemy: '敵人',
   },
-  floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消' },
+  floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消', stunned: '暈眩' },
   status: {
     offline: '離線', disconnected: '已與伺服器斷線', practice: '線上練習', duel: '線上對決',
     room: (id) => `房間 ${id}`, waiting: '等待對手中…',
@@ -303,6 +314,8 @@ const zhTW: Messages = {
         ? v ? '首殺：敵方英雄先陣亡。' : '首殺：你先陣亡了。'
         : r === 'firstTurret'
           ? v ? '首座防禦塔：你摧毀了敵方防禦塔。' : '首座防禦塔：你的防禦塔先被摧毀。'
+          : r === 'forfeit'
+            ? v ? '投降：對手離開了對戰。' : '投降：你離開了對戰。'
           : v ? `率先 ${cs} 補刀：你先達成了。` : `率先 ${cs} 補刀：敵方先達成了。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · 補刀 ${cs}（敵方 ${e}） · ${g} 金幣`,
   },
@@ -312,14 +325,14 @@ const zhTW: Messages = {
     matchFound: '已找到對戰！',
     lockIn: '鎖定', lockedIn: '已鎖定', picking: '選擇中…', hidden: '遊戲載入時揭曉',
     bot: '電腦', search: '搜尋', all: '全部',
-    cancel: '取消', loading: '載入中', randomNote: '時間到時會鎖定你選中的英雄；若尚未選擇則隨機分配。',
+    cancel: '取消', loading: '載入中', opponent: '練習對手', randomNote: '時間到時會鎖定你選中的英雄；若尚未選擇則隨機分配。',
     chooseSpell: '選擇召喚師技能',
   },
   names: {
     Wayfinder: '尋路者', 'Exiled Blade': '流放之刃', Shadeblade: '影刃',
     'Spell Momentum': '法術動能', 'Arcane Bolt': '奧術飛彈', 'Rune Orb': '符文寶珠', 'Phase Step': '相位步', 'Skyline Barrage': '天際彈幕',
     'Prey on the Weak': '弱肉強食', 'Night Star': '夜星', 'Echo Shadow': '回聲之影', 'Umbral Slash': '冥影斬', 'Final Mark': '終結印記',
-    "Wanderer's Resolve": '浪人之心', 'Gale Thrust': '疾風突刺', 'Squall Wall': '狂風之牆', 'Drifting Cut': '流風斬', 'Final Gale': '終焉之風',
+    "Wanderer's Resolve": '浪人之心', 'Gale Thrust': '疾風突刺', 'Squall Wall': '狂風之牆', 'Drifting Cut': '流風斬', 'Final Gale': '終焉之風', 'Arcane Ascendant': '奧術飛昇者', 'Mana Torrent': '法力湧泉', 'Arc Lance': '奧術長槍', 'Eye of Ruin': '毀滅之眼', 'Static Orb': '靜電寶珠', 'Rite of Ascension': '飛昇儀式',
     Flash: '閃現', Ignite: '點燃', Exhaust: '虛弱', Heal: '治癒術', Barrier: '光盾',
   },
 };
@@ -339,7 +352,7 @@ const ja: Messages = {
     noRoom: (code) => `コード ${code} の空きルームがありません。番号を確認してください。満員か閉じられた可能性があります。`,
     cantConnect: (url) => `${url} に接続できません。サーバーは起動していますか（npm run dev）？`,
   },
-  roles: { wayfinder: '遠距離 · ポーク', exiledblade: '近接 · スカーミッシャー', shadeblade: '近接 · アサシン' },
+  roles: { wayfinder: '遠距離 · ポーク', exiledblade: '近接 · スカーミッシャー', ascendant: '遠距離 · 砲台メイジ', shadeblade: '近接 · アサシン' },
   ranged: '遠距離', melee: '近接',
   settings: {
     title: '設定', language: '言語',
@@ -378,6 +391,9 @@ const ja: Messages = {
     wall: (s) => `飛翔物を ${s} 秒防ぐ`,
     dash: (n) => `対象を貫いてダッシュ ${n}`,
     airborne: (n) => `${n} · 打ち上げ中の敵が必要`,
+    charge: (a, b) => `長押しでチャージ ${a}→${b}、離して発射`,
+    blast: (r, rad) => `射程 ${r} · 遅れて爆発 半径 ${rad}`,
+    artillery: (n, r) => `${n} 発 · 射程 ${r} · 再発動で発射`,
   },
   hud: {
     goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS`,
@@ -396,7 +412,7 @@ const ja: Messages = {
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max}（敵 ${enemy}）  ·  ${gold} ゴールド`,
     you: 'あなた', enemy: '敵',
   },
-  floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル' },
+  floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル', stunned: 'スタン' },
   status: {
     offline: 'オフライン', disconnected: 'サーバーから切断されました', practice: 'オンライン練習', duel: 'オンラインデュエル',
     room: (id) => `ルーム ${id}`, waiting: '対戦相手を待っています…',
@@ -412,6 +428,8 @@ const ja: Messages = {
         ? v ? 'ファーストブラッド：敵チャンピオンが先に倒れました。' : 'ファーストブラッド：あなたが先に倒れました。'
         : r === 'firstTurret'
           ? v ? '最初のタワー：敵のタワーを破壊しました。' : '最初のタワー：味方のタワーが先に倒れました。'
+          : r === 'forfeit'
+            ? v ? '降参：相手が試合から退出しました。' : '降参：あなたが試合から退出しました。'
           : v ? `先に ${cs} CS：あなたが先に達成しました。` : `先に ${cs} CS：敵が先に達成しました。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs}（敵 ${e}） · ${g} ゴールド`,
   },
@@ -421,14 +439,14 @@ const ja: Messages = {
     matchFound: 'マッチが見つかりました！',
     lockIn: '決定', lockedIn: '決定済み', picking: '選択中…', hidden: 'ロード画面で公開',
     bot: 'ボット', search: '検索', all: 'すべて',
-    cancel: 'キャンセル', loading: 'ロード中', randomNote: '時間切れになると選択中のチャンピオンで決定します。未選択ならランダムです。',
+    cancel: 'キャンセル', loading: 'ロード中', opponent: '練習相手', randomNote: '時間切れになると選択中のチャンピオンで決定します。未選択ならランダムです。',
     chooseSpell: 'サモナースペルを選択',
   },
   names: {
     Wayfinder: 'ウェイファインダー', 'Exiled Blade': '追放の剣', Shadeblade: 'シェイドブレード',
     'Spell Momentum': '魔力の勢い', 'Arcane Bolt': '秘術の矢', 'Rune Orb': 'ルーンオーブ', 'Phase Step': 'フェイズステップ', 'Skyline Barrage': 'スカイライン・バラージ',
     'Prey on the Weak': '弱者狩り', 'Night Star': '夜星', 'Echo Shadow': '残響の影', 'Umbral Slash': '冥影斬', 'Final Mark': '終焉の刻印',
-    "Wanderer's Resolve": '流浪者の決意', 'Gale Thrust': '疾風突き', 'Squall Wall': '突風の壁', 'Drifting Cut': '流れ斬り', 'Final Gale': '終の烈風',
+    "Wanderer's Resolve": '流浪者の決意', 'Gale Thrust': '疾風突き', 'Squall Wall': '突風の壁', 'Drifting Cut': '流れ斬り', 'Final Gale': '終の烈風', 'Arcane Ascendant': '秘術の昇華者', 'Mana Torrent': 'マナの奔流', 'Arc Lance': 'アークランス', 'Eye of Ruin': '破滅の眼', 'Static Orb': 'スタティックオーブ', 'Rite of Ascension': '昇華の儀',
     Flash: 'フラッシュ', Ignite: 'イグナイト', Exhaust: 'イグゾースト', Heal: 'ヒール', Barrier: 'バリア',
   },
 };
@@ -448,7 +466,7 @@ const ko: Messages = {
     noRoom: (code) => `코드 ${code}인 열린 방이 없습니다. 번호를 확인하세요. 방이 가득 찼거나 닫혔을 수 있습니다.`,
     cantConnect: (url) => `${url}에 연결할 수 없습니다. 서버가 실행 중인가요(npm run dev)?`,
   },
-  roles: { wayfinder: '원거리 · 견제', exiledblade: '근접 · 전투형', shadeblade: '근접 · 암살자' },
+  roles: { wayfinder: '원거리 · 견제', exiledblade: '근접 · 전투형', ascendant: '원거리 · 포격 마법사', shadeblade: '근접 · 암살자' },
   ranged: '원거리', melee: '근접',
   settings: {
     title: '설정', language: '언어',
@@ -487,6 +505,9 @@ const ko: Messages = {
     wall: (s) => `투사체 ${s}초 차단`,
     dash: (n) => `대상을 관통해 돌진 ${n}`,
     airborne: (n) => `${n} · 공중에 뜬 적 필요`,
+    charge: (a, b) => `누르고 충전 ${a}→${b}, 떼면 발사`,
+    blast: (r, rad) => `사거리 ${r} · 지연 후 폭발 반경 ${rad}`,
+    artillery: (n, r) => `${n}발 · 사거리 ${r} · 재시전 시 발사`,
   },
   hud: {
     goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}`,
@@ -505,7 +526,7 @@ const ko: Messages = {
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (적 ${enemy})  ·  ${gold} 골드`,
     you: '나', enemy: '적',
   },
-  floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소' },
+  floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소', stunned: '기절' },
   status: {
     offline: '오프라인', disconnected: '서버와 연결이 끊겼습니다', practice: '온라인 연습', duel: '온라인 대결',
     room: (id) => `방 ${id}`, waiting: '상대를 기다리는 중…',
@@ -521,6 +542,8 @@ const ko: Messages = {
         ? v ? '퍼스트 블러드: 적 챔피언이 먼저 쓰러졌습니다.' : '퍼스트 블러드: 당신이 먼저 쓰러졌습니다.'
         : r === 'firstTurret'
           ? v ? '첫 포탑: 적 포탑을 파괴했습니다.' : '첫 포탑: 아군 포탑이 먼저 무너졌습니다.'
+          : r === 'forfeit'
+            ? v ? '기권: 상대가 경기를 떠났습니다.' : '기권: 당신이 경기를 떠났습니다.'
           : v ? `먼저 CS ${cs}: 당신이 먼저 달성했습니다.` : `먼저 CS ${cs}: 적이 먼저 달성했습니다.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (적 ${e}) · ${g} 골드`,
   },
@@ -530,14 +553,14 @@ const ko: Messages = {
     matchFound: '매치를 찾았습니다!',
     lockIn: '확정', lockedIn: '확정됨', picking: '선택 중…', hidden: '로딩 화면에서 공개',
     bot: '봇', search: '검색', all: '전체',
-    cancel: '취소', loading: '로딩 중', randomNote: '시간이 다 되면 선택한 챔피언으로 확정됩니다. 선택하지 않았다면 무작위입니다.',
+    cancel: '취소', loading: '로딩 중', opponent: '연습 상대', randomNote: '시간이 다 되면 선택한 챔피언으로 확정됩니다. 선택하지 않았다면 무작위입니다.',
     chooseSpell: '소환사 주문 선택',
   },
   names: {
     Wayfinder: '길잡이', 'Exiled Blade': '추방된 검', Shadeblade: '그림자 칼날',
     'Spell Momentum': '주문 가속', 'Arcane Bolt': '비전 화살', 'Rune Orb': '룬 구체', 'Phase Step': '위상 걸음', 'Skyline Barrage': '하늘 포격',
     'Prey on the Weak': '약자 사냥', 'Night Star': '밤별', 'Echo Shadow': '메아리 그림자', 'Umbral Slash': '암영 베기', 'Final Mark': '최후의 표식',
-    "Wanderer's Resolve": '방랑자의 결의', 'Gale Thrust': '질풍 찌르기', 'Squall Wall': '돌풍 장벽', 'Drifting Cut': '유랑 베기', 'Final Gale': '최후의 질풍',
+    "Wanderer's Resolve": '방랑자의 결의', 'Gale Thrust': '질풍 찌르기', 'Squall Wall': '돌풍 장벽', 'Drifting Cut': '유랑 베기', 'Final Gale': '최후의 질풍', 'Arcane Ascendant': '비전 승천자', 'Mana Torrent': '마나 격류', 'Arc Lance': '비전 창', 'Eye of Ruin': '파멸의 눈', 'Static Orb': '정전기 구체', 'Rite of Ascension': '승천 의식',
     Flash: '점멸', Ignite: '점화', Exhaust: '탈진', Heal: '회복', Barrier: '방어막',
   },
 };

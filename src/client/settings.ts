@@ -1,6 +1,6 @@
 import { parseSummoners } from '../net/protocol';
 import { detectLanguage, isLang, type Lang } from './i18n';
-import { ABILITY_SLOTS, DEFAULT_SUMMONERS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { ABILITY_SLOTS, DEFAULT_SUMMONERS, PLAYABLE, WAYFINDER, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
 
 /**
  * LoL's three cast modes:
@@ -33,6 +33,8 @@ export interface Settings {
   attackMoveOnCursor: boolean;
   /** Summoner spells on D and F, as last picked in champion select; always two different ones. */
   summoners: Record<SummonerSlot, SummonerId>;
+  /** The champion the practice bot plays, as last picked in champion select. */
+  practiceOpponent: string;
 }
 
 export type CameraLockMode = 'perSide' | 'fixed';
@@ -48,6 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoAttack: true,
   attackMoveOnCursor: false,
   summoners: { ...DEFAULT_SUMMONERS },
+  practiceOpponent: WAYFINDER.id,
 };
 
 const isCastMode = (v: unknown): v is CastMode => CAST_MODES.some((m) => m.value === v);
@@ -82,6 +85,7 @@ export function loadSettings(): Settings {
     autoAttack: flag('autoAttack'),
     attackMoveOnCursor: flag('attackMoveOnCursor'),
     summoners: parseSummoners(saved.summoners),
+    practiceOpponent: PLAYABLE.some((c) => c.id === saved.practiceOpponent) ? saved.practiceOpponent! : DEFAULT_SETTINGS.practiceOpponent,
   };
 }
 

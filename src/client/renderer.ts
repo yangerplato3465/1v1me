@@ -17,8 +17,12 @@ import {
 import { MISSILE_HEIGHT, atRank } from '../sim/defs';
 import { add, angleOf, dist, normalize, scale, sub, type Vec } from '../sim/math';
 import {
+  chargedRange,
+  chargingOf,
   isAirborne,
   isChampion,
+  isStunned,
+  riteOf,
   isMinion,
   isStructure,
   shieldOf,
@@ -29,12 +33,13 @@ import {
   type SimEvent,
   type Unit,
   type WindWall,
+  type Zone,
 } from '../sim/world';
 import type { Camera } from './camera';
 import type { Controls, MarkerKind } from './controls';
 import { barOrder, makeBar, type UnitBar } from './overlay';
 import { buildMap, type MapScene } from './three/map';
-import { MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
+import { ARCANE_COLOR, MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
 import { ChampionModel, MinionModel, TurretModel, championLook, shadowLook, type UnitModel } from './three/models';
 import { GLTF_CHAMPIONS, GltfChampionModel, loadChampionModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
@@ -62,6 +67,8 @@ const TURRET_RING_NOTICE = 450;
 /** Auto-attacks and bolts fly at about chest height. */
 const ATTACK_HEIGHT = 90;
 const BACKGROUND = 0x0d1a12;
+const BEAM_SECONDS = 0.45;
+const STUN_COLOR = 0xffe066;
 
 interface ClickMarker {
   pos: Vec;
@@ -83,6 +90,15 @@ interface SlashRing {
 }
 
 interface Thrust {
+  pos: Vec;
+  dir: Vec;
+  range: number;
+  width: number;
+  age: number;
+}
+
+interface Beam {
+  unitId: number;
   pos: Vec;
   dir: Vec;
   range: number;
@@ -124,6 +140,7 @@ export class Renderer {
   private readonly missiles = new Map<number, MissileView>();
   private readonly wallMeshes = new Map<number, Mesh>();
   private thrusts: Thrust[] = [];
+  private beams: Beam[] = [];
   /** Screen-space overlay layers. */
   private readonly bars = new Container();
   private readonly air = new Graphics();
@@ -234,6 +251,23 @@ export class Renderer {
       case 'slash': {
         const u = this.world.units.get(ev.unitId);
         this.slashes.push({ pos: ev.pos, radius: ev.radius, color: u ? teamLight(u.team) : COLORS.text, age: 0 });
+        break;
+      }
+      case 'beam':
+        this.beams.push({ unitId: ev.unitId, pos: ev.pos, dir: ev.dir, range: ev.range, width: ev.width, age: 0 });
+        break;
+      case 'zoneBurst':
+        this.slashes.push({ pos: ev.pos, radius: ev.radius, color: ev.kind === 'rite' ? ARCANE_COLOR : 0x9fe2ff, age: 0 });
+        this.sparks.push({ pos: ev.pos, color: ARCANE_COLOR, age: 0 });
+        break;
+      case 'stunned': {
+        const u = this.world.units.get(ev.unitId);
+        if (u && isChampion(u)) this.float(t().floats.stunned, u.pos, STUN_COLOR, 22);
+        break;
+      }
+      case 'manaSurge': {
+        const u = this.world.units.get(ev.unitId);
+        if (u && ev.unitId === this.playerId) this.float(`+${Math.round(ev.amount)}`, u.pos, ARCANE_COLOR, 18);
         break;
       }
       case 'thrust':
@@ -364,7 +398,14 @@ export class Renderer {
       if (shieldOf(u) > 0) g.disc(p, u.def.radius + 4, SUMMONER_COLORS.barrier, 0.15).ring(p, u.def.radius + 4, 6, SUMMONER_COLORS.barrier, 0.85);
       if (u.statuses.some((st) => st.kind === 'slow')) g.disc(p, u.def.radius + 2, SLOW_COLOR, 0.18);
       if (isAirborne(u)) g.ring(p, u.def.radius + 10 + pulse * 4, 6, WIND_COLOR, 0.8);
+      if (isStunned(u)) g.ring(p, u.def.radius + 12 + pulse * 3, 7, STUN_COLOR, 0.85);
+      // Gathering power: a charging beam or an artillery channel glows at the caster's feet.
+      if (chargingOf(u)) g.disc(p, u.def.radius + 20, ARCANE_COLOR, 0.12 + 0.1 * pulse).ring(p, u.def.radius + 20, 5, ARCANE_COLOR, 0.8);
+      if (riteOf(u)) g.disc(p, u.def.radius + 60, ARCANE_COLOR, 0.15).ring(p, u.def.radius + 60 + pulse * 6, 8, ARCANE_COLOR, 0.9);
     }
+
+    // Blasts on their way down: both teams see where they will land, filling up until they do.
+    for (const z of this.world.zones) this.drawZone(g, z);
 
     // Each skillshot's shadow on the floor, as wide as it hits: where it really is, under the
     // glowing missile. Dodge the shadow, not the glow.
@@ -383,7 +424,29 @@ export class Renderer {
       const mouse = this.controls.mouseWorld;
       const dir = normalize(sub(mouse, pp));
       const color = slot === 'R' ? ULT_COLOR : 0x5fb8ff;
-      if (aimed?.kind === 'skillshot' && (dir.x !== 0 || dir.y !== 0)) {
+      const charge = chargingOf(player);
+      const chargeAbility = charge && player.def.abilities[charge.slot];
+      const rite = riteOf(player);
+      const riteAbility = rite && player.def.abilities[rite.slot];
+      if (chargeAbility?.kind === 'arcanopulse' && (dir.x !== 0 || dir.y !== 0)) {
+        // The beam grows with the charge, up to its full length (outlined).
+        drawLane(g, pp, dir, chargeAbility.maxRange, chargeAbility.width, ARCANE_COLOR, 0.04, 0.3);
+        drawLane(g, pp, dir, chargedRange(player, chargeAbility), chargeAbility.width, ARCANE_COLOR, 0.25, 0.95);
+      } else if (riteAbility?.kind === 'rite') {
+        const offset = sub(mouse, pp);
+        const d = Math.hypot(offset.x, offset.y);
+        const at = d > riteAbility.range ? add(pp, scale(offset, riteAbility.range / d)) : mouse;
+        const ready = rite!.nextShotIn <= 0;
+        g.disc(at, riteAbility.radius, ARCANE_COLOR, ready ? 0.18 : 0.06).ring(at, riteAbility.radius, 6, ARCANE_COLOR, ready ? 0.95 : 0.4);
+      } else if (aimed?.kind === 'eye') {
+        const offset = sub(mouse, pp);
+        const d = Math.hypot(offset.x, offset.y);
+        const at = d > aimed.range ? add(pp, scale(offset, aimed.range / d)) : mouse;
+        g.ring(pp, aimed.range, 5, color, 0.5);
+        g.disc(at, aimed.radius, color, 0.12).ring(at, aimed.radius, 5, color, 0.85).ring(at, aimed.centerRadius, 4, color, 0.6);
+      } else if (aimed?.kind === 'rite') {
+        g.ring(pp, Math.min(aimed.range, 2400), 6, ULT_COLOR, 0.35);
+      } else if (aimed?.kind === 'skillshot' && (dir.x !== 0 || dir.y !== 0)) {
         drawLane(g, pp, dir, aimed.range, aimed.width, color, 0.22, 0.9);
         for (const sh of mimicking) {
           const sp = shadowPos(sh);
@@ -454,6 +517,12 @@ export class Renderer {
       }
     }
 
+    this.beams = this.beams.filter((b) => (b.age += dt) < BEAM_SECONDS);
+    for (const b of this.beams) {
+      const k = b.age / BEAM_SECONDS;
+      drawLane(g, b.pos, b.dir, b.range, b.width * (1 + 0.3 * k), ARCANE_COLOR, 0.5 * (1 - k), 0.95 * (1 - k));
+    }
+
     this.thrusts = this.thrusts.filter((t) => (t.age += dt) < THRUST_SECONDS);
     for (const t of this.thrusts) {
       const k = t.age / THRUST_SECONDS;
@@ -488,6 +557,14 @@ export class Renderer {
   }
 
   // --- units --------------------------------------------------------------
+
+  /** A blast's landing spot: an outline, and a fill that grows as it nears. */
+  private drawZone(g: GroundPainter, z: Zone): void {
+    const k = 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total);
+    const color = z.kind === 'rite' ? ARCANE_COLOR : 0x9fe2ff;
+    g.disc(z.pos, z.radius * k, color, 0.25).ring(z.pos, z.radius, 6, color, 0.9);
+    if (z.centerRadius > 0) g.ring(z.pos, z.centerRadius, 4, color, 0.6);
+  }
 
   private drawUnits(renderPos: RenderPos, dt: number): void {
     for (const [id, model] of this.models) {
@@ -636,6 +713,15 @@ export class Renderer {
         .stroke({ width: (onMe ? 4 : 2) * z, color: onMe ? COLORS.red : teamLight(t.team), alpha: onMe ? 0.85 : 0.35 });
     }
 
+    // Charged beams: a bright line from the caster's hands to the end of the lane.
+    for (const b of this.beams) {
+      const k = b.age / BEAM_SECONDS;
+      const from = this.camera.worldToScreen(b.pos, ATTACK_HEIGHT + 30);
+      const to = this.camera.worldToScreen(add(b.pos, scale(b.dir, b.range)), ATTACK_HEIGHT);
+      g.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ width: b.width * 0.5 * z * (1 - k), color: ARCANE_COLOR, alpha: 0.55 * (1 - k) });
+      g.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ width: b.width * 0.15 * z * (1 - k) + 1, color: 0xffffff, alpha: 1 - k });
+    }
+
     this.sparks = this.sparks.filter((sp) => (sp.age += dt) < SPARK_SECONDS);
     for (const sp of this.sparks) {
       const t = sp.age / SPARK_SECONDS;
@@ -681,6 +767,7 @@ function missileLook(p: Projectile, owner: Unit | undefined): MissileLook {
     return p.source === 'attack' ? 'attack' : 'bolt';
   }
   if (p.knockup) return 'tornado';
+  if (p.stun) return 'shock';
   if (p.slot === 'W' && owner?.def.id === 'wayfinder') return 'orb';
   if (p.slot === 'R') return 'barrage';
   if (owner?.def.id === 'shadeblade' || p.fromShadow) return 'shuriken';
