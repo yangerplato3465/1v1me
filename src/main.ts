@@ -5,6 +5,7 @@ import { Controls } from './client/controls';
 import { showEndScreen } from './client/endScreen';
 import { setupFullscreenButton } from './client/fullscreen';
 import { Hud } from './client/hud';
+import { ItemPicker } from './client/itemPicker';
 import { OfflineLobby } from './client/offline';
 import { ChampSelectScreen } from './client/champSelectScreen';
 import { OnlineSession, defaultServerUrl } from './client/online';
@@ -77,6 +78,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   const renderer = new Renderer(gl, app.stage, session.view, camera, controls, session.playerId);
   const hud = new Hud((slot) => session.send({ type: 'levelUp', slot }));
   app.stage.addChild(hud.root);
+  // The match opens with the starting-item pick; the game runs behind it.
+  const itemPicker = new ItemPicker(session.view, session.playerId, (cmd) => session.send(cmd));
 
   let kills = 0;
   let deaths = 0;
@@ -113,6 +116,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       }
       if (ev.type === 'gameOver' && !over) {
         over = true;
+        itemPicker.destroy();
         const myTeam = session.view.units.get(session.playerId)?.team;
         showEndScreen(ev.winner === myTeam, ev.reason, { kills, deaths, cs, enemyCs: enemyCs(), gold });
       }
@@ -139,6 +143,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       (sh) => session.shadowPos(sh),
       dt,
     );
+    itemPicker.update();
     hud.root.visible = !!player;
     if (player) {
       hud.update(app.screen.width, app.screen.height, player, session.view.isAlive(player), {

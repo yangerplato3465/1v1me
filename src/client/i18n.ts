@@ -34,18 +34,17 @@ type Resource = 'mana' | 'energy' | 'flow';
 export interface Messages {
   menu: {
     champion: string;
-    duel: string; duelSub: string;
-    create: string; createSub: string;
+    duel: string;
+    create: string;
     roomCode: string; roomCodeLabel: string; join: string;
-    practice: string; practiceSub: string;
-    offline: string; offlineSub: string;
+    practice: string;
+    offline: string;
     settings: string;
     fullscreen: string; exitFullscreen: string;
     joinNeedsCode: string; connecting: string;
     noRoom: (code: string) => string;
     cantConnect: (url: string) => string;
   };
-  roles: Record<string, string>;
   ranged: string; melee: string;
   settings: {
     title: string; language: string;
@@ -61,34 +60,10 @@ export interface Messages {
   castModes: Record<'quick' | 'quickIndicator' | 'normal', { label: string; hint: string }>;
   summonerBlurbs: Record<SummonerId, string>;
   resources: Record<Resource, string>;
-  reach: {
-    global: string;
-    range: (n: number) => string;
-    blink: (n: number) => string;
-    shadow: (n: number) => string;
-    radius: (n: number) => string;
-    targeted: (n: number) => string;
-    thrust: (n: number, tornado: number) => string;
-    wall: (s: number) => string;
-    dash: (n: number) => string;
-    airborne: (n: number) => string;
-    charge: (min: number, max: number) => string;
-    blast: (range: number, radius: number) => string;
-    artillery: (shots: string, range: number) => string;
-    recastDash: (n: number) => string;
-    guard: (n: number) => string;
-    stomp: (n: number) => string;
-    kick: (n: number, knock: number) => string;
-  };
   hud: {
     goal: (cs: number) => string;
     skillPoints: (n: number) => string;
-    rank: (n: number) => string;
-    notLearned: string;
     shieldReady: string;
-    dead: string; windup: string; backswing: string; ready: string;
-    whirlwindReady: string;
-    autoAttack: string;
     info: (fps: number, hz: number, locked: boolean) => string;
     score: (kills: number, deaths: number) => string;
     farm: (cs: number, max: number, enemy: number, gold: number) => string;
@@ -106,6 +81,16 @@ export interface Messages {
     reason: (victory: boolean, reason: WinReason, cs: number) => string;
     stats: (k: number, d: number, cs: number, enemyCs: number, gold: number) => string;
   };
+  /** The starting-item pick at the start of a match. */
+  items: {
+    choose: string; note: string; suggested: string;
+    stats: {
+      attackDamage: (n: number) => string; abilityPower: (n: number) => string; health: (n: number) => string;
+      abilityHaste: (n: number) => string; lifeSteal: (pct: number) => string;
+    };
+    /** Passive text by item id. */
+    passives: Record<string, string>;
+  };
   /** Champion select and the loading screen. */
   cs: {
     choose: string; blindPick: string;
@@ -122,11 +107,11 @@ export interface Messages {
 const en: Messages = {
   menu: {
     champion: 'Champion',
-    duel: 'Find a duel', duelSub: 'Online 1v1 — open two tabs to test',
-    create: 'Create a room', createSub: 'Get a 4-digit code to share with a friend',
+    duel: 'Find a duel',
+    create: 'Create a room',
     roomCode: 'Room code', roomCodeLabel: '4-digit room code', join: 'Join',
-    practice: 'Online practice', practiceSub: 'You vs the bot, on the server',
-    offline: 'Offline practice', offlineSub: 'No server needed',
+    practice: 'Online practice',
+    offline: 'Offline practice',
     settings: 'Settings',
     fullscreen: 'Full screen', exitFullscreen: 'Exit full screen',
     joinNeedsCode: 'Type the 4-digit room code your friend sees.',
@@ -134,7 +119,6 @@ const en: Messages = {
     noRoom: (code) => `No open room with code ${code}. Check the number; the room may be full or closed.`,
     cantConnect: (url) => `Could not connect to ${url}. Is the server running (npm run dev)?`,
   },
-  roles: { wayfinder: 'Ranged · poke', exiledblade: 'Melee · skirmisher', ascendant: 'Ranged · artillery mage', veiledfist: 'Melee · fighter', shadeblade: 'Melee · assassin' },
   ranged: 'Ranged', melee: 'Melee',
   settings: {
     title: 'Settings', language: 'Language',
@@ -162,37 +146,10 @@ const en: Messages = {
     barrier: 'shield by level for 2.5 s',
   },
   resources: { mana: 'mana', energy: 'energy', flow: 'Flow' },
-  reach: {
-    global: 'global',
-    range: (n) => `${n} range`,
-    blink: (n) => `${n} blink`,
-    shadow: (n) => `${n} shadow · recast to swap`,
-    radius: (n) => `${n} radius`,
-    targeted: (n) => `${n} targeted · recast to swap`,
-    thrust: (n, t) => `${n} thrust · 3rd: ${t} whirlwind`,
-    wall: (s) => `blocks missiles ${s} s`,
-    dash: (n) => `${n} dash through a target`,
-    airborne: (n) => `${n} · needs an airborne enemy`,
-    charge: (a, b) => `hold to charge ${a}→${b}, release to fire`,
-    blast: (r, rad) => `${r} range · ${rad} blast after a delay`,
-    artillery: (n, r) => `${n} shots · ${r} range · recast to fire`,
-    recastDash: (n) => `${n} range · recast: dash to the mark`,
-    guard: (n) => `dash ${n} to an ally (or self) · recast: omnivamp`,
-    stomp: (n) => `${n} radius · recast: slow marked`,
-    kick: (n, k) => `${n} range · kicks ${k} away`,
-  },
   hud: {
     goal: (cs) => `Win: first blood · first turret · first to ${cs} CS`,
     skillPoints: (n) => `${n} skill point${n > 1 ? 's' : ''} to spend`,
-    rank: (n) => `rank ${n}`,
-    notLearned: 'not learned',
     shieldReady: 'shield ready',
-    dead: 'dead',
-    windup: 'WINDUP · moving now cancels the attack',
-    backswing: 'BACKSWING · free to move (orb-walk)',
-    ready: 'READY',
-    whirlwindReady: 'WHIRLWIND READY',
-    autoAttack: 'Auto attack',
     info: (fps, hz, locked) => `${fps} fps · sim ${hz} Hz · camera ${locked ? 'locked' : 'free'}`,
     score: (k, d) => `You ${k}  —  ${d} Enemy`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (enemy ${enemy})  ·  ${gold} gold`,
@@ -219,6 +176,17 @@ const en: Messages = {
           : v ? `First to ${cs} CS: you got there first.` : `First to ${cs} CS: the enemy got there first.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (enemy ${e}) · ${g} gold`,
   },
+  items: {
+    choose: 'Choose your starting item', note: 'One Guardian item, as on the Howling Abyss. The match is already on.', suggested: 'Suggested',
+    stats: {
+      attackDamage: (n) => `+${n} Attack Damage`, abilityPower: (n) => `+${n} Ability Power`, health: (n) => `+${n} Health`,
+      abilityHaste: (n) => `+${n} Ability Haste`, lifeSteal: (p) => `+${p}% Life Steal`,
+    },
+    passives: {
+      guardiansOrb: 'Recovery: restores 10 mana every 5 s (champions without mana: 15 health).',
+      guardiansHorn: 'Recovery: restores 20 health every 5 s. Undaunted: blocks 15 damage from each champion attack or ability.',
+    },
+  },
   cs: {
     choose: 'CHOOSE YOUR CHAMPION!', blindPick: 'BLIND PICK',
     findingMatch: 'FINDING MATCH', waitingFriend: 'WAITING FOR YOUR FRIEND',
@@ -234,11 +202,11 @@ const en: Messages = {
 const zhTW: Messages = {
   menu: {
     champion: '英雄',
-    duel: '尋找對決', duelSub: '線上 1v1 — 開兩個分頁即可測試',
-    create: '建立房間', createSub: '取得 4 位數代碼分享給朋友',
+    duel: '尋找對決',
+    create: '建立房間',
     roomCode: '房間代碼', roomCodeLabel: '4 位數房間代碼', join: '加入',
-    practice: '線上練習', practiceSub: '在伺服器上與電腦對戰',
-    offline: '離線練習', offlineSub: '不需要伺服器',
+    practice: '線上練習',
+    offline: '離線練習',
     settings: '設定',
     fullscreen: '全螢幕', exitFullscreen: '離開全螢幕',
     joinNeedsCode: '請輸入朋友畫面上的 4 位數房間代碼。',
@@ -246,7 +214,6 @@ const zhTW: Messages = {
     noRoom: (code) => `找不到代碼為 ${code} 的房間。請確認號碼；房間可能已滿或已關閉。`,
     cantConnect: (url) => `無法連線到 ${url}。伺服器有在執行嗎（npm run dev）？`,
   },
-  roles: { wayfinder: '遠程 · 消耗', exiledblade: '近戰 · 遊擊', ascendant: '遠程 · 砲台法師', veiledfist: '近戰 · 鬥士', shadeblade: '近戰 · 刺客' },
   ranged: '遠程', melee: '近戰',
   settings: {
     title: '設定', language: '語言',
@@ -274,37 +241,10 @@ const zhTW: Messages = {
     barrier: '依等級獲得護盾，持續 2.5 秒',
   },
   resources: { mana: '魔力', energy: '能量', flow: '劍意' },
-  reach: {
-    global: '全圖',
-    range: (n) => `射程 ${n}`,
-    blink: (n) => `瞬移 ${n}`,
-    shadow: (n) => `影子 ${n} · 再次施放可交換位置`,
-    radius: (n) => `半徑 ${n}`,
-    targeted: (n) => `指定目標 ${n} · 再次施放可交換位置`,
-    thrust: (n, t) => `突刺 ${n} · 第三段：旋風 ${t}`,
-    wall: (s) => `阻擋飛行物 ${s} 秒`,
-    dash: (n) => `穿過目標衝刺 ${n}`,
-    airborne: (n) => `${n} · 需要被擊飛的敵人`,
-    charge: (a, b) => `按住蓄力 ${a}→${b}，放開發射`,
-    blast: (r, rad) => `射程 ${r} · 延遲後爆炸 半徑 ${rad}`,
-    artillery: (n, r) => `${n} 發 · 射程 ${r} · 再次施放發射`,
-    recastDash: (n) => `射程 ${n} · 再次施放：衝向標記`,
-    guard: (n) => `衝向 ${n} 內的友軍（或自身） · 再次施放：全能吸血`,
-    stomp: (n) => `半徑 ${n} · 再次施放：緩速被標記者`,
-    kick: (n, k) => `射程 ${n} · 踢飛 ${k}`,
-  },
   hud: {
     goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀`,
     skillPoints: (n) => `${n} 點技能點可用`,
-    rank: (n) => `等級 ${n}`,
-    notLearned: '尚未學習',
     shieldReady: '護盾就緒',
-    dead: '陣亡',
-    windup: '前搖 · 現在移動會取消攻擊',
-    backswing: '後搖 · 可以移動（走 A）',
-    ready: '就緒',
-    whirlwindReady: '旋風就緒',
-    autoAttack: '普通攻擊',
     info: (fps, hz, locked) => `${fps} fps · 模擬 ${hz} Hz · 鏡頭${locked ? '鎖定' : '自由'}`,
     score: (k, d) => `我方 ${k}  —  ${d} 敵方`,
     farm: (cs, max, enemy, gold) => `補刀 ${cs}/${max}（敵方 ${enemy}）  ·  ${gold} 金幣`,
@@ -331,6 +271,17 @@ const zhTW: Messages = {
           : v ? `率先 ${cs} 補刀：你先達成了。` : `率先 ${cs} 補刀：敵方先達成了。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · 補刀 ${cs}（敵方 ${e}） · ${g} 金幣`,
   },
+  items: {
+    choose: '選擇你的起始裝備', note: '如同嚎哭深淵，選一件守護者裝備。對戰已經開始。', suggested: '推薦',
+    stats: {
+      attackDamage: (n) => `+${n} 攻擊力`, abilityPower: (n) => `+${n} 魔法攻擊`, health: (n) => `+${n} 生命`,
+      abilityHaste: (n) => `+${n} 技能加速`, lifeSteal: (p) => `+${p}% 物理吸血`,
+    },
+    passives: {
+      guardiansOrb: '恢復：每 5 秒回復 10 魔力（無魔力英雄：回復 15 生命）。',
+      guardiansHorn: '恢復：每 5 秒回復 20 生命。無畏：每次英雄普攻或技能減免 15 傷害。',
+    },
+  },
   cs: {
     choose: '選擇你的英雄！', blindPick: '盲選模式',
     findingMatch: '正在尋找對戰', waitingFriend: '等待朋友加入',
@@ -344,7 +295,7 @@ const zhTW: Messages = {
     Wayfinder: '尋路者', 'Exiled Blade': '流放之刃', Shadeblade: '影刃',
     'Spell Momentum': '法術動能', 'Arcane Bolt': '奧術飛彈', 'Rune Orb': '符文寶珠', 'Phase Step': '相位步', 'Skyline Barrage': '天際彈幕',
     'Prey on the Weak': '弱肉強食', 'Night Star': '夜星', 'Echo Shadow': '回聲之影', 'Umbral Slash': '冥影斬', 'Final Mark': '終結印記',
-    "Wanderer's Resolve": '浪人之心', 'Gale Thrust': '疾風突刺', 'Squall Wall': '狂風之牆', 'Drifting Cut': '流風斬', 'Final Gale': '終焉之風', 'Arcane Ascendant': '奧術飛昇者', 'Veiled Fist': '蒙眼拳師', 'Momentum': '連擊', 'Echo Strike': '回音擊', 'Guardian Leap': '守護之躍', 'Thunder Stomp': '雷霆踏', 'Serpent Kick': '蛟龍踢', 'Mana Torrent': '法力湧泉', 'Arc Lance': '奧術長槍', 'Eye of Ruin': '毀滅之眼', 'Static Orb': '靜電寶珠', 'Rite of Ascension': '飛昇儀式',
+    "Wanderer's Resolve": '浪人之心', 'Gale Thrust': '疾風突刺', 'Squall Wall': '狂風之牆', 'Drifting Cut': '流風斬', 'Final Gale': '終焉之風', 'Arcane Ascendant': '奧術飛昇者', 'Veiled Fist': '蒙眼拳師', "Guardian's Blade": '守護者之刃', "Guardian's Hammer": '守護者之錘', "Guardian's Orb": '守護者之球', "Guardian's Horn": '守護者之角', 'Momentum': '連擊', 'Echo Strike': '回音擊', 'Guardian Leap': '守護之躍', 'Thunder Stomp': '雷霆踏', 'Serpent Kick': '蛟龍踢', 'Mana Torrent': '法力湧泉', 'Arc Lance': '奧術長槍', 'Eye of Ruin': '毀滅之眼', 'Static Orb': '靜電寶珠', 'Rite of Ascension': '飛昇儀式',
     Flash: '閃現', Ignite: '點燃', Exhaust: '虛弱', Heal: '治癒術', Barrier: '光盾',
   },
 };
@@ -352,11 +303,11 @@ const zhTW: Messages = {
 const ja: Messages = {
   menu: {
     champion: 'チャンピオン',
-    duel: 'デュエルを探す', duelSub: 'オンライン 1v1 — タブを2つ開いてテスト',
-    create: 'ルームを作成', createSub: '4桁のコードを友達に共有',
+    duel: 'デュエルを探す',
+    create: 'ルームを作成',
     roomCode: 'ルームコード', roomCodeLabel: '4桁のルームコード', join: '参加',
-    practice: 'オンライン練習', practiceSub: 'サーバー上でボットと対戦',
-    offline: 'オフライン練習', offlineSub: 'サーバー不要',
+    practice: 'オンライン練習',
+    offline: 'オフライン練習',
     settings: '設定',
     fullscreen: '全画面', exitFullscreen: '全画面を終了',
     joinNeedsCode: '友達の画面に表示されている4桁のルームコードを入力してください。',
@@ -364,7 +315,6 @@ const ja: Messages = {
     noRoom: (code) => `コード ${code} の空きルームがありません。番号を確認してください。満員か閉じられた可能性があります。`,
     cantConnect: (url) => `${url} に接続できません。サーバーは起動していますか（npm run dev）？`,
   },
-  roles: { wayfinder: '遠距離 · ポーク', exiledblade: '近接 · スカーミッシャー', ascendant: '遠距離 · 砲台メイジ', veiledfist: '近接 · ファイター', shadeblade: '近接 · アサシン' },
   ranged: '遠距離', melee: '近接',
   settings: {
     title: '設定', language: '言語',
@@ -392,37 +342,10 @@ const ja: Messages = {
     barrier: 'レベルに応じたシールドを 2.5 秒',
   },
   resources: { mana: 'マナ', energy: '気', flow: 'フロー' },
-  reach: {
-    global: 'グローバル',
-    range: (n) => `射程 ${n}`,
-    blink: (n) => `ブリンク ${n}`,
-    shadow: (n) => `影 ${n} · 再発動で入れ替え`,
-    radius: (n) => `半径 ${n}`,
-    targeted: (n) => `対象指定 ${n} · 再発動で入れ替え`,
-    thrust: (n, t) => `突き ${n} · 3回目：竜巻 ${t}`,
-    wall: (s) => `飛翔物を ${s} 秒防ぐ`,
-    dash: (n) => `対象を貫いてダッシュ ${n}`,
-    airborne: (n) => `${n} · 打ち上げ中の敵が必要`,
-    charge: (a, b) => `長押しでチャージ ${a}→${b}、離して発射`,
-    blast: (r, rad) => `射程 ${r} · 遅れて爆発 半径 ${rad}`,
-    artillery: (n, r) => `${n} 発 · 射程 ${r} · 再発動で発射`,
-    recastDash: (n) => `射程 ${n} · 再発動：マークへ突進`,
-    guard: (n) => `${n} 内の味方（または自分）へ突進 · 再発動：オムニヴァンプ`,
-    stomp: (n) => `半径 ${n} · 再発動：マークした敵にスロウ`,
-    kick: (n, k) => `射程 ${n} · ${k} 蹴り飛ばす`,
-  },
   hud: {
     goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS`,
     skillPoints: (n) => `スキルポイント ${n}`,
-    rank: (n) => `ランク ${n}`,
-    notLearned: '未習得',
     shieldReady: 'シールド準備完了',
-    dead: '死亡',
-    windup: 'ワインドアップ · 今動くと攻撃がキャンセル',
-    backswing: 'バックスイング · 移動可能（オーブウォーク）',
-    ready: '準備完了',
-    whirlwindReady: '竜巻 準備完了',
-    autoAttack: '通常攻撃',
     info: (fps, hz, locked) => `${fps} fps · シム ${hz} Hz · カメラ${locked ? 'ロック' : 'フリー'}`,
     score: (k, d) => `味方 ${k}  —  ${d} 敵`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max}（敵 ${enemy}）  ·  ${gold} ゴールド`,
@@ -449,6 +372,17 @@ const ja: Messages = {
           : v ? `先に ${cs} CS：あなたが先に達成しました。` : `先に ${cs} CS：敵が先に達成しました。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs}（敵 ${e}） · ${g} ゴールド`,
   },
+  items: {
+    choose: '開始アイテムを選択', note: 'ハウリングアビスと同じく、ガーディアンアイテムを 1 つ。試合はもう始まっています。', suggested: 'おすすめ',
+    stats: {
+      attackDamage: (n) => `+${n} 攻撃力`, abilityPower: (n) => `+${n} 魔力`, health: (n) => `+${n} 体力`,
+      abilityHaste: (n) => `+${n} スキルヘイスト`, lifeSteal: (p) => `+${p}% ライフスティール`,
+    },
+    passives: {
+      guardiansOrb: '回復：5 秒ごとにマナを 10 回復（マナのないチャンピオンは体力 15）。',
+      guardiansHorn: '回復：5 秒ごとに体力を 20 回復。不屈：チャンピオンの通常攻撃とスキルのダメージを 15 軽減。',
+    },
+  },
   cs: {
     choose: 'チャンピオンを選択してください！', blindPick: 'ブラインドピック',
     findingMatch: 'マッチを検索中', waitingFriend: '友達を待っています',
@@ -462,7 +396,7 @@ const ja: Messages = {
     Wayfinder: 'ウェイファインダー', 'Exiled Blade': '追放の剣', Shadeblade: 'シェイドブレード',
     'Spell Momentum': '魔力の勢い', 'Arcane Bolt': '秘術の矢', 'Rune Orb': 'ルーンオーブ', 'Phase Step': 'フェイズステップ', 'Skyline Barrage': 'スカイライン・バラージ',
     'Prey on the Weak': '弱者狩り', 'Night Star': '夜星', 'Echo Shadow': '残響の影', 'Umbral Slash': '冥影斬', 'Final Mark': '終焉の刻印',
-    "Wanderer's Resolve": '流浪者の決意', 'Gale Thrust': '疾風突き', 'Squall Wall': '突風の壁', 'Drifting Cut': '流れ斬り', 'Final Gale': '終の烈風', 'Arcane Ascendant': '秘術の昇華者', 'Veiled Fist': '覆面の拳士', 'Momentum': '連撃', 'Echo Strike': '残響撃', 'Guardian Leap': '守護の跳躍', 'Thunder Stomp': '雷踏', 'Serpent Kick': '蛟龍蹴', 'Mana Torrent': 'マナの奔流', 'Arc Lance': 'アークランス', 'Eye of Ruin': '破滅の眼', 'Static Orb': 'スタティックオーブ', 'Rite of Ascension': '昇華の儀',
+    "Wanderer's Resolve": '流浪者の決意', 'Gale Thrust': '疾風突き', 'Squall Wall': '突風の壁', 'Drifting Cut': '流れ斬り', 'Final Gale': '終の烈風', 'Arcane Ascendant': '秘術の昇華者', 'Veiled Fist': '覆面の拳士', "Guardian's Blade": 'ガーディアンブレード', "Guardian's Hammer": 'ガーディアンハンマー', "Guardian's Orb": 'ガーディアンオーブ', "Guardian's Horn": 'ガーディアンホーン', 'Momentum': '連撃', 'Echo Strike': '残響撃', 'Guardian Leap': '守護の跳躍', 'Thunder Stomp': '雷踏', 'Serpent Kick': '蛟龍蹴', 'Mana Torrent': 'マナの奔流', 'Arc Lance': 'アークランス', 'Eye of Ruin': '破滅の眼', 'Static Orb': 'スタティックオーブ', 'Rite of Ascension': '昇華の儀',
     Flash: 'フラッシュ', Ignite: 'イグナイト', Exhaust: 'イグゾースト', Heal: 'ヒール', Barrier: 'バリア',
   },
 };
@@ -470,11 +404,11 @@ const ja: Messages = {
 const ko: Messages = {
   menu: {
     champion: '챔피언',
-    duel: '대결 찾기', duelSub: '온라인 1v1 — 탭 두 개로 테스트',
-    create: '방 만들기', createSub: '친구에게 공유할 4자리 코드 받기',
+    duel: '대결 찾기',
+    create: '방 만들기',
     roomCode: '방 코드', roomCodeLabel: '4자리 방 코드', join: '참가',
-    practice: '온라인 연습', practiceSub: '서버에서 봇과 대전',
-    offline: '오프라인 연습', offlineSub: '서버 필요 없음',
+    practice: '온라인 연습',
+    offline: '오프라인 연습',
     settings: '설정',
     fullscreen: '전체 화면', exitFullscreen: '전체 화면 종료',
     joinNeedsCode: '친구 화면에 보이는 4자리 방 코드를 입력하세요.',
@@ -482,7 +416,6 @@ const ko: Messages = {
     noRoom: (code) => `코드 ${code}인 열린 방이 없습니다. 번호를 확인하세요. 방이 가득 찼거나 닫혔을 수 있습니다.`,
     cantConnect: (url) => `${url}에 연결할 수 없습니다. 서버가 실행 중인가요(npm run dev)?`,
   },
-  roles: { wayfinder: '원거리 · 견제', exiledblade: '근접 · 전투형', ascendant: '원거리 · 포격 마법사', veiledfist: '근접 · 전사', shadeblade: '근접 · 암살자' },
   ranged: '원거리', melee: '근접',
   settings: {
     title: '설정', language: '언어',
@@ -510,37 +443,10 @@ const ko: Messages = {
     barrier: '레벨에 따른 보호막 2.5초',
   },
   resources: { mana: '마나', energy: '기력', flow: '기류' },
-  reach: {
-    global: '전역',
-    range: (n) => `사거리 ${n}`,
-    blink: (n) => `순간이동 ${n}`,
-    shadow: (n) => `그림자 ${n} · 재시전 시 위치 교체`,
-    radius: (n) => `반경 ${n}`,
-    targeted: (n) => `대상 지정 ${n} · 재시전 시 위치 교체`,
-    thrust: (n, t) => `찌르기 ${n} · 3번째: 회오리 ${t}`,
-    wall: (s) => `투사체 ${s}초 차단`,
-    dash: (n) => `대상을 관통해 돌진 ${n}`,
-    airborne: (n) => `${n} · 공중에 뜬 적 필요`,
-    charge: (a, b) => `누르고 충전 ${a}→${b}, 떼면 발사`,
-    blast: (r, rad) => `사거리 ${r} · 지연 후 폭발 반경 ${rad}`,
-    artillery: (n, r) => `${n}발 · 사거리 ${r} · 재시전 시 발사`,
-    recastDash: (n) => `사거리 ${n} · 재시전: 표식으로 돌진`,
-    guard: (n) => `${n} 내 아군(또는 자신)에게 돌진 · 재시전: 모든 피해 흡혈`,
-    stomp: (n) => `반경 ${n} · 재시전: 표식 대상 둔화`,
-    kick: (n, k) => `사거리 ${n} · ${k} 걷어차기`,
-  },
   hud: {
     goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}`,
     skillPoints: (n) => `스킬 포인트 ${n}`,
-    rank: (n) => `${n}레벨`,
-    notLearned: '미습득',
     shieldReady: '보호막 준비',
-    dead: '사망',
-    windup: '선딜레이 · 지금 움직이면 공격 취소',
-    backswing: '후딜레이 · 이동 가능 (무빙)',
-    ready: '준비',
-    whirlwindReady: '회오리 준비',
-    autoAttack: '기본 공격',
     info: (fps, hz, locked) => `${fps} fps · 시뮬 ${hz} Hz · 카메라 ${locked ? '고정' : '자유'}`,
     score: (k, d) => `아군 ${k}  —  ${d} 적`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (적 ${enemy})  ·  ${gold} 골드`,
@@ -567,6 +473,17 @@ const ko: Messages = {
           : v ? `먼저 CS ${cs}: 당신이 먼저 달성했습니다.` : `먼저 CS ${cs}: 적이 먼저 달성했습니다.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (적 ${e}) · ${g} 골드`,
   },
+  items: {
+    choose: '시작 아이템 선택', note: '칼바람 나락처럼 수호자 아이템 하나를 고르세요. 경기는 이미 시작됐습니다.', suggested: '추천',
+    stats: {
+      attackDamage: (n) => `+${n} 공격력`, abilityPower: (n) => `+${n} 주문력`, health: (n) => `+${n} 체력`,
+      abilityHaste: (n) => `+${n} 스킬 가속`, lifeSteal: (p) => `+${p}% 생명력 흡수`,
+    },
+    passives: {
+      guardiansOrb: '회복: 5초마다 마나 10 회복 (마나가 없는 챔피언: 체력 15).',
+      guardiansHorn: '회복: 5초마다 체력 20 회복. 불굴: 챔피언의 기본 공격과 스킬 피해를 15 막습니다.',
+    },
+  },
   cs: {
     choose: '챔피언을 선택하세요!', blindPick: '블라인드 픽',
     findingMatch: '매치 찾는 중', waitingFriend: '친구를 기다리는 중',
@@ -580,7 +497,7 @@ const ko: Messages = {
     Wayfinder: '길잡이', 'Exiled Blade': '추방된 검', Shadeblade: '그림자 칼날',
     'Spell Momentum': '주문 가속', 'Arcane Bolt': '비전 화살', 'Rune Orb': '룬 구체', 'Phase Step': '위상 걸음', 'Skyline Barrage': '하늘 포격',
     'Prey on the Weak': '약자 사냥', 'Night Star': '밤별', 'Echo Shadow': '메아리 그림자', 'Umbral Slash': '암영 베기', 'Final Mark': '최후의 표식',
-    "Wanderer's Resolve": '방랑자의 결의', 'Gale Thrust': '질풍 찌르기', 'Squall Wall': '돌풍 장벽', 'Drifting Cut': '유랑 베기', 'Final Gale': '최후의 질풍', 'Arcane Ascendant': '비전 승천자', 'Veiled Fist': '눈가린 주먹', 'Momentum': '연격', 'Echo Strike': '메아리 일격', 'Guardian Leap': '수호 도약', 'Thunder Stomp': '천둥 발구르기', 'Serpent Kick': '용사 발차기', 'Mana Torrent': '마나 격류', 'Arc Lance': '비전 창', 'Eye of Ruin': '파멸의 눈', 'Static Orb': '정전기 구체', 'Rite of Ascension': '승천 의식',
+    "Wanderer's Resolve": '방랑자의 결의', 'Gale Thrust': '질풍 찌르기', 'Squall Wall': '돌풍 장벽', 'Drifting Cut': '유랑 베기', 'Final Gale': '최후의 질풍', 'Arcane Ascendant': '비전 승천자', 'Veiled Fist': '눈가린 주먹', "Guardian's Blade": '수호자의 검', "Guardian's Hammer": '수호자의 망치', "Guardian's Orb": '수호자의 보주', "Guardian's Horn": '수호자의 뿔피리', 'Momentum': '연격', 'Echo Strike': '메아리 일격', 'Guardian Leap': '수호 도약', 'Thunder Stomp': '천둥 발구르기', 'Serpent Kick': '용사 발차기', 'Mana Torrent': '마나 격류', 'Arc Lance': '비전 창', 'Eye of Ruin': '파멸의 눈', 'Static Orb': '정전기 구체', 'Rite of Ascension': '승천 의식',
     Flash: '점멸', Ignite: '점화', Exhaust: '탈진', Heal: '회복', Barrier: '방어막',
   },
 };

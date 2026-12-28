@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCANE_ASCENDANT,
-  ITEM_AP,
+  ITEMS,
   TICK_RATE,
   WAYFINDER,
   atRank,
@@ -20,10 +20,13 @@ const W = ARCANE_ASCENDANT.abilities.W as EyeAbility;
 const E = ARCANE_ASCENDANT.abilities.E as SkillshotAbility;
 const R = ARCANE_ASCENDANT.abilities.R as RiteAbility;
 const PASSIVE = ARCANE_ASCENDANT.passive as ManaSurgePassive;
+/** He starts with Guardian's Orb. */
+const ITEM_AP = ITEMS.guardiansOrb.stats.abilityPower!;
 
 function setup(enemies: { x: number; y: number }[]) {
   const world = new World();
   const me = world.addUnit(ARCANE_ASCENDANT, 'blue', { x: 1000, y: 750 });
+  world.buy(me, 'guardiansOrb');
   const foes = enemies.map((p) => world.addUnit(WAYFINDER, 'red', p));
   for (const f of foes) f.autoAttack = false;
   return { world, me, foes };
@@ -92,7 +95,7 @@ describe('Arcane Ascendant: Arc Lance (charged beam)', () => {
     expect(chargingOf(me)).toBeNull();
     // Regen over the hold is small next to the refund.
     expect(me.mana).toBeGreaterThan(manaBefore - r1(Q.manaCost) * (1 - Q.fizzleRefund));
-    expect(me.mana).toBeLessThan(manaBefore - r1(Q.manaCost) * (1 - Q.fizzleRefund) + 10);
+    expect(me.mana).toBeLessThan(manaBefore - r1(Q.manaCost) * (1 - Q.fizzleRefund) + 15);
     expect(me.cooldowns.Q).toBeGreaterThan(0);
   });
 });

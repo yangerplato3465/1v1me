@@ -26,7 +26,7 @@ import {
   growthAt,
   FOUNTAIN_RADIUS,
   FOUNTAIN_REGEN,
-  ITEM_AD,
+  ITEMS,
   RESPAWN_SECONDS,
   TICK_RATE,
   WORLD_SIZE,
@@ -144,19 +144,32 @@ export interface UnitStats {
   attackDamage: number;
   /** Bonus attack speed from levels, as a fraction. */
   bonusAttackSpeed: number;
+  abilityPower: number;
+  abilityHaste: number;
+  lifeSteal: number;
 }
 
 /** LoL's per-level stat growth. Units without growth (minions, turrets) stay at their base stats. */
-export function statsAt(def: ChampionDef, level: number): UnitStats {
+export function statsAt(def: ChampionDef, level: number, itemId: string | null = null): UnitStats {
   const g = def.growth;
   const grow = (base: number, per: number | undefined) => base + (per ? growthAt(per, level) : 0);
+  const item = itemId ? ITEMS[itemId] : undefined;
+  const add = item?.stats ?? {};
+  // Recovery: per 5 s, folded into regen. The Orb's mana goes to health for champions without mana.
+  const usesMana = (def.resource ?? 'mana') === 'mana' && def.maxMana > 0;
+  const rec = item?.recovery;
+  const hpPer5 = (rec?.hp ?? 0) + (usesMana ? 0 : (rec?.hpWithoutMana ?? 0));
+  const manaPer5 = usesMana ? (rec?.mana ?? 0) : 0;
   return {
-    maxHp: grow(def.maxHp, g?.maxHp),
+    maxHp: grow(def.maxHp, g?.maxHp) + (add.maxHp ?? 0),
     maxMana: grow(def.maxMana, g?.maxMana),
-    hpRegen: grow(def.hpRegen, g?.hpRegen),
-    manaRegen: grow(def.manaRegen, g?.manaRegen),
-    attackDamage: grow(def.attackDamage, g?.attackDamage),
+    hpRegen: grow(def.hpRegen, g?.hpRegen) + hpPer5 / 5,
+    manaRegen: grow(def.manaRegen, g?.manaRegen) + manaPer5 / 5,
+    attackDamage: grow(def.attackDamage, g?.attackDamage) + (add.attackDamage ?? 0),
     bonusAttackSpeed: g ? growthAt(g.attackSpeed, level) : 0,
+    abilityPower: add.abilityPower ?? 0,
+    abilityHaste: add.abilityHaste ?? 0,
+    lifeSteal: add.lifeSteal ?? 0,
   };
 }
 
@@ -213,6 +226,8 @@ export interface Unit {
   } | null;
   cooldowns: Record<AbilitySlot, number>;
   statuses: Status[];
+  /** The starting item, once chosen (one per champion). */
+  item: string | null;
   /** > 0 while dead. */
   respawnIn: number;
   /** A spell pressed while it couldn't be cast yet, cast as soon as it can be (LoL's "postponed spell"). */
@@ -288,6 +303,8 @@ export type PlayerCommand =
   /** `release`: let go of a charged ability (key up); it never starts a new cast. */
   | { type: 'cast'; slot: AbilitySlot; target: Vec; release?: boolean }
   | { type: 'levelUp'; slot: AbilitySlot }
+  /** Choose the starting item (once). */
+  | { type: 'buy'; item: string }
   | { type: 'summoner'; slot: SummonerSlot; target: Vec }
   | { type: 'autoAttack'; enabled: boolean }
   | { type: 'stop' };
@@ -356,6 +373,7 @@ export type SimEvent =
   | { type: 'damage'; targetId: number; sourceId: number; amount: number; source: HitSource; detonation: boolean; pos: Vec }
   | { type: 'death'; unitId: number; killerId: number; kind: UnitKind; pos: Vec; bounty: number }
   | { type: 'levelUp'; unitId: number; level: number }
+  | { type: 'itemBought'; unitId: number; item: string }
   | { type: 'xp'; unitId: number; amount: number }
   | { type: 'respawn'; unitId: number }
   | { type: 'attackStart'; unitId: number }
@@ -500,7 +518,7 @@ export const isDisabled = (u: Unit): boolean => u.statuses.some((s) => s.kind ==
 export const isStunned = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'stun');
 
 /** Ability power, for AP ratios: the champion's stand-in items. */
-export const abilityPowerOf = (u: Unit): number => u.def.abilityPower ?? 0;
+export const abilityPowerOf = (u: Unit): number => u.stats.abilityPower;
 
 /** How far a charging beam reaches right now (its range on release). */
 export function chargedRange(u: Unit, a: ArcanopulseAbility): number {
@@ -514,8 +532,12 @@ export const recastOf = (u: Unit, slot: AbilitySlot) =>
   u.statuses.find((s): s is Extract<Status, { kind: 'recast' }> => s.kind === 'recast' && s.slot === slot) ?? null;
 export const riteOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'rite' }> => s.kind === 'rite') ?? null;
 
-/** Attack damage beyond the champion's base at level 1: level growth, plus the stand-in items (ITEM_AD). */
-export const bonusAttackDamage = (u: Unit): number => u.stats.attackDamage - (u.def.attackDamage - ITEM_AD);
+/** Attack damage beyond the champion's base at level 1: level growth, plus items. */
+export const bonusAttackDamage = (u: Unit): number => u.stats.attackDamage - u.def.attackDamage;
+
+/** A cooldown shortened by ability haste, LoL's way: 100 haste halves it. */
+export const cooldownOf = (u: Unit, cooldown: Parameters<typeof atRank>[0], rank: number): number =>
+  (atRank(cooldown, rank) * 100) / (100 + u.stats.abilityHaste);
 
 /** How much shorter Steel Tempest's cooldown and cast time are, from bonus attack speed. */
 export function tempestHaste(u: Unit, a: SteelTempestAbility): number {
@@ -634,6 +656,7 @@ export class World {
       dash: null,
       cooldowns: noCooldowns(),
       statuses: [],
+      item: null,
       respawnIn: 0,
       postponed: null,
       autoAttack: false,
@@ -698,6 +721,10 @@ export class World {
     }
     if (cmd.type === 'autoAttack') {
       u.autoAttack = cmd.enabled;
+      return;
+    }
+    if (cmd.type === 'buy') {
+      this.buy(u, cmd.item);
       return;
     }
     if (!this.isAlive(u)) return;
@@ -821,7 +848,7 @@ export class World {
     // Steel Tempest during a Sweeping Blade dash: it cuts a circle where the dash ends.
     if (ability.kind === 'steelTempest' && u.dash?.sweep && !u.dash.circleQ && u.cooldowns[slot] <= 0 && !isDisabled(u)) {
       u.postponed = null;
-      u.cooldowns[slot] = atRank(ability.cooldown, rank) * (1 - tempestHaste(u, ability));
+      u.cooldowns[slot] = cooldownOf(u, ability.cooldown, rank) * (1 - tempestHaste(u, ability));
       u.dash.circleQ = true;
       this.events.push({ type: 'castStart', unitId: u.id, slot });
       return true;
@@ -889,7 +916,7 @@ export class World {
       return true;
     }
     if (ability.kind === 'rite') {
-      u.cooldowns[slot] = atRank(ability.cooldown, rank);
+      u.cooldowns[slot] = cooldownOf(u, ability.cooldown, rank);
       u.order = IDLE;
       u.statuses.push({
         kind: 'rite',
@@ -907,7 +934,7 @@ export class World {
     // Bonus attack speed shortens Steel Tempest's cooldown and cast time.
     const haste = ability.kind === 'steelTempest' ? tempestHaste(u, ability) : 0;
     const castTime = ability.kind === 'steelTempest' ? tempestCastTime(u, ability) : ability.castTime;
-    u.cooldowns[slot] = atRank(ability.cooldown, rank) * (1 - haste);
+    u.cooldowns[slot] = cooldownOf(u, ability.cooldown, rank) * (1 - haste);
     u.facing = angleOf(dir);
     u.cast = { slot, remaining: castTime, total: castTime, dir, target: { ...target }, targetId };
     this.events.push({ type: 'castStart', unitId: u.id, slot });
@@ -933,7 +960,7 @@ export class World {
     u.statuses = u.statuses.filter((s) => s !== charge);
     let dir = normalize(sub(target, u.pos));
     if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
-    u.cooldowns[slot] = atRank(ability.cooldown, u.ranks[slot]);
+    u.cooldowns[slot] = cooldownOf(u, ability.cooldown, u.ranks[slot]);
     u.facing = angleOf(dir);
     u.cast = { slot, remaining: ability.castTime, total: ability.castTime, dir, target: { ...target }, targetId: null, range };
     return true;
@@ -947,7 +974,7 @@ export class World {
     const ability = u.def.abilities[charge.slot];
     if (ability?.kind !== 'arcanopulse') return;
     u.mana = Math.min(u.stats.maxMana, u.mana + charge.cost * ability.fizzleRefund);
-    u.cooldowns[charge.slot] = atRank(ability.cooldown, u.ranks[charge.slot]);
+    u.cooldowns[charge.slot] = cooldownOf(u, ability.cooldown, u.ranks[charge.slot]);
   }
 
   /** Fires one artillery shot if the next is ready. */
@@ -978,7 +1005,7 @@ export class World {
     if (u.postponed?.slot === rite.slot) u.postponed = null;
     const ability = u.def.abilities[rite.slot];
     if (ability?.kind === 'rite' && rite.fired === 0) {
-      const full = atRank(ability.cooldown, u.ranks[rite.slot]);
+      const full = cooldownOf(u, ability.cooldown, u.ranks[rite.slot]);
       u.cooldowns[rite.slot] = Math.max(0, u.cooldowns[rite.slot] - full * ability.unusedRefund);
     }
   }
@@ -2387,6 +2414,15 @@ export class World {
       target.statuses.push({ kind: 'shield', amount: shield, remaining: flow.shieldDuration });
       this.events.push({ type: 'flowShield', unitId: target.id, amount: shield });
     }
+    // Undaunted (Guardian's Horn): a flat block on each champion attack or ability; a quarter of it on damage over time.
+    const block = target.item ? ITEMS[target.item]?.block : undefined;
+    if (block && dealer && isChampion(dealer) && dealer.team !== target.team && !detonation) {
+      amount = Math.max(0, amount - block.amount * (source === 'ignite' ? block.dotShare : 1));
+    }
+    // Life steal heals on basic attacks.
+    if (dealer && source === 'attack' && dealer.stats.lifeSteal > 0 && this.isAlive(dealer)) {
+      dealer.hp = Math.min(dealer.stats.maxHp, dealer.hp + amount * dealer.stats.lifeSteal);
+    }
     // Omnivamp: the dealer heals for a share of what it deals.
     if (dealer && this.isAlive(dealer)) {
       for (const s of dealer.statuses) if (s.kind === 'omnivamp') dealer.hp = Math.min(dealer.stats.maxHp, dealer.hp + amount * s.amount);
@@ -2480,6 +2516,16 @@ export class World {
     }
   }
 
+  /** The one starting item: its stats apply at once, and its health is added to current health too. */
+  buy(u: Unit, itemId: string): void {
+    if (u.item || !ITEMS[itemId] || !isChampion(u) || !u.def.growth) return;
+    const before = u.stats;
+    u.item = itemId;
+    u.stats = statsAt(u.def, u.level, u.item);
+    if (this.isAlive(u)) u.hp += u.stats.maxHp - before.maxHp;
+    this.events.push({ type: 'itemBought', unitId: u.id, item: itemId });
+  }
+
   /** Adds experience, levelling up as thresholds are crossed. */
   gainXp(u: Unit, amount: number): void {
     if (!u.def.growth || u.level >= MAX_LEVEL || amount <= 0) return;
@@ -2489,7 +2535,7 @@ export class World {
       const before = u.stats;
       u.level++;
       u.skillPoints++;
-      u.stats = statsAt(u.def, u.level);
+      u.stats = statsAt(u.def, u.level, u.item);
       // Like LoL, the health and mana a level adds are added to the current amounts too.
       if (this.isAlive(u)) {
         u.hp += u.stats.maxHp - before.maxHp;

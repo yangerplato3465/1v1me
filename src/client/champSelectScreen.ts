@@ -162,7 +162,7 @@ export class ChampSelectScreen {
       tile.dataset.champ = champ.id;
       const face = el('div', 'cs-face');
       face.append(el('span', 'cs-fallback', tName(champ.name).slice(0, 1)));
-      tile.append(face, el('div', 'cs-name', tName(champ.name)), el('div', 'cs-role', t().roles[champ.id] ?? ''));
+      tile.append(face, el('div', 'cs-name', tName(champ.name)));
       tile.addEventListener('mouseenter', () => sfx.hover());
       tile.addEventListener('click', () => {
         if (this.state?.you?.locked) return;

@@ -1,4 +1,4 @@
-import { ABILITY_SLOTS, DEFAULT_SUMMONERS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { ABILITY_SLOTS, DEFAULT_SUMMONERS, ITEMS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
 import { statsAt, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 
@@ -129,6 +129,7 @@ export interface UnitSnapshot {
   respawnIn: number;
   summoners: Unit['summoners'];
   summonerCooldowns: Unit['summonerCooldowns'];
+  item: string | null;
   /** What a minion or turret is attacking. Champions' orders stay private. */
   targetId?: number;
 }
@@ -168,6 +169,7 @@ export function toUnitSnapshot(u: Unit): UnitSnapshot {
     respawnIn: u.respawnIn,
     summoners: u.summoners,
     summonerCooldowns: u.summonerCooldowns,
+    item: u.item,
     ...(u.def.kind && u.def.kind !== 'champion' && u.order.kind === 'attack' ? { targetId: u.order.targetId } : {}),
   };
 }
@@ -184,7 +186,8 @@ export function fromUnitSnapshot(s: UnitSnapshot): Unit {
     xp: s.xp,
     skillPoints: s.skillPoints,
     ranks: s.ranks,
-    stats: statsAt(def, s.level),
+    stats: statsAt(def, s.level, s.item ?? null),
+    item: s.item ?? null,
     spawn: s.spawn,
     pos: s.pos,
     facing: s.facing,
@@ -240,6 +243,8 @@ export function parsePlayerCommand(raw: unknown): PlayerCommand | null {
         : null;
     case 'levelUp':
       return isSlot(m.slot) ? { type: 'levelUp', slot: m.slot } : null;
+    case 'buy':
+      return typeof m.item === 'string' && m.item in ITEMS ? { type: 'buy', item: m.item } : null;
     case 'summoner':
       return isSummonerSlot(m.slot) && isVec(m.target)
         ? { type: 'summoner', slot: m.slot, target: { x: m.target.x, y: m.target.y } }

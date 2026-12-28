@@ -100,6 +100,8 @@ export class PracticeBot {
     const foe = this.world.units.get(this.foeId);
     if (!me || !foe) return;
     this.spendSkillPoints(me);
+    // Its starting item: the one its champion suggests.
+    if (!me.item) this.issue({ type: 'buy', item: me.def.starterItem ?? 'guardiansHorn' });
     this.trackFoe(foe, dt);
     if (!this.world.isAlive(me) || me.cast || me.dash) return;
 
@@ -286,6 +288,8 @@ export class PracticeBot {
 
   /** Casts at most one ability per decision. Returns true if it did. */
   private useAbility(me: Unit, foe: Unit, foeSafe = false): boolean {
+    // Never cancel its own attack: finish the windup first.
+    if (me.windup) return false;
     const d = dist(me.pos, foe.pos);
     const myHp = me.hp / me.stats.maxHp;
     const foeHp = foe.hp / foe.stats.maxHp;

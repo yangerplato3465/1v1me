@@ -164,7 +164,7 @@ outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the 
   attacks damage it, and melee champions deal 20% more. Skillshots fly past it, and units
   walk around it.
 - **Last hits.** Gold goes to whoever lands the killing blow (20 / 14 / 50 per minion, 300
-  per champion, 50 per turret). The HUD shows your CS and gold. There are no items yet.
+  per champion, 50 per turret). The HUD shows your CS and gold. There is no shop; gold only keeps score.
 - **Fountain.** Standing in your own fountain heals 10% of max health and mana per second.
 - **Winning.** The first of three conditions ends the match:
   - **First blood:** the first champion to die loses, to anything (champion, minion or turret).
@@ -247,9 +247,8 @@ From the official LoL wiki (Experience, Champion ability and Champion statistic 
   As in LoL, it lands in 0.5-second ticks (`REGEN_TICK_SECONDS`) and stops at the max.
   The HUD shows health and mana bars with "current / max" and the regeneration per second
   at the right end, like LoL's; the fountain heals on top of it.
-- **Item AD.** There's no shop, so every champion gets +20 attack damage (`ITEM_AD`) on
-  top of its LoL base, about a Doran's Blade and a Long Sword's worth. It makes last
-  hits easier, and Arcane Bolt and Final Mark scale with it, as they would with items.
+- **Starting item.** See [Starting items](#starting-items): the one item you pick at the
+  start is the only bonus on top of a champion's LoL base stats.
 - **Ranks.** Every number that changes by rank on the wiki uses the current rank: damage,
   cooldowns, costs, Shadeblade's slows, energy refund and stored damage. Arcane Bolt
   scales with total attack damage (130%), and Final Mark's detonation adds 100% of it.
@@ -259,6 +258,32 @@ From the official LoL wiki (Experience, Champion ability and Champion statistic 
   catch-up experience bonus aren't modeled.
 - **Tests and sandboxes.** `World.addUnit` without a `progression` gives a level-1
   champion with every ability at rank 1, which the ability tests rely on.
+
+## Starting items
+
+A match opens with a pick of one starting item, from Howling Abyss's (ARAM's) **Guardian's items**.
+The numbers are LoL patch 26.24's, unchanged since 14.12; see `research_notes/ARAM starting items/`.
+The game is already running behind the picker. Click a card or press 1–4, and the card your champion
+suggests is marked. You can own one, and it can't be swapped; in ARAM they cost 950 of the 1400
+starting gold.
+
+| Item | Stats | Passive |
+|---|---|---|
+| Guardian's Blade | +30 AD, +150 health, +15 ability haste | none |
+| Guardian's Hammer | +25 AD, +150 health, +5% life steal | none |
+| Guardian's Orb | +50 AP, +150 health | Recovery: 10 mana per 5 s; champions without mana get 15 health per 5 s instead |
+| Guardian's Horn | +150 health | Recovery: 20 health per 5 s. Undaunted: blocks 15 damage from each champion attack or ability (25% of that against damage over time) |
+
+- **Health** is added to current health as well as max, as buying it in LoL would.
+- **Ability haste** shortens cooldowns, LoL's way: cooldown × 100 / (100 + haste).
+- **Life steal** heals for a share of basic attack damage.
+- **Recovery** is added to health or mana regeneration. Flow and energy aren't mana, so Exiled
+  Blade and Veiled Fist get the Orb's health instead.
+- **Undaunted** only blocks damage from enemy champions, not from minions or turrets.
+- **Bonus AD** (for "bonus AD" ratios) is level growth plus the item's AD. Ability power comes
+  only from the item, so a mage without the Orb has 0 AP.
+- The practice bot buys its champion's suggested item: the Blade for Wayfinder, the Hammer for
+  Exiled Blade and Veiled Fist, and the Orb for Arcane Ascendant.
 
 ## Summoner spells
 
@@ -297,7 +322,7 @@ level, as in LoL:
 ## Champion: Wayfinder
 
 The playable champion mirrors **Ezreal's kit** (mechanics and rank-1 numbers from
-the LoL wiki: Ezreal's 60 base AD plus 20 for items, and no AP). Names and visuals are original, since
+the LoL wiki: Ezreal's 60 base AD). Names and visuals are original, since
 Riot's names and art are theirs. There is no armor or magic resist yet, so physical and
 magic damage are treated the same.
 
@@ -315,7 +340,7 @@ and passive stacks come from the server.
 ## Champion: Exiled Blade
 
 A melee skirmisher whose kit mirrors **Yasuo's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; Yasuo's 60
-base AD plus 20 for items; see `reports/Yasuo stats and ability scaling.md`). Yasuo's doubled critical strike chance, reduced crit damage and R's
+base AD; see `reports/Yasuo stats and ability scaling.md`). Yasuo's doubled critical strike chance, reduced crit damage and R's
 armor penetration are left out, since there are no crits or armor yet. His resource is **Flow** (0–100), which fills as he moves, so his abilities
 cost nothing.
 
@@ -338,8 +363,8 @@ thrust) and Dash clips.
 ## Champion: Arcane Ascendant
 
 A long-range artillery mage whose kit mirrors **Xerath's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; see
-`reports/Xerath stats and ability scaling.md`). Champions have no ability power of their own, so he gets **40 AP** standing in for
-starting items, as the 20 AD does for attackers. 575 HP (+106), 400 mana (+22), 525 attack range, 340 move speed.
+`reports/Xerath stats and ability scaling.md`). Champions have no ability power of their own: his comes from Guardian's Orb (50 AP), the item he
+suggests. 575 HP (+106), 400 mana (+22), 525 attack range, 340 move speed.
 
 | Key | Ability | What it does |
 |---|---|---|
@@ -362,7 +387,7 @@ crowned helm and glowing hands and core for the top-down camera. Its sash takes 
 ## Champion: Veiled Fist
 
 A melee fighter whose kit mirrors **Lee Sin's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; see
-`reports/Lee Sin stats and ability scaling.md`). Lee Sin's 66 base AD plus 20 for items; 645 HP (+108), 200 energy
+`reports/Lee Sin stats and ability scaling.md`). Lee Sin's 66 base AD; 645 HP (+108), 200 energy
 (50 per 5 s), 125 range, 345 move speed. Each ability has a second part: press it again within a few seconds.
 
 | Key | Ability | What it does |
@@ -374,7 +399,7 @@ A melee fighter whose kit mirrors **Lee Sin's** (rank-1 numbers from LoL's live 
 | R | Serpent Kick | An enemy champion within 375 is rooted for the 0.25 s wind-up, then takes 150 (+200% bonus AD) and flies 800 away over 0.8 s, airborne for 1 s. Enemies it crashes into (within 160) take the same damage and are knocked up for 1 s. 110 s cooldown; no cooldown if the target got away during the wind-up |
 
 In every cast mode a second part goes off at once (there's nothing to aim). The collision bonus of
-12% of the kicked target's bonus health is left out: there are no items, so bonus health is always 0.
+12% of the kicked target's bonus health is left out.
 Q2's missing-health curve and Cripple's fade aren't published; both are linear here.
 
 The model is `art/veiledfist.blend` (exported to `public/models/veiledfist.glb`): Exiled Blade's
@@ -385,7 +410,7 @@ cloth blindfold and sash in the team color.
 ## Champion: Shadeblade
 
 A melee assassin whose kit mirrors **Zed's** (rank-1 numbers from the LoL wiki, which grow with rank and level;
-Zed's 63 base AD plus 20 for items). It uses **energy** (200, +10/s) instead of mana.
+Zed's 63 base AD). It uses **energy** (200, +10/s) instead of mana.
 
 | Key | Ability | What it does |
 |---|---|---|

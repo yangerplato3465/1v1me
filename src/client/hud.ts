@@ -1,9 +1,9 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { clamp } from '../sim/math';
-import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, SUMMONERS, SUMMONER_SLOTS, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilityDef, type AbilitySlot } from '../sim/defs';
-import { attackSpeedOf, canRankUp, shieldOf, type Unit } from '../sim/world';
+import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, SUMMONERS, SUMMONER_SLOTS, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
+import { canRankUp, shieldOf, type Unit } from '../sim/world';
 import { VERSION } from '../net/version';
-import { t, tName } from './i18n';
+import { t } from './i18n';
 import { COLORS, FONT, MONO, SUMMONER_COLORS, resourceColor } from './theme';
 
 export interface HudInfo {
@@ -31,7 +31,7 @@ const SUMMONER = 48;
 const SUMMONER_GAP = 8;
 /** Space between R and the summoner spells. */
 const GROUP_GAP = 16;
-const PANEL_H = 200;
+const PANEL_H = 142;
 const PLUS = 22;
 
 function label(size: number, opts: { color?: number; bold?: boolean; mono?: boolean } = {}): Text {
@@ -61,51 +61,11 @@ interface SlotLabels {
   plus: Container;
 }
 
-function describeReach(a: AbilityDef): string {
-  const r = t().reach;
-  switch (a.kind) {
-    case 'skillshot':
-      return a.range >= 5000 ? r.global : r.range(a.range);
-    case 'blink':
-      return r.blink(a.range);
-    case 'shadow':
-      return r.shadow(a.range);
-    case 'area':
-      return r.radius(a.radius);
-    case 'deathMark':
-      return r.targeted(a.range);
-    case 'steelTempest':
-      return r.thrust(a.range, a.tornado.range);
-    case 'windWall':
-      return r.wall(a.duration);
-    case 'sweepingBlade':
-      return r.dash(a.range);
-    case 'lastBreath':
-      return r.airborne(a.range);
-    case 'arcanopulse':
-      return r.charge(a.minRange, a.maxRange);
-    case 'eye':
-      return r.blast(a.range, a.radius);
-    case 'rite':
-      return r.artillery(Array.isArray(a.shots) ? a.shots.join('/') : String(a.shots), a.range);
-    case 'sonicWave':
-      return r.recastDash(a.range);
-    case 'safeguard':
-      return r.guard(a.range);
-    case 'tempest':
-      return r.stomp(a.radius);
-    case 'dragonsRage':
-      return r.kick(a.range, a.knockDistance);
-  }
-}
-
 export class Hud {
   readonly root = new Container();
   private readonly panel = new Graphics();
   private readonly slots: Record<AbilitySlot, SlotLabels>;
   private readonly summonerSlots: Record<SummonerSlot, SummonerLabels>;
-  private readonly abilityInfo = label(13, { color: COLORS.muted });
-  private readonly attackState = label(13);
   private readonly info = label(13, { mono: true, color: COLORS.muted });
   private readonly score = label(22, { bold: true, color: COLORS.gold });
   private readonly farm = label(15, { bold: true, color: COLORS.text });
@@ -134,7 +94,7 @@ export class Hud {
     for (const t of [this.hpText, this.manaText]) t.anchor.set(0.5);
     for (const t of [this.hpRegen, this.manaRegen]) t.anchor.set(1, 0.5);
     this.root.addChild(
-      this.panel, this.abilityInfo, this.attackState, this.info, this.score, this.farm, this.goal, this.level, this.points,
+      this.panel, this.info, this.score, this.farm, this.goal, this.level, this.points,
       this.hpText, this.hpRegen, this.manaText, this.manaRegen, this.banner, this.bannerNote,
     );
     const slots = {} as Record<AbilitySlot, SlotLabels>;
@@ -267,21 +227,11 @@ export class Hud {
     this.points.text = player.skillPoints > 0 ? t().hud.skillPoints(player.skillPoints) : '';
     this.points.position.set(px + PANEL_W / 2, py - PLUS - 12);
 
-    const shownSlot = info.aiming ?? ABILITY_SLOTS.find((slot) => player.def.abilities[slot]);
-    const shown = shownSlot && player.def.abilities[shownSlot];
-    const shownRank = shownSlot ? Math.max(1, player.ranks[shownSlot]) : 1;
-    const reach = !shown ? '' : describeReach(shown);
-    const manaCost = shown ? atRank(shown.manaCost, shownRank) : 0;
-    const cost = manaCost > 0 ? ` · ${manaCost} ${t().resources[player.def.resource ?? 'mana']}` : '';
-    const learned = shownSlot && player.ranks[shownSlot] > 0 ? t().hud.rank(player.ranks[shownSlot]) : t().hud.notLearned;
-    this.abilityInfo.text = shown ? `${shownSlot} · ${tName(shown.name)} (${learned}) · ${reach} · ${atRank(shown.cooldown, shownRank)}s${cost}` : '';
-    this.abilityInfo.position.set(px + 16, py + 92);
-
     // Health and mana (or energy), with their regeneration per second at the right end.
     const { maxHp, maxMana, hpRegen, manaRegen } = player.stats;
     const barX = px + 16;
     const barW = PANEL_W - 32;
-    const hpY = py + 116;
+    const hpY = py + 96;
     const hpH = 16;
     const manaY = hpY + hpH + 3;
     const manaH = 13;
@@ -309,46 +259,6 @@ export class Hud {
       this.manaRegen.text = player.def.resource === 'flow' ? (player.mana >= maxMana - 1e-6 ? t().hud.shieldReady : '') : `+${manaRegen.toFixed(1)}`;
       this.manaRegen.position.set(barX + barW - 4, manaY + manaH / 2);
     }
-
-    // Auto-attack timer: the orange segment is the windup, the rest is free to move.
-    const attackSpeed = attackSpeedOf(player);
-    const period = 1 / attackSpeed;
-    const wf = player.def.windupPct;
-    const bx = px + 16;
-    const by = py + PANEL_H - 22;
-    const bw = PANEL_W - 32;
-    const bh = 8;
-    let elapsed: number;
-    let state: string;
-    if (!alive) {
-      elapsed = 0;
-      state = t().hud.dead;
-    } else if (player.windup) {
-      elapsed = player.windup.total - player.windup.remaining;
-      state = t().hud.windup;
-    } else if (player.attackCooldown > 0) {
-      elapsed = period - player.attackCooldown;
-      state = t().hud.backswing;
-    } else {
-      elapsed = period;
-      state = t().hud.ready;
-    }
-    const progress = clamp(elapsed / period, 0, 1);
-    g.rect(bx, by, bw * wf, bh).fill({ color: COLORS.windup, alpha: 0.25 });
-    g.rect(bx + bw * wf, by, bw * (1 - wf), bh).fill({ color: 0x8a9aa6, alpha: 0.2 });
-    g.rect(bx, by, bw * Math.min(progress, wf), bh).fill(COLORS.windup);
-    if (progress > wf) g.rect(bx + bw * wf, by, bw * (progress - wf), bh).fill(0xdfe7ee);
-    const stacks = player.statuses.find((s) => s.kind === 'attackSpeed');
-    const storm = player.statuses.find((s) => s.kind === 'gatheringStorm');
-    const q = player.def.abilities.Q;
-    const passive =
-      stacks?.kind === 'attackSpeed' && player.def.passive
-        ? ` · ${tName(player.def.passive.name)} ×${stacks.stacks} (${stacks.remaining.toFixed(1)}s)`
-        : storm?.kind === 'gatheringStorm' && q?.kind === 'steelTempest'
-          ? ` · ${tName(q.name)} ${storm.stacks}/${q.stacksForTornado}${storm.stacks >= q.stacksForTornado ? ` · ${t().hud.whirlwindReady}` : ''} (${storm.remaining.toFixed(1)}s)`
-          : '';
-    this.attackState.text = `${t().hud.autoAttack} · ${attackSpeed.toFixed(2)}/s · ${state}${passive}`;
-    this.attackState.position.set(bx, by - 21);
 
     this.info.text = `${info.status}\n${t().hud.info(Math.round(info.fps), info.tickRate, info.cameraLocked)} · v${VERSION}`;
     this.info.position.set(screenW - 16, 14);

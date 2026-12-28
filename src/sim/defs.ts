@@ -571,8 +571,8 @@ export interface ChampionDef {
   /** Fraction of the attack period spent winding up. Moving during it cancels the attack. */
   windupPct: number;
   attackDamage: number;
-  /** Ability power, for AP ratios (only mages have any: their stand-in items). */
-  abilityPower?: number;
+  /** The starting item it suggests (and the practice bot buys). */
+  starterItem?: string;
   /** 0 = melee (instant hit when the windup completes). */
   attackProjectileSpeed: number;
   passive?: PassiveDef;
@@ -585,15 +585,53 @@ export interface ChampionDef {
   xp?: number;
 }
 
+/** Stats an item adds. Ability haste shortens cooldowns: cooldown × 100 / (100 + haste). */
+export interface ItemStats {
+  attackDamage?: number;
+  abilityPower?: number;
+  maxHp?: number;
+  abilityHaste?: number;
+  /** Healing from basic attack damage, as a fraction. */
+  lifeSteal?: number;
+}
+
 /**
- * Attack damage every champion gets on top of its LoL base, standing in for items: there's
- * no shop, and in LoL you'd have about this much from a Doran's Blade (+10) and a Long
- * Sword (+10). It makes last-hitting easier. Abilities that scale with attack damage (Arcane
- * Bolt, Final Mark) count it, as they would items.
+ * Each player picks one starting item at the start of the match, from Howling Abyss's
+ * Guardian's items (LoL patch 26.24 values, unchanged since 14.12; see research_notes/ARAM
+ * starting items). They cost 950 of ARAM's 1400 starting gold, and only one can be owned.
  */
-export const ITEM_AD = 20;
-/** The same for mages: ability power from stand-in starting items. */
-export const ITEM_AP = 40;
+export interface StarterItem {
+  id: string;
+  name: string;
+  cost: number;
+  stats: ItemStats;
+  /** Recovery, per 5 s: health, mana, or (Orb) health instead for champions without mana. */
+  recovery?: { hp?: number; mana?: number; hpWithoutMana?: number };
+  /** Undaunted: damage blocked from each champion attack or ability; damage over time is blocked at `dotShare`. */
+  block?: { amount: number; dotShare: number };
+}
+
+export const STARTER_ITEMS: readonly StarterItem[] = [
+  { id: 'guardiansBlade', name: "Guardian's Blade", cost: 950, stats: { attackDamage: 30, maxHp: 150, abilityHaste: 15 } },
+  { id: 'guardiansHammer', name: "Guardian's Hammer", cost: 950, stats: { attackDamage: 25, maxHp: 150, lifeSteal: 0.05 } },
+  {
+    id: 'guardiansOrb',
+    name: "Guardian's Orb",
+    cost: 950,
+    stats: { abilityPower: 50, maxHp: 150 },
+    recovery: { mana: 10, hpWithoutMana: 15 },
+  },
+  {
+    id: 'guardiansHorn',
+    name: "Guardian's Horn",
+    cost: 950,
+    stats: { maxHp: 150 },
+    recovery: { hp: 20 },
+    block: { amount: 15, dotShare: 0.25 },
+  },
+];
+
+export const ITEMS: Record<string, StarterItem> = Object.fromEntries(STARTER_ITEMS.map((i) => [i.id, i]));
 
 /** The original prototype champion: a plain ranged attacker with one skillshot. */
 export const MARKSMAN: ChampionDef = {
@@ -609,7 +647,7 @@ export const MARKSMAN: ChampionDef = {
   attackRange: 550,
   attackSpeed: 0.75,
   windupPct: 0.2,
-  attackDamage: 60 + ITEM_AD,
+  attackDamage: 60,
   attackProjectileSpeed: 2000,
   abilities: {
     Q: {
@@ -634,6 +672,7 @@ export const MARKSMAN: ChampionDef = {
  */
 export const WAYFINDER: ChampionDef = {
   id: 'wayfinder',
+  starterItem: 'guardiansBlade',
   name: 'Wayfinder',
   radius: 65,
   moveSpeed: 325,
@@ -645,7 +684,7 @@ export const WAYFINDER: ChampionDef = {
   attackRange: 550,
   attackSpeed: 0.625,
   windupPct: 0.18839,
-  attackDamage: 60 + ITEM_AD, // Ezreal's 60, plus items
+  attackDamage: 60, // Ezreal's
   attackProjectileSpeed: 2000,
   growth: { maxHp: 102, maxMana: 70, hpRegen: 0.13, manaRegen: 0.2, attackDamage: 3.75, attackSpeed: 0.025 },
   passive: { kind: 'abilityHitAttackSpeed', name: 'Spell Momentum', perStack: 0.1, maxStacks: 5, duration: 6 },
@@ -709,6 +748,7 @@ export const WAYFINDER: ChampionDef = {
  */
 export const SHADEBLADE: ChampionDef = {
   id: 'shadeblade',
+  starterItem: 'guardiansBlade',
   name: 'Shadeblade',
   radius: 65,
   moveSpeed: 345,
@@ -721,7 +761,7 @@ export const SHADEBLADE: ChampionDef = {
   attackRange: 125,
   attackSpeed: 0.651,
   windupPct: 0.19759,
-  attackDamage: 63 + ITEM_AD, // Zed's 63, plus items
+  attackDamage: 63, // Zed's
   attackProjectileSpeed: 0,
   growth: { maxHp: 99, maxMana: 0, hpRegen: 0.13, manaRegen: 0, attackDamage: 3.4, attackSpeed: 0.033 },
   passive: {
@@ -799,6 +839,7 @@ export const SHADEBLADE: ChampionDef = {
  */
 export const EXILED_BLADE: ChampionDef = {
   id: 'exiledblade',
+  starterItem: 'guardiansHammer',
   name: 'Exiled Blade',
   radius: 65,
   moveSpeed: 345,
@@ -811,7 +852,7 @@ export const EXILED_BLADE: ChampionDef = {
   attackRange: 175,
   attackSpeed: 0.697,
   windupPct: 0.22,
-  attackDamage: 60 + ITEM_AD, // Yasuo's 60, plus items
+  attackDamage: 60, // Yasuo's
   attackProjectileSpeed: 0,
   growth: { maxHp: 110, maxMana: 0, hpRegen: 0.18, manaRegen: 0, attackDamage: 2.5, attackSpeed: 0.035 },
   passive: {
@@ -982,10 +1023,11 @@ export const OUTER_TURRET: ChampionDef = {
 /**
  * An artillery mage whose kit mirrors Xerath's (live patch 26.24 numbers from LoL's game data
  * and wiki; see reports/Xerath stats and ability scaling.md). Names are original; Riot's are
- * trademarks. 40 AP stands in for his starting items.
+ * trademarks.
  */
 export const ARCANE_ASCENDANT: ChampionDef = {
   id: 'ascendant',
+  starterItem: 'guardiansOrb',
   name: 'Arcane Ascendant',
   radius: 65,
   moveSpeed: 340,
@@ -998,7 +1040,6 @@ export const ARCANE_ASCENDANT: ChampionDef = {
   attackSpeed: 0.658,
   windupPct: 0.2,
   attackDamage: 55,
-  abilityPower: ITEM_AP,
   attackProjectileSpeed: 2000,
   growth: { maxHp: 106, maxMana: 22, hpRegen: 0.11, manaRegen: 0.16, attackDamage: 3, attackSpeed: 0.0136 },
   passive: {
@@ -1088,6 +1129,7 @@ export const ARCANE_ASCENDANT: ChampionDef = {
  */
 export const VEILED_FIST: ChampionDef = {
   id: 'veiledfist',
+  starterItem: 'guardiansHammer',
   name: 'Veiled Fist',
   radius: 65,
   moveSpeed: 345,
@@ -1100,7 +1142,7 @@ export const VEILED_FIST: ChampionDef = {
   attackRange: 125,
   attackSpeed: 0.651,
   windupPct: 0.19531,
-  attackDamage: 66 + ITEM_AD, // Lee Sin's 66, plus items
+  attackDamage: 66, // Lee Sin's
   attackProjectileSpeed: 0,
   growth: { maxHp: 108, maxMana: 0, hpRegen: 0.14, manaRegen: 0, attackDamage: 3.4, attackSpeed: 0.03 },
   passive: {

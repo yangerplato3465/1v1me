@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ITEM_AD,
+  ITEMS,
   MELEE_MINION,
   TICK_RATE,
   VEILED_FIST,
@@ -21,12 +21,13 @@ const W = VEILED_FIST.abilities.W as SafeguardAbility;
 const E = VEILED_FIST.abilities.E as TempestAbility;
 const R = VEILED_FIST.abilities.R as DragonsRageAbility;
 const PASSIVE = VEILED_FIST.passive as FlurryPassive;
-/** At level 1 his bonus AD is just the stand-in items. */
-const BONUS_AD = ITEM_AD;
+/** At level 1 his bonus AD is just his starting item, Guardian's Hammer. */
+const BONUS_AD = ITEMS.guardiansHammer.stats.attackDamage!;
 
 function setup(enemies: { x: number; y: number }[]) {
   const world = new World();
   const me = world.addUnit(VEILED_FIST, 'blue', { x: 1000, y: 750 });
+  world.buy(me, 'guardiansHammer');
   const foes = enemies.map((p) => world.addUnit(WAYFINDER, 'red', p));
   return { world, me, foes };
 }

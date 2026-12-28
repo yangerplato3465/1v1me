@@ -21,7 +21,6 @@
       }
       #menu button:hover:not(:disabled) { background: #1c3a28; }
       #menu button:disabled { opacity: 0.5; cursor: default; }
-      #menu small { display: block; margin-top: 4px; font-weight: 400; color: #9aa7a0; font-size: 13px; }
       #menu-error { min-height: 1.4em; color: #ff8a8a; font-size: 14px; }
       #menu button.secondary { border-color: #44515c; }
       #join-row { display: flex; gap: 10px; }
@@ -86,14 +85,14 @@
       <h1>1v1me</h1>
       <p id="version"></p>
       <div id="main">
-        <button data-mode="duel"><span data-i18n="menu.duel">Find a duel</span><small data-i18n="menu.duelSub">Online 1v1 — open two tabs to test</small></button>
-        <button data-mode="create"><span data-i18n="menu.create">Create a room</span><small data-i18n="menu.createSub">Get a 4-digit code to share with a friend</small></button>
+        <button data-mode="duel"><span data-i18n="menu.duel">Find a duel</span></button>
+        <button data-mode="create"><span data-i18n="menu.create">Create a room</span></button>
         <div id="join-row">
           <input id="room-code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Room code" aria-label="4-digit room code" data-i18n-placeholder="menu.roomCode" data-i18n-aria="menu.roomCodeLabel" />
           <button data-mode="join" data-i18n="menu.join">Join</button>
         </div>
-        <button data-mode="practice"><span data-i18n="menu.practice">Online practice</span><small data-i18n="menu.practiceSub">You vs the bot, on the server</small></button>
-        <button data-mode="offline"><span data-i18n="menu.offline">Offline practice</span><small data-i18n="menu.offlineSub">No server needed</small></button>
+        <button data-mode="practice"><span data-i18n="menu.practice">Online practice</span></button>
+        <button data-mode="offline"><span data-i18n="menu.offline">Offline practice</span></button>
         <button class="secondary" id="open-settings" data-i18n="menu.settings">Settings</button>
         <button class="secondary" id="fullscreen-menu" type="button">Full screen</button>
         <div id="menu-error"></div>

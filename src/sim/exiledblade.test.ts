@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EXILED_BLADE,
+  ITEMS,
   TICK_RATE,
   WAYFINDER,
   atRank,
@@ -20,11 +21,14 @@ const W = EXILED_BLADE.abilities.W as WindWallAbility;
 const E = EXILED_BLADE.abilities.E as SweepingBladeAbility;
 const R = EXILED_BLADE.abilities.R as LastBreathAbility;
 const PASSIVE = EXILED_BLADE.passive as FlowShieldPassive;
-const Q_DAMAGE = r1(Q.damage) + Q.adRatio * EXILED_BLADE.attackDamage;
+/** He starts with Guardian's Hammer: all his bonus AD at level 1. */
+const BONUS_AD = ITEMS.guardiansHammer.stats.attackDamage!;
+const Q_DAMAGE = r1(Q.damage) + Q.adRatio * (EXILED_BLADE.attackDamage + BONUS_AD);
 
 function setup(enemies: { x: number; y: number }[]) {
   const world = new World();
   const me = world.addUnit(EXILED_BLADE, 'blue', { x: 1000, y: 750 });
+  world.buy(me, 'guardiansHammer');
   me.mana = 0; // empty Flow, so the shield doesn't get in the way
   const foes = enemies.map((p) => world.addUnit(WAYFINDER, 'red', p));
   return { world, me, foes };
@@ -131,7 +135,7 @@ describe('Exiled Blade: Sweeping Blade', () => {
     cast(world, me, 'E', a.pos);
     let events = run(world, 1);
     expect(me.pos.x).toBeCloseTo(1000 + E.dashDistance, 0);
-    expect(damageTo(events, a).map((d) => d.amount)).toEqual([r1(E.damage) + E.bonusAdRatio * 20]);
+    expect(damageTo(events, a).map((d) => d.amount)).toEqual([r1(E.damage) + E.bonusAdRatio * BONUS_AD]);
 
     // The same enemy can't be targeted again yet.
     const before = { ...me.pos };
@@ -142,7 +146,7 @@ describe('Exiled Blade: Sweeping Blade', () => {
 
     cast(world, me, 'E', b.pos);
     events = run(world, 1);
-    expect(damageTo(events, b).map((d) => d.amount)).toEqual([r1(E.damage) * (1 + E.stackBonus) + E.bonusAdRatio * 20]);
+    expect(damageTo(events, b).map((d) => d.amount)).toEqual([r1(E.damage) * (1 + E.stackBonus) + E.bonusAdRatio * BONUS_AD]);
   });
 
   it('Steel Tempest during the dash cuts a circle where it ends', () => {
@@ -204,7 +208,7 @@ describe('Exiled Blade: Last Breath', () => {
     const events = run(world, STEP);
     expect(events.some((e) => e.type === 'lastBreath')).toBe(true);
     expect(Math.abs(me.pos.x - foe.pos.x)).toBeLessThan(100);
-    expect(damageTo(events, foe).map((d) => d.amount)).toEqual([r1(R.damage) + R.bonusAdRatio * 20]);
+    expect(damageTo(events, foe).map((d) => d.amount)).toEqual([r1(R.damage) + R.bonusAdRatio * BONUS_AD]);
     expect(me.mana).toBe(me.stats.maxMana);
     expect(shieldOf(me)).toBe(0);
     run(world, 0.5);

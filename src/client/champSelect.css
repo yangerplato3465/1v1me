@@ -163,7 +163,6 @@
 .cs-tile.on .cs-face { border: 2px solid var(--gold1); box-shadow: 0 0 0 1px var(--gold3), 0 0 18px rgba(240, 230, 210, 0.55), inset 0 0 14px rgba(240, 230, 210, 0.35); }
 .cs-tile .cs-name { margin-top: 5px; font-size: 12px; color: var(--grey1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs-tile.on .cs-name, .cs-tile:hover .cs-name { color: var(--gold1); }
-.cs-tile .cs-role { font-size: 10px; color: var(--grey2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cs.locked .cs-tile:not(.on) { pointer-events: none; }
 .cs.locked .cs-tile:not(.on) .cs-face { filter: grayscale(1) brightness(0.45); }
 .cs-face .cs-fallback { position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px var(--title); color: var(--gold4); }

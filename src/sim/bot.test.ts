@@ -19,6 +19,8 @@ function setup(botChamp: ChampionDef, botAt: { x: number; y: number }, foeAt: { 
   const world = new World();
   const foe = world.addUnit(WAYFINDER, 'blue', foeAt);
   const me = world.addUnit(botChamp, 'red', botAt);
+  // It would buy its starting item on its first think; have it already, so tests set health after.
+  if (botChamp.starterItem) world.buy(me, botChamp.starterItem);
   const bot = new PracticeBot(world, me.id, foe.id, seeded(7), { ...DEFAULT_BOT, ...options });
   const events: SimEvent[] = [];
   const run = (seconds: number, each?: () => void) => {
@@ -62,7 +64,7 @@ describe('PracticeBot as Wayfinder (ranged)', () => {
 
   it('blinks away when low and you are close', () => {
     const { me, run, events } = setup(WAYFINDER, { x: 1000, y: 800 }, { x: 750, y: 800 });
-    me.hp = me.def.maxHp * 0.2;
+    me.hp = me.stats.maxHp * 0.2;
     run(1);
     const blink = events.find((e) => e.type === 'blink' && e.unitId === me.id);
     expect(blink).toBeDefined();

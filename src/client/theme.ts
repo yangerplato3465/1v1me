@@ -13,7 +13,6 @@ export const COLORS = {
   energy: 0xf2d16b,
   flow: 0xdfe9ef,
   gold: 0xc8aa6e,
-  windup: 0xff9f43,
   text: 0xf4f1e8,
   muted: 0x9aa7a0,
   moveMarker: 0x7dff9a,

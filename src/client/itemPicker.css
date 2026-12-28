@@ -1,0 +1,49 @@
+/* The starting-item pick at the start of a match, in the LoL shop's gold-and-navy look. */
+#item-picker {
+  position: fixed; inset: 0; z-index: 3; display: grid; place-items: center;
+  background: radial-gradient(ellipse at center, rgba(1, 10, 19, 0.55), rgba(1, 10, 19, 0.82));
+  font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #f0e6d2;
+  animation: ip-in 0.35s ease-out both;
+}
+#item-picker[hidden] { display: none; }
+#item-picker.closing { animation: ip-out 0.3s ease-in both; pointer-events: none; }
+@keyframes ip-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ip-out { to { opacity: 0; transform: scale(1.02); } }
+
+.ip-panel {
+  padding: 26px 30px 30px; text-align: center;
+  background: linear-gradient(180deg, rgba(10, 20, 40, 0.96), rgba(1, 10, 19, 0.96));
+  border: 2px solid #785a28; box-shadow: 0 0 0 1px #1e2328 inset, 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.ip-panel h2 { margin: 0; font-size: 26px; letter-spacing: 0.12em; text-transform: uppercase; color: #f0e6d2; }
+.ip-note { margin: 6px 0 22px; font-size: 13px; color: #a09b8c; }
+.ip-cards { display: grid; grid-template-columns: repeat(4, 200px); gap: 16px; }
+
+.ip-card {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 14px 14px;
+  font: inherit; color: inherit; text-align: center; cursor: pointer;
+  background: linear-gradient(180deg, #0f1c2c, #091018); border: 2px solid #463714;
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.ip-card:hover { transform: translateY(-4px); border-color: #c8aa6e; box-shadow: 0 0 22px rgba(200, 170, 110, 0.35); }
+.ip-card.suggested { border-color: #c8aa6e; }
+.ip-card.suggested::before {
+  content: attr(data-badge); position: absolute; top: -11px; left: 50%; transform: translateX(-50%);
+  padding: 2px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: #010a13; background: #c8aa6e;
+}
+.ip-icon {
+  width: 64px; height: 64px; display: grid; place-items: center; border: 2px solid var(--c);
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--c) 35%, #0a1428), #050a12);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--c) 45%, transparent);
+}
+.ip-icon svg { width: 38px; height: 38px; fill: var(--c); }
+.ip-name { font-size: 16px; font-weight: 700; color: #f0e6d2; }
+.ip-stats { margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.5; color: #cdbe91; }
+.ip-passive { margin: 0; min-height: 52px; font-size: 12px; line-height: 1.45; color: #a09b8c; }
+.ip-cost { margin-top: auto; font-size: 13px; font-weight: 700; color: #e8c675; }
+.ip-cost::before { content: "● "; color: #e8c675; }
+
+@media (max-width: 920px) {
+  .ip-cards { grid-template-columns: repeat(2, 200px); }
+}
