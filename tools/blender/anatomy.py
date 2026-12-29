@@ -1,6 +1,6 @@
 """
-Shared body parts for the champion scripts: a stylized head with face features, hands with
-posed fingers, boots, belts and straps that follow a surface, and hair clumps.
+Shared body parts for the champion scripts: stylized heads with face features, hands and gloves with
+posed fingers, boots, belts, straps and trim that follow a surface, and hair clumps.
 
 Axes as in champkit: Z up, the character faces -Y, its left is +X. Every builder returns a list
 of (bmesh, material) pairs or a bmesh, so a script can bind each piece to its bone.
@@ -76,6 +76,79 @@ def band(path, normals, height, thick, closed=True, up=V((0, 0, 1)), bm=None):
         bm.faces.new(rings[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return bm
+
+
+def spline(pts, n, closed=False):
+    """n points along a Catmull-Rom curve through pts (points, or tuples of radii)."""
+    P = [V(p) for p in pts]
+    m = len(P)
+    segs = m if closed else m - 1
+
+    def at(j):
+        if closed:
+            return P[j % m]
+        if j < 0:
+            return P[0] * 2 - P[1]
+        if j >= m:
+            return P[-1] * 2 - P[-2]
+        return P[j]
+
+    out = []
+    for k in range(n):
+        s = k / (n if closed else n - 1) * segs
+        i = min(int(s), segs - 1)
+        u = s - i
+        a, b, c, d = at(i - 1), at(i), at(i + 1), at(i + 2)
+        out.append(0.5 * (b * 2 + (c - a) * u + (a * 2 - b * 5 + c * 4 - d) * u * u + (b * 3 - a - c * 3 + d) * u ** 3))
+    return out
+
+
+def strap(path, normals, width, thick, closed=False, under=0.0, bevel=0.35, taper=None):
+    """A flat strap or trim with chamfered edges lying along a path: `width` across, `thick` out
+    along the normals, `under` below them (so trim can wrap a sheet's edge). taper(t) scales the
+    width along it."""
+    bm = bmesh.new()
+    n = len(path)
+    rings = []
+    for i in range(n):
+        p = V(path[i])
+        a = V(path[(i - 1) % n] if closed else path[max(0, i - 1)])
+        b = V(path[(i + 1) % n] if closed else path[min(n - 1, i + 1)])
+        tng = (b - a).normalized()
+        nr = V(normals[i])
+        nr = (nr - tng * nr.dot(tng)).normalized()
+        side = nr.cross(tng).normalized()
+        h = width / 2 * (taper(i / (n - 1)) if taper else 1.0)
+        c = min(bevel * thick, h * 0.6)
+        prof = [(-h, -under), (-h, thick - c), (-h + c, thick), (h - c, thick), (h, thick - c), (h, -under)]
+        rings.append([bm.verts.new(p + side * x + nr * z) for x, z in prof])
+    for i in range(n if closed else n - 1):
+        a, b = rings[i], rings[(i + 1) % n]
+        for k in range(6):
+            bm.faces.new((a[k], a[(k + 1) % 6], b[(k + 1) % 6], b[k]))
+    if not closed:
+        bm.faces.new(list(reversed(rings[0])))
+        bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def girdle(surf, c, axis, n, lift=0.0, reach=0.4, front=V((0, -1, 0))):
+    """The loop where a plane through c (normal `axis`) cuts a surface, found from the outside in:
+    (points, outward directions), for straps and bands that wrap a limb."""
+    ax = V(axis).normalized()
+    u = (V(front) - ax * V(front).dot(ax)).normalized()
+    w = ax.cross(u)
+    pts, nrm = [], []
+    for i in range(n):
+        a = 2 * PI * i / n
+        d = u * math.cos(a) + w * math.sin(a)
+        loc, _ = surf.ray(V(c) + d * reach, -d, reach)
+        if loc is None:
+            loc, _ = surf.nearest(V(c) + d * 0.05)
+        pts.append(loc + d * lift)
+        nrm.append(d)
+    return pts, nrm
 
 
 def superellipse_path(cz, rx, ry, n=32, p=2.4, inflate=0.0, cx=0.0, cy=0.0):
@@ -184,6 +257,203 @@ def face(c, surf, s=1.0, eye_gap=0.042, eye_z=0.012, eye_size=1.0, iris='Eye', b
     return out
 
 
+FEATURES = 0.92  # nose, lips and blush: their drop below the eyes, against the numbers below
+
+
+def sculpted_head(c, s=1.0):
+    """A youthful head sculpted as one surface: tapered jaw and chin, cheeks, brow ridge, eye
+    sockets, a real nose with nostrils, and lips. c is between the eyes (their height, on the
+    ear line); at s = 1 it runs from 0.15 below c (chin) to 0.15 above. The mesh is densest on the
+    face. Returns (bmesh, Surface)."""
+    W = ck.K([(-.150, .017), (-.143, .034), (-.130, .052), (-.108, .0725), (-.075, .0915), (-.035, .1015), (0, .1045), (.04, .1055), (.08, .099), (.115, .081), (.14, .052), (.152, .026)])
+    YF = ck.K([(-.150, .068), (-.143, .083), (-.130, .0935), (-.108, .0975), (-.075, .1000), (-.035, .1035), (0, .1035), (.04, .107), (.08, .101), (.115, .081), (.14, .052), (.152, .026)])
+    YB = ck.K([(-.150, -.03), (-.143, -.01), (-.130, .012), (-.108, .04), (-.075, .068), (-.035, .088), (0, .098), (.04, .104), (.08, .099), (.115, .08), (.14, .05), (.152, .026)])
+    NOSE = ck.K([(-.076, 0), (-.0665, .002), (-.060, .0125), (-.053, .0215), (-.045, .0225), (-.036, .0175), (-.02, .0105), (-.004, .0060), (.012, .0030), (.024, 0)])
+    NW = ck.K([(-.076, .011), (-.060, .0105), (-.046, .0105), (-.02, .0080), (.024, .0075)])
+    zs = [-.150, -.1465, -.141, -.134, -.126, -.118, -.110] + [z * FEATURES for z in (-.1110, -.1045, -.0985, -.0945, -.0915, -.0885, -.085, -.080, -.074, -.0675, -.061, -.055, -.049, -.042)] + [-.032,
+          -.025, -.015, -.005, .006, .018, .030, .043, .058, .078, .10, .122, .14, .152]
+    n = 40
+    rings = []
+    for z in zs:
+        w, yf, yb = W(z), YF(z), YB(z)
+        r = []
+        for i in range(n):
+            u = 2 * PI * i / n
+            a = u - 0.62 * math.sin(u)  # columns crowd toward the front
+            ca, sa = math.cos(a), math.sin(a)
+            e = 2 / 2.15
+            x = w * math.copysign(abs(sa) ** e, sa)
+            y = -yf * abs(ca) ** e if ca > 0 else yb * abs(ca) ** e
+            zz = z
+            if z < -.05:  # the jaw line climbs from the chin back to the ears
+                zz += .066 * smooth(-.05, -.148, z) * smooth(.40, -.60, ca)
+            if ca > 0:
+                f = smooth(0.1, 0.5, ca)
+                zf = z / FEATURES if z < 0 else z
+                ax_ = abs(x)
+                d = 0.0
+                d += NOSE(zf) * gauss(x, NW(zf)) if -.076 < zf < .024 else 0.0
+                d += .0075 * gauss(ax_ - .0118, .0058) * gauss(zf + .0578, .0068)          # nostril wings
+                d -= .0085 * gauss(ax_ - .054, .025) * gauss(z - .002, .021)              # sockets
+                d += .0035 * gauss(z - .033, .012) * smooth(.004, .03, ax_)               # brow ridge
+                d += .004 * gauss(ax_ - .06, .028) * gauss(zf + .045, .028)                # cheeks
+                d += .0045 * gauss(x, .032) * gauss(zf + .090, .020)                       # around the mouth
+                d += .0034 * gauss(ax_ - .006, .017) * gauss(zf + .0862, .0042)            # upper lip
+                d -= .0042 * gauss(x, .029) * gauss(zf + .0915, .0026)                     # between the lips
+                d += .0050 * gauss(x, .0175) * gauss(zf + .0985, .0050)                    # lower lip
+                d -= .0030 * gauss(x, .020) * gauss(zf + .1090, .0060)                     # under it
+                d += .0055 * gauss(x, .021) * gauss(z + .1290, .0130)                     # chin
+                y -= d * f
+            r.append(V(c) + V((x, y, zz)) * s)
+        rings.append(r)
+    bm = ck.loft(rings, pole0=V(c) + V((0, -.028, -.150)) * s, pole1=V(c) + V((0, 0, .156)) * s)
+    return bm, Surface(bm)
+
+
+def face_tint(c, s=1.0, blush=(1.0, .80, .74), lids=(.80, .64, .57), lips=(.90, .62, .56)):
+    """Painted skin for sculpted_head: warm cheeks, nose and ears, shaded lids, lips."""
+    def fn(co, n):
+        p = (co - V(c)) / s
+        x, z = abs(p.x), p.z
+        zf = z / FEATURES if z < 0 else z
+        out = [1.0, 1.0, 1.0]
+
+        def mix(col, k):
+            for i in range(3):
+                out[i] *= lerp(1.0, col[i], clamp(k))
+        if p.y < 0.0:
+            mix(blush, .75 * gauss(x - .062, .026) * gauss(zf + .040, .020))
+            mix(blush, .8 * gauss(x, .017) * gauss(zf + .050, .014))
+            mix(lids, .95 * gauss(x - .055, .030) * gauss(z - .020, .012))
+            mix(lids, .45 * gauss(x - .054, .030) * gauss(z + .020, .010))
+            mix(lids, .45 * gauss(x, .013) * gauss(zf + .0660, .0038))
+            mix(lips, .95 * smooth(.034, .022, x) * gauss(zf + .0925, .0095))
+            mix(lids, .4 * gauss(x, .018) * gauss(zf + .1095, .005))
+        mix((.80, .64, .57), .8 * smooth(-.105, -.150, z) * smooth(-.085, -.045, p.y))
+        return tuple(out)
+    return fn
+
+
+def sculpted_face(c, surf, s=1.0, iris='Eye', ink='Ink', white='EyeWhite', brow='Brow', mouth='Mouth', skin='Skin'):
+    """Almond eyes with lids' lash line, iris, pupil and catch-lights, blocky brows, the mouth line and
+    ears for a sculpted_head. Returns [(bmesh, material)]."""
+    out = []
+
+    def surf_y(x, z):
+        loc, _ = surf.ray(V((c[0] + x, c[1] - 0.4 * s, c[2] + z)), V((0, 1, 0)))
+        return loc.y if loc is not None else c[1]
+
+    HW, UP, DN = .0290, .0200, .0185
+    for sx in (-1, 1):
+        ex, ez = .0520, .0005
+        ey = surf_y(sx * ex * s, ez * s)
+        slope = math.tan(rad(23))
+
+        def line(u):
+            return lerp(-.0095, .0085, (u + 1) / 2)
+
+        def lid_up(u):
+            return line(u) + UP * max(0.0, 1 - u * u) ** .72 * (1 + .10 * u)
+
+        def lid_dn(u):
+            return line(u) - DN * max(0.0, 1 - u * u) ** .85 * (1 + .08 * u)
+
+        def at(u, z, lift):
+            """The eyeball's surface at u (-1 inner corner, 1 outer) and height z, lifted off it."""
+            dx = u * HW
+            x = sx * (ex + dx)
+            y = ey + (dx * slope + (dx * dx + (z - ez) ** 2) / .15) * s - .0012 * s
+            y = min(y, surf_y(x * s, z * s) - .0007 * s)
+            return V((c[0] + x * s, y - lift * s, c[2] + z * s))
+
+        rows = []
+        for j in range(7):
+            v = j / 6
+            rows.append([at(u, lerp(lid_dn(u), lid_up(u), v), 0) for u in [-1 + 2 * i / 12 for i in range(13)]])
+        w = ck.sheet(rows)
+        ck.tint(w, lambda co, n: lerp(1.0, .62, smooth(.006, .021, (co.z - c[2]) / s)))
+        out.append((w, white))
+
+        def disc(cu, cz, r, lift, seg, rings, squash=1.0):
+            """A round patch on the eyeball, cut off where the lids cover it."""
+            bm = bmesh.new()
+
+            def pt(k, a):
+                u = cu + r * k * math.cos(a) / HW
+                z = cz + r * k * math.sin(a) * squash
+                uu = clamp(u, -.98, .98)
+                return at(u, clamp(z, lid_dn(uu) + .0004, lid_up(uu) - .0002), lift)
+            ctr = bm.verts.new(pt(0, 0))
+            prev = None
+            for q in range(1, rings + 1):
+                cur = [bm.verts.new(pt(q / rings, 2 * PI * i / seg)) for i in range(seg)]
+                for i in range(seg):
+                    j = (i + 1) % seg
+                    if prev is None:
+                        bm.faces.new((ctr, cur[i], cur[j]))
+                    else:
+                        bm.faces.new((prev[i], cur[i], cur[j], prev[j]))
+                prev = cur
+            return bm
+        cu, cz = -.03, .0005
+        ir = disc(cu, cz, .0172, .0010, 20, 4, 1.06)
+        ic = at(cu, cz, 0)
+        ck.tint(ir, lambda co, n: (lambda d, h: tuple(lerp(.30, 1.0, smooth(.0168, .0140, d)) * lerp(1.0, .42, smooth(-.010, .013, h)) * k for k in (1.0, 1.0, 1.0)))
+                (math.hypot(co.x - ic.x, co.z - ic.z) / s, (co.z - ic.z) / s))
+        out.append((ir, iris))
+        out.append((disc(cu, cz + .0005, .0078, .0018, 14, 1, 1.08), ink))
+        out.append((disc(cu - .20 * sx, cz + .0082, .0043, .0026, 10, 1), white))
+        out.append((disc(cu + .20 * sx, cz - .0075, .0022, .0026, 8, 1), white))
+        # upper lash line: thin at the nose, thick toward the temple, flicking out past the corner
+        lo, hi = [], []
+        for i in range(15):
+            u = -1.0 + 2.0 * i / 14
+            th = lerp(.0016, .0056, smooth(-1, .7, u))
+            z = lid_up(u)
+            lo.append(at(u, z - .0014, .0030))
+            hi.append(at(u, z + th, .0024))
+        lo.append(at(1.20, line(1.0) + .0052, .0024))
+        hi.append(at(1.24, line(1.0) + .0088, .0020))
+        out.append((ck.sheet([lo, hi]), ink))
+        lo, hi = [], []
+        for i in range(9):
+            u = -.35 + 1.33 * i / 8
+            hi.append(at(u, lid_dn(u) + .0006, .0024))
+            lo.append(at(u, lid_dn(u) - lerp(.0002, .0018, i / 8), .0020))
+        out.append((ck.sheet([lo, hi]), ink))
+        # brow: a blocky stroke, low at the nose, peaking two thirds out, tapering down the temple
+        bp = spline([(.0205, .0335, .0060), (.040, .0395, .0072), (.064, .0480, .0072), (.079, .0470, .0052), (.0920, .0390, .0012)], 11)
+        rr = []
+        for x, z, h in bp:
+            y = surf_y(sx * x * s, z * s)
+            yaw = V((sx * .55 * smooth(.02, .09, x), -1, 0)).normalized()
+            rr.append([V((c[0] + sx * x * s, y, c[2] + (z + dz * h) * s)) + yaw * o * s for dz, o in ((-1, -.003), (-.92, .0035), (-.2, .0056), (.6, .0048), (1, .0022), (1, -.003))])
+        b = ck.loft(rr, close0=True, close1=True)
+        ck.tint(b, lambda co, n: lerp(.72, 1.0, smooth(-.3, .5, n.z)))
+        out.append((b, brow))
+        # ear: a shell with a rim and a hollow, tipped back
+        def ear(un, p):
+            k = smooth(.62, .25, math.hypot(un.y, un.z)) * smooth(.1, .5, un.x)
+            return V((p.x - .008 * s * k, p.y, p.z * (1 + .1 * un.y)))
+        e = ck.ellipsoid(V(), (.0125 * s, .0245 * s, .0375 * s), u=14, v=10, fn=ear)
+        ck.tint(e, lambda co, n: (lambda k: (lerp(1, .84, k), lerp(1, .62, k), lerp(1, .55, k)))(smooth(.75, .2, math.hypot(co.y / .0245, co.z / .0375) / s)))
+        if sx < 0:
+            m = ck.mirror_x(e)
+            e.free()
+            e = m
+        ck.xform(e, Matrix.Translation(V(c) + V((sx * .1075, .014, -.018)) * s) @ Matrix.Rotation(rad(24 * sx), 4, 'Z') @ Matrix.Rotation(rad(-12), 4, 'X'))
+        out.append((e, skin))
+    pts, rr = [], []
+    for i in range(11):
+        t = 2 * i / 10 - 1
+        x = t * .0345
+        z = -.0918 * FEATURES + .0040 * abs(t) ** 2.4 + .0009 * math.cos(t * PI * 2)
+        pts.append(V((c[0] + x * s, surf_y(x * s, z * s) - .0002 * s, c[2] + z * s)))
+        rr.append((.0012 * s, lerp(.0016, .0009, abs(t)) * s))
+    out.append((ck.tube(pts, rr, n=6, up=V((0, -1, 0))), mouth))
+    return out
+
+
 # ---------------------------------------------------------------- hands
 
 POSES = {
@@ -194,6 +464,31 @@ POSES = {
     'open': ((6, 10, 6), (6, 10, 6), (8, 12, 8), (10, 12, 8), (-15, 5), 10),
     'claw': ((30, 55, 45), (30, 55, 45), (32, 58, 46), (34, 60, 48), (5, 40), 12),
 }
+
+
+def _place_hand(out, side, wrist, direction, palm_in):
+    """Moves the pieces of a canonical left hand onto the wrist (mirrored for the right)."""
+    # place: canonical fingers point -Z, palm -X; rotate onto the bone direction. A right hand
+    # is built as the left one at the mirrored spot, then mirrored across X.
+    sx = 1 if side == 'L' else -1
+    dirv = V((direction[0] * sx, direction[1], direction[2])).normalized()
+    pin_want = V((palm_in[0] * sx, palm_in[1], palm_in[2]))
+    w = V((wrist[0] * sx, wrist[1], wrist[2]))
+    q = V((0, 0, -1)).rotation_difference(dirv)
+    pin = q @ V((-1, 0, 0))
+    want = pin_want - dirv * pin_want.dot(dirv)
+    if want.length > 1e-6:
+        q = pin.rotation_difference(want.normalized()) @ q
+    M = Matrix.Translation(w) @ q.to_matrix().to_4x4()
+    res = []
+    for bm, m in out:
+        ck.xform(bm, M)
+        if side == 'R':
+            bm2 = ck.mirror_x(bm)
+            bm.free()
+            bm = bm2
+        res.append((bm, m))
+    return res
 
 
 def hand(side, wrist, direction, s=1.2, pose='relaxed', palm_mat='Skin', finger_mat='Skin', knuckle=None, palm_in=V((-1, 0, 0)), studs=None):
@@ -238,27 +533,71 @@ def hand(side, wrist, direction, s=1.2, pose='relaxed', palm_mat='Skin', finger_
     out.append((ck.tube(pts, lambda t: 0.012 * L * (1 - 0.25 * t), n=6, up=V((1, 0, 0))), finger_mat))
     if knuckle:
         out.append((ck.rbox(V((0.016 * L, 0, -0.07 * L)), (0.014 * L, 0.086 * L, 0.04 * L), bevel=0.005 * L), knuckle))
-    # place: canonical fingers point -Z, palm -X; rotate onto the bone direction. A right hand
-    # is built as the left one at the mirrored spot, then mirrored across X.
-    sx = 1 if side == 'L' else -1
-    dirv = V((direction[0] * sx, direction[1], direction[2])).normalized()
-    pin_want = V((palm_in[0] * sx, palm_in[1], palm_in[2]))
-    w = V((wrist[0] * sx, wrist[1], wrist[2]))
-    q = V((0, 0, -1)).rotation_difference(dirv)
-    pin = q @ V((-1, 0, 0))
-    want = pin_want - dirv * pin_want.dot(dirv)
-    if want.length > 1e-6:
-        q = pin.rotation_difference(want.normalized()) @ q
-    M = Matrix.Translation(w) @ q.to_matrix().to_4x4()
-    res = []
-    for bm, m in out:
-        ck.xform(bm, M)
-        if side == 'R':
-            bm2 = ck.mirror_x(bm)
-            bm.free()
-            bm = bm2
-        res.append((bm, m))
-    return res
+    return _place_hand(out, side, wrist, direction, palm_in)
+
+
+def glove(side, wrist, direction, s=1.2, pose='relaxed', mat='DarkLeather', skin='Skin', plate=None, palm_in=V((-1, 0, 0))):
+    """A hand in a fingerless glove: a shaped palm, leather to the first knuckle of each finger and
+    of the thumb, bare fingertips, and an optional framed plate on the back of the hand."""
+    out = []
+    curls = POSES[pose]
+    L = s
+    pr = [V((0, 0, .040)) * L, V((.001, 0, -.018)) * L, V((.001, 0, -.05)) * L, V((0, 0, -.076)) * L, V((-.002, 0, -.092)) * L]
+    palm = ck.tube(pr, [(.0245 * L, .0215 * L), (.0345 * L, .0195 * L), (.0415 * L, .0175 * L), (.0435 * L, .0155 * L), (.0405 * L, .0125 * L)], n=12, p=2.7, up=V((0, -1, 0)))
+    out.append((palm, mat))
+    lengths = [(.034, .025, .020), (.038, .027, .021), (.035, .026, .020), (.028, .021, .017)]
+    ys = [-.0315, -.0105, .0105, .0300]
+
+    def digit(p, dirs, lens, r0, glove_to):
+        """One finger: skin along the bones, a leather sleeve over its first stretch."""
+        pts = [p.copy()]
+        for d, ln in zip(dirs, lens):
+            p = p + d * ln * L
+            pts.append(p.copy())
+        fine = spline(pts, 6)
+        out.append((ck.tube(fine, lambda t: r0 * (1 - .20 * t) * (1 + .05 * math.sin(t * PI * 3)), n=7, up=V((1, 0, 0)), cap0=None), skin))
+        a, b = pts[0] - dirs[0] * .010 * L, pts[0].lerp(pts[1], glove_to)
+        sl = ck.tube([a, a.lerp(b, .84), b], [r0 * 1.12, r0 * 1.17, r0 * 1.27], n=8, up=V((1, 0, 0)), cap0=None, cap1='flat')
+        out.append((sl, mat))
+
+    for k in range(4):
+        d = Quaternion((1, 0, 0), rad(curls[5] * (k - 1.5) / 1.5)) @ V((0, 0, -1))
+        dirs = []
+        for seg in range(3):
+            d = Quaternion((0, 1, 0), rad(curls[k][seg])) @ d
+            dirs.append(d.copy())
+        digit(V((-.001, ys[k] * L * 1.03, -.088 * L)), dirs, lengths[k], (.0118 if k < 3 else .0104) * L, .74)
+    swing, curl = curls[4]
+    d = V((-.26, -.56, -.78)).normalized()
+    d = Quaternion((0, 0, 1), rad(-swing * .6)) @ Quaternion((1, 0, 0), rad(swing * .4)) @ d
+    dirs = [d.copy()]
+    for _ in range(2):
+        d = Quaternion((0, 0, 1), rad(-curl * .6)) @ Quaternion((0, 1, 0), rad(curl * .5)) @ d
+        dirs.append(d.copy())
+    base = V((-.007 * L, -.028 * L, -.026 * L))
+    out.append((ck.ellipsoid(base + dirs[0] * .010 * L, (.0155 * L, .021 * L, .024 * L), u=10, v=7), mat))
+    digit(base, dirs, (.036, .027, .021), .0132 * L, .92)
+    if plate:
+        prof = [(.0400, .0245, .0215), (-.018, .0345, .0195), (-.050, .0415, .0175), (-.076, .0435, .0155), (-.092, .0405, .0125)]
+
+        def back(y, z):
+            """How far the back of the palm stands out at (y, z)."""
+            for (z0, a0, b0), (z1, a1, b1) in zip(prof, prof[1:]):
+                if z >= z1:
+                    break
+            t = min(1.0, max(0.0, (z0 - z) / (z0 - z1)))
+            a, b = a0 + (a1 - a0) * t, b0 + (b1 - b0) * t
+            return b * (1 - min(.93, abs(y) / a) ** 2.7) ** (1 / 2.7)
+
+        # a plate laid over the back of the hand, wider at the knuckles, with a raised panel in it
+        for half, z0, z1, lift, th in ((.0300, .0000, -.0740, .0060, .0075), (.0215, -.0095, -.0645, .0095, .0060)):
+            rows = []
+            for i in range(6):
+                z = z0 + (z1 - z0) * i / 5
+                w = half * (.90 + .24 * i / 5)
+                rows.append([V((back(w * (j / 3 - 1), z) * .55 + back(0, z) * .45 + lift, w * (j / 3 - 1), z)) * L for j in range(7)])
+            out.append((ck.sheet(rows, thickness=th * L), plate))
+    return _place_hand(out, side, wrist, direction, palm_in)
 
 
 # ---------------------------------------------------------------- feet
@@ -299,3 +638,53 @@ def spike(root, direction, length, width=0.03, thick=0.012, bend=V((0, 0, 0)), t
         pts.append(V(root) + d * length * t + V(bend) * (t * t))
     # thickness along `up` (the scalp normal), width across it, so clumps lie flat on the head
     return ck.tube(pts, lambda t: (thick * (1 - t) ** 0.7 + 0.0012, width * (1 - t) ** 0.85 + 0.0015), n=n, up=up, cap0='round', cap1='point', twist=twist)
+
+
+def leaf(root, tip, width, thick, bulge=V((0, 0, 0)), up=V((0, 0, 1)), belly=0.34, segs=7, base=0.78, dark=0.46, hook=V((0, 0, 0))):
+    """One broad hair clump shaped like a leaf: it leaves `root`, arcs by `bulge` and ends exactly at
+    `tip` (so clumps can be placed by where the silhouette needs a point), widest at `belly` of its
+    length, with a soft ridge along the top. `hook` pulls the last third aside for an S-curve. Painted darker toward the root and in the grooves
+    beside the ridge."""
+    root, tip, bulge = V(root), V(tip), V(bulge)
+    ctrl = (root + tip) / 2 + bulge
+    ts = [(i / segs) ** .92 for i in range(segs + 1)]
+    pts = [root * (1 - t) ** 2 + ctrl * 2 * t * (1 - t) + tip * t * t + V(hook) * (t * t * (1 - t) * 4) for t in ts]
+    rings, shade = [], []
+    prof = ((-1, 0), (-.60, .60), (-.20, .78), (0, 1.0), (.20, .78), (.60, .60), (1, 0), (0, -.55))
+    tone = (.72, .97, .70, 1.0, .70, .97, .72, .70)
+    for i, p in enumerate(pts[:-1]):
+        t = ts[i]
+        tng = (pts[min(segs, i + 1)] - pts[max(0, i - 1)]).normalized()
+        n_ = (V(up) - tng * V(up).dot(tng)).normalized()
+        side = tng.cross(n_).normalized()
+        if t < belly:
+            w = lerp(base, 1.0, math.sin(PI / 2 * t / belly))
+        else:
+            u = (t - belly) / (1 - belly)
+            w = (1 - u) ** 1.12 * (1 + .62 * u)
+        h = thick * w ** .85
+        rings.append([p + side * x * width / 2 * w + n_ * z * h for x, z in prof])
+        shade.append(lerp(dark, 1.0, smooth(0.0, .55, t)))
+    bm = bmesh.new()
+    lay = bm.verts.layers.float_color.new('tint')
+    vs = []
+    for r, k in zip(rings, shade):
+        row = []
+        for p, g in zip(r, tone):
+            v = bm.verts.new(p)
+            c = k * g
+            v[lay] = (c ** .72, c, c ** 1.55, 1)  # shadows go orange, not gray
+            row.append(v)
+        vs.append(row)
+    m = len(prof)
+    for a, b in zip(vs, vs[1:]):
+        for i in range(m):
+            j = (i + 1) % m
+            bm.faces.new((a[i], a[j], b[j], b[i]))
+    end = bm.verts.new(tip)
+    end[lay] = (1, 1, 1, 1)
+    for i in range(m):
+        bm.faces.new((vs[-1][i], vs[-1][(i + 1) % m], end))
+    bm.faces.new(list(reversed(vs[0])))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm

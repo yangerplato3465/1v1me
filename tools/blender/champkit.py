@@ -13,6 +13,7 @@ What lives here:
   * the skeleton, and skin weights blended along bone chains (so knees and elbows bend smoothly);
   * baked lighting in vertex colors: ambient occlusion per moving group plus the top-down
     gradient from reports/LoL top down character modeling.md (feet darker, head lighter);
+  * painted tints (tint, edge_tint): vertex-color gradients and edge wear on top of that light;
   * animation: key-pose curves plus procedural layers, legs solved with two-bone IK so feet
     stay planted, and spring chains (capes, scarves, hair) simulated and baked per frame;
   * glTF export (one animation per action) and Workbench preview sheets.
@@ -435,6 +436,43 @@ def bevel_edges(bm, width, seg=2, angle=30):
     return bm
 
 
+# ---------------------------------------------------------------- painted tints
+
+def tint(bm, fn):
+    """Paint a color multiplier on the vertices: fn(co, normal) -> a number or (r, g, b), 1 = as is.
+    Calls stack. bake_shading multiplies it into the baked light, so a material can carry painted
+    gradients, creases and blush without a texture (values above 1 clip; start from a lighter base)."""
+    lay = bm.verts.layers.float_color.get('tint')
+    if lay is None:
+        lay = bm.verts.layers.float_color.new('tint')
+        for v in bm.verts:
+            v[lay] = (1, 1, 1, 1)
+    bm.normal_update()
+    for v in bm.verts:
+        c = fn(v.co, v.normal)
+        c = (c, c, c) if isinstance(c, (int, float)) else c
+        o = v[lay]
+        v[lay] = (o[0] * c[0], o[1] * c[1], o[2] * c[2], 1)
+    return bm
+
+
+def burn(k, warm=0.35):
+    """A painted shade of strength k (1 = none) that turns warmer, not grayer, as it darkens."""
+    return (k ** (1 - warm), k, k ** (1 + 1.5 * warm))
+
+
+def edge_tint(bm, amount=0.25, gain=2.2, warm=0.0):
+    """Painted edge wear: ridges and rims keep the full color, flats lose half of `amount` and
+    creases all of it. warm: see burn."""
+    bm.normal_update()
+    vals = []
+    for v in bm.verts:
+        ds = [(e.other_vert(v).co - v.co).normalized().dot(v.normal) for e in v.link_edges]
+        vals.append(sum(ds) / len(ds) if ds else 0.0)
+    it = iter(vals)
+    return tint(bm, lambda co, n: burn(1 - amount * clamp(0.5 + gain * next(it)), warm))
+
+
 # ---------------------------------------------------------------- parts
 
 def part(name, bm, mat=None, bind='chest', group='core', sub=0, sharp=None, flat=False, ao=True):
@@ -445,6 +483,7 @@ def part(name, bm, mat=None, bind='chest', group='core', sub=0, sharp=None, flat
       callable(co) -> {bone: w}       anything else
     group: which pieces move together, for baked occlusion (non-core groups are shaded by
     themselves and the core; the core only by itself, so nothing leaves a shadow behind).
+    ao: occlusion strength (True = 1, False = none).
     sub: subdivision levels; sharp: degrees above which edges stay hard; flat: faceted."""
     if mat:
         paint(bm, mat)
@@ -640,6 +679,8 @@ def bake_shading(objs, height, reach=0.16, floor=0.7, top=0.78, glow=GLOW, groun
     for o in objs:
         me = o.data
         ca = me.color_attributes.get('Color') or me.color_attributes.new('Color', 'FLOAT_COLOR', 'POINT')
+        painted = me.color_attributes.get('tint')
+        tints = [tuple(d.color)[:3] for d in painted.data] if painted else None
         tree = trees[o['group']]
         glow_idx = {i for i, m in enumerate(me.materials) if m and m.name in glow}
         glow_verts = set()
@@ -662,7 +703,7 @@ def bake_shading(objs, height, reach=0.16, floor=0.7, top=0.78, glow=GLOW, groun
                     hit = tree.ray_cast(p + n * 0.0015, w, reach)
                     if hit[0] is not None:
                         occl += 1.0 - (hit[3] / reach) ** 0.7
-                occl /= len(dirs)
+                occl *= float(o['ao']) / len(dirs)
             ao = clamp(1.0 - occl * 1.35)
             k_ao = 0.5 + 0.5 * ao ** 0.85
             g = lerp(floor, 1.0, smooth(0.0, height * top, p.z))
@@ -670,7 +711,13 @@ def bake_shading(objs, height, reach=0.16, floor=0.7, top=0.78, glow=GLOW, groun
             g *= 0.93 + 0.07 * max(0.0, n.z)
             k = clamp(k_ao * g, 0.0, 1.0)
             # warm, slightly desaturated shadows (Valve/Runeforge style), never pure black
-            ca.data[v.index].color = (k ** 0.92, k ** 1.0, k ** 1.12, 1)
+            col = (k ** 0.92, k ** 1.0, k ** 1.12)
+            if tints:
+                col = tuple(clamp(a * b) for a, b in zip(col, tints[v.index]))
+            ca.data[v.index].color = (*col, 1)
+        if painted:
+            me.color_attributes.remove(painted)
+            ca = me.color_attributes['Color']
         me.color_attributes.active_color = ca
 
 

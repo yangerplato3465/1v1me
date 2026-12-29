@@ -337,6 +337,11 @@ magic damage are treated the same.
 Prediction covers the blink and your casts. Hits, marks, cooldown refunds, mana refunds
 and passive stacks come from the server.
 
+The model is `art/wayfinder.blend` (exported to `public/models/wayfinder.glb`), built by
+`tools/blender/wayfinder.py`: a young explorer with spiky blond hair in a teal, gold-trimmed tunic, with
+a leather harness and glowing amulet, a studded pauldron and gold gauntlet on his left arm and a
+layered bracer on his right. His cape and cowl take the team color.
+
 ## Champion: Exiled Blade
 
 A melee skirmisher whose kit mirrors **Yasuo's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; Yasuo's 60
