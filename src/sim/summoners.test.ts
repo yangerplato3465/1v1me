@@ -87,7 +87,7 @@ describe('Ignite', () => {
   it('burns for its level total in 5 one-second ticks of true damage, and the caster gets the kill', () => {
     const { world, me, foe, use } = setup('ignite');
     use(me, foe.pos);
-    const total = igniteDamage(START_LEVEL); // 110 at level 3
+    const total = igniteDamage(START_LEVEL); // 70 at level 1
     const events = run(world, 5.05);
     const ticks = damageTo(events, foe).filter((e) => e.source === 'ignite');
     expect(ticks.map((t) => t.amount)).toEqual(Array(5).fill(total / 5));

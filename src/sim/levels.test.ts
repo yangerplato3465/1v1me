@@ -15,6 +15,8 @@ import {
 import { REGEN_TICK_SECONDS, World, attackSpeedOf, canRankUp, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
+/** Far enough along to have a point for each basic ability, or a rank 2. */
+const LEVEL_3 = { level: 3 };
 
 function run(world: World, seconds: number): SimEvent[] {
   const events: SimEvent[] = [];
@@ -29,31 +31,45 @@ const levelUp = (world: World, u: Unit, slot: AbilitySlot) => world.issue({ type
 const toLevel = (world: World, u: Unit, level: number) => world.gainXp(u, XP_FOR_LEVEL[level - 1] - u.xp);
 
 describe('starting a match', () => {
-  it('starts champions at level 3 with 3 skill points and nothing learned', () => {
+  it('starts champions at level 1 with 1 skill point and nothing learned', () => {
     const world = new World();
     const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
-    expect(me.level).toBe(3);
-    expect(me.xp).toBe(XP_FOR_LEVEL[2]);
-    expect(me.skillPoints).toBe(3);
+    expect(me.level).toBe(1);
+    expect(me.xp).toBe(0);
+    expect(me.skillPoints).toBe(1);
     expect(me.ranks).toEqual({ Q: 0, W: 0, E: 0, R: 0 });
-    // Level 3 stats on LoL's growth curve: 600 + 102 × 2 × (0.7025 + 0.0175 × 2).
-    expect(me.stats.maxHp).toBeCloseTo(750.45, 2);
-    expect(me.hp).toBeCloseTo(750.45, 2);
-    expect(me.stats.attackDamage).toBeCloseTo(60 + 3.75 * 2 * 0.7375, 6); // Ezreal's 60
-    expect(attackSpeedOf(me)).toBeCloseTo(0.625 * (1 + 0.025 * 2 * 0.7375), 6);
+    // Ezreal's base stats, with no growth yet.
+    expect(me.stats.maxHp).toBe(600);
+    expect(me.hp).toBe(600);
+    expect(me.stats.attackDamage).toBe(60);
+    expect(attackSpeedOf(me)).toBeCloseTo(0.625, 6);
 
     world.issue({ type: 'cast', unitId: me.id, slot: 'Q', target: { x: 900, y: 800 } });
     expect(me.cast).toBeNull(); // can't cast an ability that isn't learned
     levelUp(world, me, 'Q');
+    expect(me.skillPoints).toBe(0);
+    levelUp(world, me, 'W'); // the one point is spent
+    expect(me.ranks).toEqual({ Q: 1, W: 0, E: 0, R: 0 });
     world.issue({ type: 'cast', unitId: me.id, slot: 'Q', target: { x: 900, y: 800 } });
     expect(me.cast?.slot).toBe('Q');
+  });
+
+  it('grows stats on LoL\'s curve: a level 3 champion', () => {
+    const me = new World().addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
+    expect(me.skillPoints).toBe(3);
+    expect(me.xp).toBe(XP_FOR_LEVEL[2]);
+    // 600 + 102 × 2 × (0.7025 + 0.0175 × 2).
+    expect(me.stats.maxHp).toBeCloseTo(750.45, 2);
+    expect(me.hp).toBeCloseTo(750.45, 2);
+    expect(me.stats.attackDamage).toBeCloseTo(60 + 3.75 * 2 * 0.7375, 6); // Ezreal's 60
+    expect(attackSpeedOf(me)).toBeCloseTo(0.625 * (1 + 0.025 * 2 * 0.7375), 6);
   });
 });
 
 describe('skill points (LoL rules)', () => {
   it('unlocks basic ranks at odd levels and the ultimate at 6, 11 and 16', () => {
     const world = new World();
-    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
+    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
     levelUp(world, me, 'Q');
     levelUp(world, me, 'Q'); // rank 2 at level 3
     expect(me.ranks.Q).toBe(2);
@@ -83,7 +99,7 @@ describe('skill points (LoL rules)', () => {
 
   it('can spend points while dead, and the command survives the wire', () => {
     const world = new World();
-    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
+    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
     me.respawnIn = 5;
     levelUp(world, me, 'E');
     expect(me.ranks.E).toBe(1);
@@ -93,8 +109,8 @@ describe('skill points (LoL rules)', () => {
 
   it('uses the rank: Arcane Bolt at rank 2 deals 45 + 130% AD', () => {
     const world = new World();
-    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
-    const foe = world.addUnit(WAYFINDER, 'red', { x: 1100, y: 800 }, { level: START_LEVEL });
+    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
+    const foe = world.addUnit(WAYFINDER, 'red', { x: 1100, y: 800 }, LEVEL_3);
     levelUp(world, me, 'Q');
     levelUp(world, me, 'Q');
     world.issue({ type: 'cast', unitId: me.id, slot: 'Q', target: foe.pos });
@@ -107,8 +123,8 @@ describe('skill points (LoL rules)', () => {
 describe('experience', () => {
   it('a minion pays its experience to enemy champions within 1500, whoever kills it', () => {
     const world = new World();
-    const near = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
-    const far = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 2800 }, { level: START_LEVEL });
+    const near = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
+    const far = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 2800 }, LEVEL_3);
     const minion = world.addUnit(CASTER_MINION, 'red', { x: 900, y: 800 });
     minion.hp = 1;
     world.issue({ type: 'attack', unitId: near.id, targetId: minion.id });
@@ -119,8 +135,8 @@ describe('experience', () => {
 
   it('two champions nearby each get 65% of it', () => {
     const world = new World();
-    const a = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
-    const b = world.addUnit(SHADEBLADE, 'blue', { x: 500, y: 1000 }, { level: START_LEVEL });
+    const a = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
+    const b = world.addUnit(SHADEBLADE, 'blue', { x: 500, y: 1000 }, LEVEL_3);
     const minion = world.addUnit(MELEE_MINION, 'red', { x: 900, y: 800 });
     minion.hp = 1;
     world.issue({ type: 'attack', unitId: a.id, targetId: minion.id });
@@ -131,7 +147,7 @@ describe('experience', () => {
 
   it('levels up past each threshold: a skill point, more stats, and the health added to current health', () => {
     const world = new World();
-    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
+    const me = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
     me.hp = 400;
     const before = me.stats.maxHp;
     world.gainXp(me, XP_FOR_LEVEL[3] - me.xp);
@@ -144,8 +160,8 @@ describe('experience', () => {
 
   it('a champion kill pays by the victim\'s level, less to a much higher-level killer', () => {
     const world = new World();
-    const killer = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
-    const victim = world.addUnit(WAYFINDER, 'red', { x: 1000, y: 800 }, { level: START_LEVEL });
+    const killer = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, LEVEL_3);
+    const victim = world.addUnit(WAYFINDER, 'red', { x: 1000, y: 800 }, LEVEL_3);
     victim.hp = 1;
     world.issue({ type: 'attack', unitId: killer.id, targetId: victim.id });
     run(world, 1.5);
@@ -166,7 +182,7 @@ describe('experience', () => {
 describe('passive regeneration (LoL base stats, per 5 s on the wiki)', () => {
   it('regenerates health and mana in 0.5 s ticks, growing with level, up to the max', () => {
     const world = new World();
-    const me = world.addUnit(WAYFINDER, 'blue', { x: 3000, y: 800 }, { level: START_LEVEL });
+    const me = world.addUnit(WAYFINDER, 'blue', { x: 3000, y: 800 }, LEVEL_3);
     // Ezreal: 4 HP5 (+0.65) and 8.5 MP5 (+1), so 0.8 + 0.13 and 1.7 + 0.2 per second per level of growth.
     expect(me.stats.hpRegen).toBeCloseTo((4 + 0.65 * 2 * 0.7375) / 5, 6);
     expect(me.stats.manaRegen).toBeCloseTo((8.5 + 1 * 2 * 0.7375) / 5, 6);
@@ -201,11 +217,14 @@ describe('passive regeneration (LoL base stats, per 5 s on the wiki)', () => {
 });
 
 describe('PracticeBot skill points', () => {
-  it('learns Q, W and E at the start and takes its ultimate at level 6', () => {
+  it('learns Q at the start, W and E by level 3, and takes its ultimate at level 6', () => {
     const world = new World();
     const me = world.addUnit(WAYFINDER, 'red', { x: 1500, y: 800 }, { level: START_LEVEL });
     const foe = world.addUnit(WAYFINDER, 'blue', { x: 500, y: 800 }, { level: START_LEVEL });
     const bot = new PracticeBot(world, me.id, foe.id, () => 0.5);
+    bot.update(STEP);
+    expect(me.ranks).toEqual({ Q: 1, W: 0, E: 0, R: 0 });
+    toLevel(world, me, 3);
     bot.update(STEP);
     expect(me.ranks).toEqual({ Q: 1, W: 1, E: 1, R: 0 });
     toLevel(world, me, 6);

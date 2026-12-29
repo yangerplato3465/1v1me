@@ -75,8 +75,8 @@ export type AbilitySlot = (typeof ABILITY_SLOTS)[number];
 // From the LoL wiki: Experience (champion), Champion ability and Champion statistic.
 
 export const MAX_LEVEL = 18;
-/** Champions on the lane start here, with this many skill points to spend. */
-export const START_LEVEL = 3;
+/** Champions on the lane start at this level, with this many skill points to spend. */
+export const START_LEVEL = 1;
 /** Total experience needed to reach each level (index 0 = level 1). */
 export const XP_FOR_LEVEL = [
   0, 280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960, 11440, 13020, 14700, 16480, 18360,

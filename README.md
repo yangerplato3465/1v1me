@@ -223,9 +223,9 @@ LoL wiki's Basic attack and Cast time pages:
 
 From the official LoL wiki (Experience, Champion ability and Champion statistic pages):
 
-- **Start.** On the lane, both champions start at **level 3** with **3 skill points** and
-  nothing learned. Abilities can't be cast until they have a rank. The bot learns Q, W
-  and E right away.
+- **Start.** On the lane, both champions start at **level 1** with **1 skill point** and
+  nothing learned (`START_LEVEL`). Abilities can't be cast until they have a rank. The bot
+  opens with Q, then learns its other two basic abilities at levels 2 and 3.
 - **Skill points.** One per level. A basic ability's next rank unlocks at every odd level
   (rank 2 at 3, rank 3 at 5, rank 4 at 7, rank 5 at 9; max 5). The ultimate can be
   learned at **6**, then ranked up at 11 and 16 (max 3). Points can be spent while dead.

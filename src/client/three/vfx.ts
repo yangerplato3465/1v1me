@@ -1599,13 +1599,13 @@ export class Vfx {
         rig.root.add(rig.swirl);
       }
       rig.swirl.visible = true;
-      const sw = radius * 2 + 50;
+      const sw = radius * 1.5 + 38;
       rig.swirl.scale.set(sw * 2, 1, sw * 2);
       rig.swirl.position.y = 4 - lift;
       rig.swirl.rotation.y = time * 2.4;
       (rig.swirl.material as MeshBasicMaterial).opacity = 0.5;
-      emit('slow', 20, () => this.spawn('glow', { at: around(radius * 1.1), h: lift + h * rand(0.35, 0.9), vh: rand(-130, -70), life: rand(0.45, 0.7), size: rand(12, 20), endSize: 0.4, color: 0xe6f7ff, endColor: SLOW_COLOR, shape: i3() }));
-      emit('schev', 4.5, () => this.spawn('glow', { at: around(radius * 0.9), h: lift + h * 0.95, vh: -100, life: 0.7, size: 42, endSize: 0.7, color: 0xe6f7ff, endColor: SLOW_COLOR, shape: Shape.Chevron, rot: 0, rise: 0.2 }));
+      emit('slow', 20, () => this.spawn('glow', { at: around(radius * 0.85), h: lift + h * rand(0.35, 0.8), vh: rand(-130, -70), life: rand(0.45, 0.7), size: rand(9, 15), endSize: 0.4, color: 0xe6f7ff, endColor: SLOW_COLOR, shape: i3() }));
+      emit('schev', 4.5, () => this.spawn('glow', { at: around(radius * 0.7), h: lift + h * 0.85, vh: -100, life: 0.7, size: 32, endSize: 0.7, color: 0xe6f7ff, endColor: SLOW_COLOR, shape: Shape.Chevron, rot: 0, rise: 0.2 }));
     } else if (rig.swirl) rig.swirl.visible = false;
   }
 

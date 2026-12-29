@@ -7,8 +7,8 @@ import { parseCommandMessage, parsePick, toUnitSnapshot, type SelectState, type 
 
 export interface AuthorityOptions {
   /**
-   * The lane match (default true): turrets, minion waves, and champions starting at level 3
-   * with their skill points unspent. Tests of other systems turn it off, which gives a
+   * The lane match (default true): turrets, minion waves, and champions starting at
+   * START_LEVEL with their skill points unspent. Tests of other systems turn it off, which gives a
    * sandbox with every ability at rank 1.
    */
   lane?: boolean;
