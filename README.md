@@ -360,10 +360,10 @@ cost nothing.
 Airborne units can't move, attack, cast or Flash; whatever they were doing is interrupted.
 E's 475 dash distance is the commonly cited figure; LoL's data doesn't state it.
 
-The model is `art/exiledblade.blend` (exported to `public/models/exiledblade.glb`): the
-Wayfinder's skeleton with a new body, built for the top-down camera with a wide hat, a red
-scarf (the team color) and an oversized blade, and with its own Idle, Attack, Cast (the
-thrust) and Dash clips.
+The model is `art/exiledblade.blend` (exported to `public/models/exiledblade.glb`): a wandering
+swordsman in a wide straw hat, a layered blue coat, one lacquered shoulder guard and a long
+scarf (the team color). The katana is carried drawn, with its empty scabbard at the left hip.
+The script builds the body, the cloth motion and every clip.
 
 ## Champion: Arcane Ascendant
 
@@ -385,9 +385,10 @@ everything, like knock-ups, and break a charge (half the mana back) or a channel
 game data's 250/100 measured to the target's edge (the wiki's 275/125 include a body). The exact
 stun-by-distance curve isn't published; 0.17 s per 100 units is from the game data's tooltip value.
 
-The model is `art/ascendant.blend` (exported to `public/models/ascendant.glb`): the Wayfinder's
-skeleton with a floating body of dark stone plates and gold over blue energy, with huge pauldrons, a
-crowned helm and glowing hands and core for the top-down camera. Its sash takes the team color.
+The model is `art/ascendant.blend` (exported to `public/models/ascendant.glb`): a legless body of blue
+energy held together by dark stone plates edged in gold, with a five-bladed crown and a halo behind
+it, horned pauldrons, rune-lit bracers with two shards circling each, and a twisting tail of light.
+The four cloth panels of the skirt take the team color.
 
 ## Champion: Veiled Fist
 
@@ -407,10 +408,11 @@ In every cast mode a second part goes off at once (there's nothing to aim). The 
 12% of the kicked target's bonus health is left out.
 Q2's missing-health curve and Cripple's fade aren't published; both are linear here.
 
-The model is `art/veiledfist.blend` (exported to `public/models/veiledfist.glb`): Exiled Blade's
-skeleton and clips (its Dash plays during the leaps) with a bare-chested monk built for the top-down
-camera: oversized wrapped fists with an ember glow, loose trousers, prayer beads, a topknot and a
-cloth blindfold and sash in the team color.
+The model is `art/veiledfist.blend` (exported to `public/models/veiledfist.glb`), built by
+`tools/blender/veiledfist.py`: a scarred, bare-chested monk with a topknot and shaved sides, a string of
+wooden prayer beads, bandaged forearms with gold knuckle bars, a gold-trimmed sash with a medallion and
+rope tassels, baggy trousers and soft wrapped boots. His Dash plays during the leaps, and his blindfold
+takes the team color.
 
 ## Champion: Shadeblade
 

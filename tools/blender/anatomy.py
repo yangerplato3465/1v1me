@@ -151,6 +151,30 @@ def girdle(surf, c, axis, n, lift=0.0, reach=0.4, front=V((0, -1, 0))):
     return pts, nrm
 
 
+def bandage(surf, c, axis, width, n=18, lift=0.006, reach=0.25, front=V((0, -1, 0))):
+    """One turn of cloth wrapped round a limb: it follows the surface, its edge on the -axis side stands
+    `lift` proud and the other lies flat, so turns laid one after another along -axis overlap like
+    real wrapping. Painted darker where the turn before covers it."""
+    ax = V(axis).normalized()
+    u = (V(front) - ax * V(front).dot(ax)).normalized()
+    w = ax.cross(u)
+    rows = []
+    for h, up in ((-.5, -.003), (-.5, lift), (0, lift * .75), (.5, lift * .2)):
+        o = V(c) + ax * width * h
+        r = []
+        for i in range(n):
+            a = 2 * PI * i / n
+            d = u * math.cos(a) + w * math.sin(a)
+            loc, _ = surf.ray(o + d * reach, -d, reach)
+            if loc is None:
+                loc, _ = surf.nearest(o + d * .05)
+            r.append(loc + d * up)
+        rows.append(r)
+    bm = ck.loft(rows)
+    ck.tint(bm, lambda co, nn: ck.burn(lerp(1.0, .42, smooth(-.05, .28, (co - V(c)).dot(ax) / width)), .25))
+    return bm
+
+
 def superellipse_path(cz, rx, ry, n=32, p=2.4, inflate=0.0, cx=0.0, cy=0.0):
     """Closed loop around the body at height cz: points and outward normals."""
     c = V((cx, cy, cz))
@@ -466,8 +490,9 @@ POSES = {
 }
 
 
-def _place_hand(out, side, wrist, direction, palm_in):
-    """Moves the pieces of a canonical left hand onto the wrist (mirrored for the right)."""
+def hand_matrix(side, wrist, direction, palm_in):
+    """Where the canonical left hand (fingers -Z, palm -X, thumb -Y) goes on a wrist. For a right hand
+    it is the mirrored spot: mirror the result across X."""
     # place: canonical fingers point -Z, palm -X; rotate onto the bone direction. A right hand
     # is built as the left one at the mirrored spot, then mirrored across X.
     sx = 1 if side == 'L' else -1
@@ -479,7 +504,18 @@ def _place_hand(out, side, wrist, direction, palm_in):
     want = pin_want - dirv * pin_want.dot(dirv)
     if want.length > 1e-6:
         q = pin.rotation_difference(want.normalized()) @ q
-    M = Matrix.Translation(w) @ q.to_matrix().to_4x4()
+    return Matrix.Translation(w) @ q.to_matrix().to_4x4()
+
+
+def hand_point(side, wrist, direction, palm_in, p):
+    """A point of the canonical left hand, placed on the wrist (for finger bones)."""
+    q = hand_matrix(side, wrist, direction, palm_in) @ V(p)
+    return q if side == 'L' else V((-q.x, q.y, q.z))
+
+
+def _place_hand(out, side, wrist, direction, palm_in):
+    """Moves the pieces of a canonical left hand onto the wrist (mirrored for the right)."""
+    M = hand_matrix(side, wrist, direction, palm_in)
     res = []
     for bm, m in out:
         ck.xform(bm, M)
@@ -536,14 +572,52 @@ def hand(side, wrist, direction, s=1.2, pose='relaxed', palm_mat='Skin', finger_
     return _place_hand(out, side, wrist, direction, palm_in)
 
 
-def glove(side, wrist, direction, s=1.2, pose='relaxed', mat='DarkLeather', skin='Skin', plate=None, palm_in=V((-1, 0, 0))):
+PALM = [(.0400, .0245, .0215), (-.018, .0345, .0195), (-.050, .0415, .0175), (-.076, .0435, .0155), (-.092, .0405, .0125)]
+
+
+def palm_radii(z):
+    """Half width (Y) and half thickness (X) of the canonical palm at height z."""
+    for (z0, a0, b0), (z1, a1, b1) in zip(PALM, PALM[1:]):
+        if z >= z1:
+            break
+    t = clamp((z0 - z) / (z0 - z1))
+    return lerp(a0, a1, t), lerp(b0, b1, t)
+
+
+def wrapped_palm(L, n=16):
+    """The palm wound in bandage: one surface that steps out at the edge of each turn, so the turns can
+    neither cut through each other nor through the hand."""
+    turns = [(.050, .000), (.027, .0070), (.004, .0120), (-.019, .0140), (-.041, .0110), (-.062, .0050), (-.080, 0), (-.0935, 0)]
+    rows, tones = [], []
+    for (z0, k0), (z1, k1) in zip(turns, turns[1:]):
+        for z, k, lift, tone in ((z0, k0, .0004, .42), (lerp(z0, z1, .22), lerp(k0, k1, .22), .0012, .86), (z1, k1, .0030, 1.0)):
+            r = []
+            for i in range(n):
+                a = 2 * PI * i / n
+                sa, ca = math.sin(a), math.cos(a)
+                zz = z + k * (sa + .35 * ca)
+                ry, rx = palm_radii(zz)
+                r.append(V(((rx + lift) * math.copysign(abs(ca) ** (2 / 2.7), ca), (ry + lift) * math.copysign(abs(sa) ** (2 / 2.7), sa), zz)) * L)
+            rows.append(r)
+            tones += [tone] * n
+    bm = ck.loft(rows, pole0=V((0, 0, .052)) * L, pole1=V((0, 0, -.097)) * L)
+    it = iter(tones)
+    ck.tint(bm, lambda co, nn: ck.burn(next(it, .8), .25))
+    return bm
+
+
+def glove(side, wrist, direction, s=1.2, pose='relaxed', mat='DarkLeather', skin='Skin', plate=None, palm_in=V((-1, 0, 0)), wraps=False, studs=None):
     """A hand in a fingerless glove: a shaped palm, leather to the first knuckle of each finger and
-    of the thumb, bare fingertips, and an optional framed plate on the back of the hand."""
+    of the thumb, bare fingertips, and an optional framed plate on the back of the hand.
+    wraps: turns of bandage round the palm; studs: material of a riveted bar across the knuckles."""
     out = []
     curls = POSES[pose]
     L = s
     pr = [V((0, 0, .040)) * L, V((.001, 0, -.018)) * L, V((.001, 0, -.05)) * L, V((0, 0, -.076)) * L, V((-.002, 0, -.092)) * L]
     palm = ck.tube(pr, [(.0245 * L, .0215 * L), (.0345 * L, .0195 * L), (.0415 * L, .0175 * L), (.0435 * L, .0155 * L), (.0405 * L, .0125 * L)], n=12, p=2.7, up=V((0, -1, 0)))
+    if wraps:
+        palm.free()
+        palm = wrapped_palm(L)
     out.append((palm, mat))
     lengths = [(.034, .025, .020), (.038, .027, .021), (.035, .026, .020), (.028, .021, .017)]
     ys = [-.0315, -.0105, .0105, .0300]
@@ -577,26 +651,25 @@ def glove(side, wrist, direction, s=1.2, pose='relaxed', mat='DarkLeather', skin
     base = V((-.007 * L, -.028 * L, -.026 * L))
     out.append((ck.ellipsoid(base + dirs[0] * .010 * L, (.0155 * L, .021 * L, .024 * L), u=10, v=7), mat))
     digit(base, dirs, (.036, .027, .021), .0132 * L, .92)
-    if plate:
-        prof = [(.0400, .0245, .0215), (-.018, .0345, .0195), (-.050, .0415, .0175), (-.076, .0435, .0155), (-.092, .0405, .0125)]
-
+    if plate or studs:
         def back(y, z):
             """How far the back of the palm stands out at (y, z)."""
-            for (z0, a0, b0), (z1, a1, b1) in zip(prof, prof[1:]):
-                if z >= z1:
-                    break
-            t = min(1.0, max(0.0, (z0 - z) / (z0 - z1)))
-            a, b = a0 + (a1 - a0) * t, b0 + (b1 - b0) * t
+            a, b = palm_radii(z)
             return b * (1 - min(.93, abs(y) / a) ** 2.7) ** (1 / 2.7)
 
         # a plate laid over the back of the hand, wider at the knuckles, with a raised panel in it
-        for half, z0, z1, lift, th in ((.0300, .0000, -.0740, .0060, .0075), (.0215, -.0095, -.0645, .0095, .0060)):
+        for half, z0, z1, lift, th in ((.0300, .0000, -.0740, .0060, .0075), (.0215, -.0095, -.0645, .0095, .0060)) if plate else ():
             rows = []
             for i in range(6):
                 z = z0 + (z1 - z0) * i / 5
                 w = half * (.90 + .24 * i / 5)
                 rows.append([V((back(w * (j / 3 - 1), z) * .55 + back(0, z) * .45 + lift, w * (j / 3 - 1), z)) * L for j in range(7)])
             out.append((ck.sheet(rows, thickness=th * L), plate))
+        if studs:
+            rows = [[V((back(y, z) * .8 + back(0, z) * .2 + .0095, y, z)) * L for y in [-.0435 + .087 * j / 8 for j in range(9)]] for z in (-.055, -.069, -.083)]
+            out.append((ck.sheet(rows, thickness=.0085 * L), studs))
+            for y in (-.0265, 0, .0265):
+                out.append((ck.ellipsoid(V((back(y, -.069) * .8 + back(0, -.069) * .2 + .0105, y, -.069)) * L, (.0085 * L, .0088 * L, .0088 * L), u=10, v=6), studs))
     return _place_hand(out, side, wrist, direction, palm_in)
 
 
