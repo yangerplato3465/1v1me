@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "1v1me",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "concurrently",
+        "-k",
+        "-n",
+        "server,client",
+        "PORT=2568 npm run dev:server",
+        "npm run dev:client -- --port 5174 --strictPort"
+      ],
+      "port": 5174
+    }
+  ]
+}
