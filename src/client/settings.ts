@@ -35,6 +35,10 @@ export interface Settings {
   summoners: Record<SummonerSlot, SummonerId>;
   /** The champion the practice bot plays, as last picked in champion select. */
   practiceOpponent: string;
+  /** 0 (off) to 100. The battle track is quieter than the menu's at every setting. */
+  musicVolume: number;
+  /** The start page's mute button: silences both tracks and keeps the volume for later. */
+  musicMuted: boolean;
 }
 
 export type CameraLockMode = 'perSide' | 'fixed';
@@ -51,12 +55,23 @@ export const DEFAULT_SETTINGS: Settings = {
   attackMoveOnCursor: false,
   summoners: { ...DEFAULT_SUMMONERS },
   practiceOpponent: WAYFINDER.id,
+  musicVolume: 70,
+  musicMuted: false,
 };
 
 const isCastMode = (v: unknown): v is CastMode => CAST_MODES.some((m) => m.value === v);
 
 export function castModeFor(settings: Settings, slot: AbilitySlot): CastMode {
   return settings.slotCastModes[slot] ?? settings.castMode;
+}
+
+/** The music volume to play at, 0–100: 0 while muted. */
+export const heardMusicVolume = (settings: Settings): number => (settings.musicMuted ? 0 : settings.musicVolume);
+
+/** The mute button. Turning music back on when its volume was dragged to 0 restores the default. */
+export function toggleMusic(settings: Settings): void {
+  settings.musicMuted = heardMusicVolume(settings) > 0;
+  if (!settings.musicMuted && settings.musicVolume <= 0) settings.musicVolume = DEFAULT_SETTINGS.musicVolume;
 }
 
 /** Reads saved settings, falling back to defaults for anything missing or invalid. */
@@ -75,7 +90,7 @@ export function loadSettings(): Settings {
   }
   const cameraLocked = typeof saved.cameraLocked === 'boolean' ? saved.cameraLocked : DEFAULT_SETTINGS.cameraLocked;
   const cameraLockMode = saved.cameraLockMode === 'fixed' || saved.cameraLockMode === 'perSide' ? saved.cameraLockMode : DEFAULT_SETTINGS.cameraLockMode;
-  const flag = (key: 'autoAttack' | 'attackMoveOnCursor') => (typeof saved[key] === 'boolean' ? saved[key] : DEFAULT_SETTINGS[key]);
+  const flag = (key: 'autoAttack' | 'attackMoveOnCursor' | 'musicMuted') => (typeof saved[key] === 'boolean' ? saved[key] : DEFAULT_SETTINGS[key]);
   return {
     language: isLang(saved.language) ? saved.language : DEFAULT_SETTINGS.language,
     castMode: isCastMode(saved.castMode) ? saved.castMode : DEFAULT_SETTINGS.castMode,
@@ -86,6 +101,8 @@ export function loadSettings(): Settings {
     attackMoveOnCursor: flag('attackMoveOnCursor'),
     summoners: parseSummoners(saved.summoners),
     practiceOpponent: PLAYABLE.some((c) => c.id === saved.practiceOpponent) ? saved.practiceOpponent! : DEFAULT_SETTINGS.practiceOpponent,
+    musicVolume: typeof saved.musicVolume === 'number' ? Math.min(100, Math.max(0, saved.musicVolume)) : DEFAULT_SETTINGS.musicVolume,
+    musicMuted: flag('musicMuted'),
   };
 }
 

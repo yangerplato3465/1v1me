@@ -61,6 +61,15 @@ saved in the browser:
 Settings also has a **Language** picker: English, 繁體中文, 日本語 or 한국어 (all text is in
 `src/client/i18n.ts`). It starts in the browser's language when that's one of these.
 
+**Music**: one looping track for the start page and champion select, another, quieter one for
+the match (`src/client/music.ts`). Browsers only allow sound after your first click or key
+press. The "Music: on" button on the start page mutes both, and Settings → "Music volume" sets how loud
+they are. If music is off when the page opens, no track is downloaded. The
+files in `public/music` are "Danger in the Forest" (menu) and "Elfin Forest" (battle) from
+ithappy studios' Mystic Realm Music Pack, whose license allows use in games without credit but
+not passing the tracks on by themselves. Both are leveled to -16 LUFS, with the battle track's
+swells evened out, and saved as 128 kbps AAC.
+
 ## Matchmaking and champion select
 
 Every mode goes the same way, like LoL's blind pick:

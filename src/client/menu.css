@@ -109,10 +109,10 @@
 #menu-error { min-height: 1.3em; margin-top: -10px; color: #ff8a8a; font-size: 14px; }
 #menu-error:empty { display: none; }
 
-/* Settings and full screen: quiet, icon and word, no frame until hovered. */
-.utility { display: flex; gap: 6px; margin-top: 4px; }
+/* Settings, full screen and mute: quiet, icon and word, no frame until hovered. */
+.utility { display: flex; flex-wrap: wrap; gap: 6px 2px; margin-top: 4px; }
 #menu .utility button {
-  min-height: 40px; padding: 8px 12px 8px 36px; font-size: 14px; color: var(--muted);
+  min-height: 40px; padding: 8px 12px 8px 36px; font-size: 14px; white-space: nowrap; color: var(--muted);
   background: none; border-color: transparent;
 }
 #menu .utility button:hover:not(:disabled) { color: var(--ink); background: rgba(200, 170, 110, 0.08); border-color: var(--gold-dim); }
@@ -125,6 +125,12 @@
 }
 #menu .utility .fullscreen {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 3h7v2.5H5.5V10H3zm11 0h7v7h-2.5V5.5H14zM3 14h2.5v4.5H10V21H3zm15.5 0H21v7h-7v-2.5h4.5z'/%3E%3C/svg%3E");
+}
+#menu .utility .music {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9v6h4l5 5V4L7 9zM14.5 8.2v7.6a4.2 4.2 0 0 0 0-7.6zM14.5 3.6v2.3a6.5 6.5 0 0 1 0 12.2v2.3a8.7 8.7 0 0 0 0-16.8z'/%3E%3C/svg%3E");
+}
+#menu .utility .music.off {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9v6h4l5 5V4L7 9zM14.6 9.9l1.5-1.5 2.4 2.4 2.4-2.4 1.5 1.5-2.4 2.4 2.4 2.4-1.5 1.5-2.4-2.4-2.4 2.4-1.5-1.5 2.4-2.4z'/%3E%3C/svg%3E");
 }
 #version { position: absolute; right: 16px; bottom: 12px; margin: 0; color: #5b5a56; font-size: 12px; }
 
@@ -143,6 +149,7 @@
   color: var(--ink); background: #0a1428; border: 1px solid var(--gold-lo); border-radius: 2px;
 }
 #settings input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--gold); }
+#settings input[type='range'] { width: 200px; accent-color: var(--gold); }
 #settings fieldset { display: grid; gap: 10px; margin: 0; padding: 12px 14px; border: 1px solid #1e2a36; border-radius: 2px; }
 #settings legend { padding: 0 6px; color: var(--muted); font-size: 13px; }
 #settings .hint { margin: -6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }

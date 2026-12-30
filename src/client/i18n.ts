@@ -43,13 +43,14 @@ export interface Messages {
     roomGroup: string;
     settings: string;
     fullscreen: string; exitFullscreen: string;
+    musicOn: string; musicOff: string;
     joinNeedsCode: string; connecting: string;
     noRoom: (code: string) => string;
     cantConnect: (url: string) => string;
   };
   ranged: string; melee: string;
   settings: {
-    title: string; language: string;
+    title: string; language: string; musicVolume: string;
     castMode: string; perKey: string; useCastMode: string;
     summoners: string;
     cameraStart: string; cameraFree: string; cameraLocked: string;
@@ -117,6 +118,7 @@ const en: Messages = {
     roomGroup: 'Play a friend',
     settings: 'Settings',
     fullscreen: 'Full screen', exitFullscreen: 'Exit full screen',
+    musicOn: 'Music: on', musicOff: 'Music: off',
     joinNeedsCode: 'Type the 4-digit room code your friend sees.',
     connecting: 'Connecting…',
     noRoom: (code) => `No open room with code ${code}. Check the number; the room may be full or closed.`,
@@ -124,7 +126,7 @@ const en: Messages = {
   },
   ranged: 'Ranged', melee: 'Melee',
   settings: {
-    title: 'Settings', language: 'Language',
+    title: 'Settings', language: 'Language', musicVolume: 'Music volume',
     castMode: 'Cast mode', perKey: 'Per-key override', useCastMode: 'Use cast mode',
     summoners: 'Summoner spells',
     cameraStart: 'Camera at start', cameraFree: 'Free (Y to lock)', cameraLocked: 'Locked to champion',
@@ -213,6 +215,7 @@ const zhTW: Messages = {
     roomGroup: '和朋友對戰',
     settings: '設定',
     fullscreen: '全螢幕', exitFullscreen: '離開全螢幕',
+    musicOn: '音樂：開', musicOff: '音樂：關',
     joinNeedsCode: '請輸入朋友畫面上的 4 位數房間代碼。',
     connecting: '連線中…',
     noRoom: (code) => `找不到代碼為 ${code} 的房間。請確認號碼；房間可能已滿或已關閉。`,
@@ -220,7 +223,7 @@ const zhTW: Messages = {
   },
   ranged: '遠程', melee: '近戰',
   settings: {
-    title: '設定', language: '語言',
+    title: '設定', language: '語言', musicVolume: '音樂音量',
     castMode: '施放模式', perKey: '個別按鍵設定', useCastMode: '使用施放模式',
     summoners: '召喚師技能',
     cameraStart: '開場鏡頭', cameraFree: '自由（Y 鎖定）', cameraLocked: '鎖定英雄',
@@ -315,6 +318,7 @@ const ja: Messages = {
     roomGroup: '友達と対戦',
     settings: '設定',
     fullscreen: '全画面', exitFullscreen: '全画面を終了',
+    musicOn: '音楽：オン', musicOff: '音楽：オフ',
     joinNeedsCode: '友達の画面に表示されている4桁のルームコードを入力してください。',
     connecting: '接続中…',
     noRoom: (code) => `コード ${code} の空きルームがありません。番号を確認してください。満員か閉じられた可能性があります。`,
@@ -322,7 +326,7 @@ const ja: Messages = {
   },
   ranged: '遠距離', melee: '近接',
   settings: {
-    title: '設定', language: '言語',
+    title: '設定', language: '言語', musicVolume: '音楽の音量',
     castMode: 'キャストモード', perKey: 'キーごとの設定', useCastMode: 'キャストモードに従う',
     summoners: 'サモナースペル',
     cameraStart: '開始時のカメラ', cameraFree: 'フリー（Y でロック）', cameraLocked: 'チャンピオンにロック',
@@ -417,6 +421,7 @@ const ko: Messages = {
     roomGroup: '친구와 대전',
     settings: '설정',
     fullscreen: '전체 화면', exitFullscreen: '전체 화면 종료',
+    musicOn: '음악: 켜짐', musicOff: '음악: 꺼짐',
     joinNeedsCode: '친구 화면에 보이는 4자리 방 코드를 입력하세요.',
     connecting: '연결 중…',
     noRoom: (code) => `코드 ${code}인 열린 방이 없습니다. 번호를 확인하세요. 방이 가득 찼거나 닫혔을 수 있습니다.`,
@@ -424,7 +429,7 @@ const ko: Messages = {
   },
   ranged: '원거리', melee: '근접',
   settings: {
-    title: '설정', language: '언어',
+    title: '설정', language: '언어', musicVolume: '음악 음량',
     castMode: '시전 방식', perKey: '키별 설정', useCastMode: '시전 방식 따르기',
     summoners: '소환사 주문',
     cameraStart: '시작 시 카메라', cameraFree: '자유 (Y로 고정)', cameraLocked: '챔피언에 고정',

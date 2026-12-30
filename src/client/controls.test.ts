@@ -89,7 +89,7 @@ describe('summoner spells', () => {
 describe('settings storage', () => {
   it('round-trips and falls back to defaults for junk', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
-    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant' });
+    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant', musicVolume: 35, musicMuted: true });
     const loaded = loadSettings();
     expect(loaded.cameraLocked).toBe(true);
     expect(loaded.cameraLockMode).toBe('fixed');
@@ -100,6 +100,8 @@ describe('settings storage', () => {
     expect(loaded.language).toBe('ko');
     expect(loaded.summoners).toEqual({ D: 'heal', F: 'barrier' });
     expect(loaded.practiceOpponent).toBe('ascendant');
+    expect(loaded.musicVolume).toBe(35);
+    expect(loaded.musicMuted).toBe(true);
 
     localStorage.setItem('1v1me.settings', '{"champion":"shadeblade","castMode":"turbo","slotCastModes":{"Q":42}}');
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);

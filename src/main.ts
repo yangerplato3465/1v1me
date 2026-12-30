@@ -14,10 +14,11 @@ import { isRoomCode } from './net/protocol';
 import { VERSION } from './net/version';
 import { Renderer } from './client/renderer';
 import type { Lobby, Session } from './client/session';
-import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
+import { CAST_MODES, heardMusicVolume, loadSettings, saveSettings, toggleMusic, type CameraLockMode, type CastMode, type Settings } from './client/settings';
 import { LANE_Y, WORLD_SIZE } from './sim/defs';
 import { isChampion, riteOf } from './sim/world';
 import { MenuStage } from './client/three/showcase';
+import { music } from './client/music';
 import { sfx } from './client/sfx';
 import { COLORS } from './client/theme';
 import { PLAYABLE } from './sim/defs';
@@ -173,7 +174,25 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   });
 }
 
-function setupSettings(settings: Settings): void {
+/** The start page's mute button. Returns what brings it and the music in line with the settings. */
+function setupMuteButton(settings: Settings): () => void {
+  const button = document.getElementById('mute-music') as HTMLButtonElement;
+  const apply = () => {
+    const off = heardMusicVolume(settings) <= 0;
+    button.textContent = off ? t().menu.musicOff : t().menu.musicOn;
+    button.classList.toggle('off', off);
+    music.setVolume(heardMusicVolume(settings));
+  };
+  button.addEventListener('click', () => {
+    toggleMusic(settings);
+    saveSettings(settings);
+    apply();
+  });
+  apply();
+  return apply;
+}
+
+function setupSettings(settings: Settings, applyMusic: () => void): void {
   const menu = document.getElementById('menu')!;
   const form = document.getElementById('settings') as HTMLFormElement;
   const language = document.getElementById('language') as HTMLSelectElement;
@@ -182,6 +201,7 @@ function setupSettings(settings: Settings): void {
   const cameraLockMode = document.getElementById('camera-lock-mode') as HTMLSelectElement;
   const autoAttack = document.getElementById('auto-attack') as HTMLInputElement;
   const attackMoveCursor = document.getElementById('attack-move-cursor') as HTMLInputElement;
+  const musicVolume = document.getElementById('music-volume') as HTMLInputElement;
   const hint = document.getElementById('cast-hint')!;
   const perSlot = [...form.querySelectorAll<HTMLSelectElement>('select[data-slot]')];
   const option = (value: string, label: string) => new Option(label, value);
@@ -201,6 +221,7 @@ function setupSettings(settings: Settings): void {
     cameraLockMode.value = settings.cameraLockMode;
     autoAttack.checked = settings.autoAttack;
     attackMoveCursor.checked = settings.attackMoveOnCursor;
+    musicVolume.value = String(settings.musicVolume);
     for (const select of perSlot) select.value = settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] ?? '';
     showHint();
   };
@@ -210,7 +231,12 @@ function setupSettings(settings: Settings): void {
     fill();
     menu.classList.add('show-settings');
   });
-  document.getElementById('settings-back')!.addEventListener('click', () => menu.classList.remove('show-settings'));
+  // Heard while you drag it, even if muted; Back returns to how it was.
+  musicVolume.addEventListener('input', () => music.setVolume(musicVolume.valueAsNumber));
+  document.getElementById('settings-back')!.addEventListener('click', () => {
+    applyMusic();
+    menu.classList.remove('show-settings');
+  });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const languageChanged = settings.language !== language.value;
@@ -220,6 +246,10 @@ function setupSettings(settings: Settings): void {
     settings.cameraLockMode = cameraLockMode.value as CameraLockMode;
     settings.autoAttack = autoAttack.checked;
     settings.attackMoveOnCursor = attackMoveCursor.checked;
+    // Moving the slider means you want to hear it.
+    if (musicVolume.valueAsNumber !== settings.musicVolume) settings.musicMuted = false;
+    settings.musicVolume = musicVolume.valueAsNumber;
+    applyMusic();
     for (const select of perSlot) {
       settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] = (select.value || null) as CastMode | null;
     }
@@ -238,7 +268,8 @@ function showMenu(): void {
   const settings = loadSettings();
   setLanguage(settings.language);
   translatePage();
-  setupSettings(settings);
+  setupSettings(settings, setupMuteButton(settings));
+  music.play('menu');
   setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
 
   // The backdrop: a live duel between the champions, and embers rising through it.
@@ -300,6 +331,7 @@ function showMenu(): void {
         return;
       }
       menu.remove();
+      music.play('battle');
       await runGame(session, settings);
       screen.destroy();
     });
