@@ -249,6 +249,8 @@ export function parsePlayerCommand(raw: unknown): PlayerCommand | null {
       return isSummonerSlot(m.slot) && isVec(m.target)
         ? { type: 'summoner', slot: m.slot, target: { x: m.target.x, y: m.target.y } }
         : null;
+    case 'forfeit':
+      return { type: 'forfeit' };
     case 'stop':
       return { type: 'stop' };
     default:

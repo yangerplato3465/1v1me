@@ -5,6 +5,7 @@ import { Camera } from './client/camera';
 import { Controls } from './client/controls';
 import { showEndScreen } from './client/endScreen';
 import { setupFullscreenButton } from './client/fullscreen';
+import { GameMenu } from './client/gameMenu';
 import { Hud } from './client/hud';
 import { ItemPicker } from './client/itemPicker';
 import { OfflineLobby } from './client/offline';
@@ -14,11 +15,12 @@ import { isRoomCode } from './net/protocol';
 import { VERSION } from './net/version';
 import { Renderer } from './client/renderer';
 import type { Lobby, Session } from './client/session';
-import { CAST_MODES, heardMusicVolume, loadSettings, saveSettings, toggleMusic, type CameraLockMode, type CastMode, type Settings } from './client/settings';
+import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
 import { LANE_Y, WORLD_SIZE } from './sim/defs';
 import { isChampion, riteOf } from './sim/world';
 import { MenuStage } from './client/three/showcase';
 import { music } from './client/music';
+import { setupMuteButton } from './client/muteButton';
 import { sfx } from './client/sfx';
 import { COLORS } from './client/theme';
 import { PLAYABLE } from './sim/defs';
@@ -26,6 +28,8 @@ import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
 
 /** How much wider the view is while you channel artillery. */
 const CHANNEL_VIEW = 1.25;
+/** How long a forfeit may take to be confirmed by the server. */
+const FORFEIT_TIMEOUT_MS = 3000;
 
 type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
 
@@ -89,6 +93,15 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   app.stage.addChild(hud.root);
   // The match opens with the starting-item pick; the game runs behind it.
   const itemPicker = new ItemPicker(session.view, session.playerId, (cmd) => session.send(cmd));
+  const gameMenu = new GameMenu(settings, () => {
+    session.send({ type: 'forfeit' });
+    // The Victory/Defeat screen follows. If the connection is gone it never will: back to the start page.
+    setTimeout(() => over || location.reload(), FORFEIT_TIMEOUT_MS);
+  });
+  controls.onMenu = () => {
+    controls.letGo();
+    gameMenu.show();
+  };
 
   let kills = 0;
   let deaths = 0;
@@ -126,6 +139,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       if (ev.type === 'gameOver' && !over) {
         over = true;
         itemPicker.destroy();
+        gameMenu.destroy();
         const myTeam = session.view.units.get(session.playerId)?.team;
         showEndScreen(ev.winner === myTeam, ev.reason, { kills, deaths, cs, enemyCs: enemyCs(), gold });
       }
@@ -147,7 +161,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     // Channeling artillery pulls the view back, to see more of what's in range.
     camera.widenTo(player && riteOf(player) ? CHANNEL_VIEW : 1, dt);
     const follow = player && (camera.locked || controls.followHeld) ? session.renderPos(player) : null;
-    camera.update(dt, follow, { mouse: controls.mouse, mouseInWindow: controls.mouseInWindow, keys: controls.arrowPan, drag: controls.takeDrag() });
+    camera.update(dt, follow, { mouse: controls.mouse, mouseInWindow: controls.mouseInWindow && !gameMenu.open, keys: controls.arrowPan, drag: controls.takeDrag() });
     renderer.render(
       (u) => session.renderPos(u),
       (p) => session.projectilePos(p),
@@ -172,24 +186,6 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       });
     }
   });
-}
-
-/** The start page's mute button. Returns what brings it and the music in line with the settings. */
-function setupMuteButton(settings: Settings): () => void {
-  const button = document.getElementById('mute-music') as HTMLButtonElement;
-  const apply = () => {
-    const off = heardMusicVolume(settings) <= 0;
-    button.textContent = off ? t().menu.musicOff : t().menu.musicOn;
-    button.classList.toggle('off', off);
-    music.setVolume(heardMusicVolume(settings));
-  };
-  button.addEventListener('click', () => {
-    toggleMusic(settings);
-    saveSettings(settings);
-    apply();
-  });
-  apply();
-  return apply;
 }
 
 function setupSettings(settings: Settings, applyMusic: () => void): void {
@@ -268,7 +264,7 @@ function showMenu(): void {
   const settings = loadSettings();
   setLanguage(settings.language);
   translatePage();
-  setupSettings(settings, setupMuteButton(settings));
+  setupSettings(settings, setupMuteButton(document.getElementById('mute-music') as HTMLButtonElement, settings));
   music.play('menu');
   setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
 

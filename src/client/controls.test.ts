@@ -86,6 +86,24 @@ describe('summoner spells', () => {
   });
 });
 
+describe('Escape', () => {
+  it('puts away what is being aimed first, and opens the menu when nothing is', () => {
+    const { controls, key } = setup('normal');
+    let opened = 0;
+    controls.onMenu = () => opened++;
+    key('keydown', 'KeyW');
+    key('keydown', 'Escape');
+    expect([controls.aiming, opened]).toEqual([null, 0]);
+    key('keydown', 'KeyA');
+    key('keydown', 'Escape');
+    expect([controls.attackMoveArmed, opened]).toEqual([false, 0]);
+    const press = new KeyboardEvent('keydown', { code: 'Escape', cancelable: true });
+    window.dispatchEvent(press);
+    expect(opened).toBe(1);
+    expect(press.defaultPrevented).toBe(true); // or the browser closes the menu again
+  });
+});
+
 describe('settings storage', () => {
   it('round-trips and falls back to defaults for junk', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);

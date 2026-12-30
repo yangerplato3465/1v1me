@@ -312,6 +312,8 @@ export type PlayerCommand =
   | { type: 'buy'; item: string }
   | { type: 'summoner'; slot: SummonerSlot; target: Vec }
   | { type: 'autoAttack'; enabled: boolean }
+  /** Give up the match, dead or alive. */
+  | { type: 'forfeit' }
   | { type: 'stop' };
 
 export type Command = PlayerCommand & { unitId: number };
@@ -741,6 +743,10 @@ export class World {
     }
     if (cmd.type === 'buy') {
       this.buy(u, cmd.item);
+      return;
+    }
+    if (cmd.type === 'forfeit') {
+      if (this.authoritative) this.concede(u.team);
       return;
     }
     if (!this.isAlive(u)) return;
@@ -2530,7 +2536,7 @@ export class World {
     if (result) this.end(result);
   }
 
-  /** A champion's team gives up the match (its player left); the other team wins. */
+  /** A champion's team gives up the match (its player forfeited or left); the other team wins. */
   concede(loser: Team): void {
     if (this.result || !this.winConditions) return;
     this.end({ winner: loser === 'blue' ? 'red' : 'blue', reason: 'forfeit' });

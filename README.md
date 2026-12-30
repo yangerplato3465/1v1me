@@ -39,6 +39,7 @@ port 2568), and `PORT` to change the server port.
 | Y | Lock or unlock the camera |
 | Screen edge, arrow keys, middle-button drag | Pan the free camera |
 | Mouse wheel | Zoom in and out (from LoL's default distance down to 60% of it) |
+| Esc | Put away an aimed ability; otherwise open the menu: music on or off, and Forfeit (asks first). The match goes on behind it |
 
 The camera works like LoL's (Controls and Hotkeys on the LoL wiki). It starts **free** by
 default; Settings → "Camera at start" switches that, like LoL's Default Camera Mode. A
@@ -63,7 +64,7 @@ Settings also has a **Language** picker: English, 繁體中文, 日本語 or 한
 
 **Music**: one looping track for the start page and champion select, another, quieter one for
 the match (`src/client/music.ts`). Browsers only allow sound after your first click or key
-press. The "Music: on" button on the start page mutes both, and Settings → "Music volume" sets how loud
+press. The "Music: on" button on the start page and in the Esc menu mutes both, and Settings → "Music volume" sets how loud
 they are. If music is off when the page opens, no track is downloaded. The
 files in `public/music` are "Danger in the Forest" (menu) and "Elfin Forest" (battle) from
 ithappy studios' Mystic Realm Music Pack, whose license allows use in games without credit but
@@ -180,7 +181,7 @@ outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the 
   - **First turret:** the side whose turret falls first loses.
   - **First to 50 CS** (`CS_TO_WIN`): the first champion to last-hit 50 minions wins.
 
-  Leaving a match in progress forfeits it: the player who stayed gets Victory. (Leaving
+  Forfeiting (Esc menu) or leaving a match in progress loses it: the other player gets Victory. (Leaving
   during champion select just sends the other player back to waiting.) Once two players
   are in champion select the room is locked, so matchmaking never puts a stranger into it.
 

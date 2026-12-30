@@ -103,6 +103,18 @@ describe('win conditions', () => {
     expect(match.world.result).toEqual({ winner: 'blue', reason: 'forfeit' });
   });
 
+  it('forfeiting gives the other player the win, even while dead, and only once', () => {
+    const match = new Authority();
+    const a = match.join('a');
+    match.join('b');
+    match.step(STEP);
+    match.world.units.get(a.unitId)!.respawnIn = 5;
+    match.receive('a', { seq: 1, cmd: { type: 'forfeit' } });
+    match.receive('b', { seq: 1, cmd: { type: 'forfeit' } });
+    const events = [...match.step(STEP)!.events, ...match.step(STEP)!.events];
+    expect(events.filter((e) => e.type === 'gameOver')).toEqual([{ type: 'gameOver', winner: 'red', reason: 'forfeit' }]);
+  });
+
   it('leaving before the match starts, or after it ended, changes no result', () => {
     const waiting = new Authority();
     waiting.join('a');

@@ -25,6 +25,8 @@ export class Controls {
   private selfHeld = false;
   private backquoteHeld = false;
   hoverId: number | null = null;
+  /** Escape pressed with nothing to cancel. */
+  onMenu: () => void = () => {};
   private rightHeld = false;
   /** The charged ability whose key is held down. */
   private chargeKey: AbilitySlot | null = null;
@@ -71,15 +73,18 @@ export class Controls {
     document.documentElement.addEventListener('mouseleave', () => (this.mouseInWindow = false));
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
     window.addEventListener('keyup', (e) => this.onKeyUp(e));
-    window.addEventListener('blur', () => {
-      this.rightHeld = false;
-      this.aiming = null;
-      this.spaceHeld = false;
-      this.selfHeld = false;
-      this.backquoteHeld = false;
-      this.arrows.clear();
-      this.dragFrom = null;
-    });
+    window.addEventListener('blur', () => this.letGo());
+  }
+
+  /** Lets go of every held key and button: their release may never arrive here. */
+  letGo(): void {
+    this.rightHeld = false;
+    this.aiming = null;
+    this.spaceHeld = false;
+    this.selfHeld = false;
+    this.backquoteHeld = false;
+    this.arrows.clear();
+    this.dragFrom = null;
   }
 
   get mouseWorld(): Vec {
@@ -218,6 +223,10 @@ export class Controls {
         this.camera.locked = !this.camera.locked;
         break;
       case 'Escape':
+        // By default this same press would close the menu it opens.
+        e.preventDefault();
+        // Puts away an indicator first; with none up, it opens the menu.
+        if (!this.aiming && !this.attackMoveArmed) this.onMenu();
         this.aiming = null;
         this.attackMoveArmed = false;
         break;

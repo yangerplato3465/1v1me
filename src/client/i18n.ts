@@ -79,6 +79,7 @@ export interface Messages {
     roundTrip: (rtt: string) => string; predictionOn: string; predictionOff: string;
     roomCode: (code: string) => string; share: string; waitingBanner: string;
   };
+  gameMenu: { title: string; note: string; resume: string; forfeit: string; question: string; confirmForfeit: string; keepPlaying: string };
   end: {
     victory: string; defeat: string; backToMenu: string;
     reason: (victory: boolean, reason: WinReason, cs: number) => string;
@@ -169,6 +170,10 @@ const en: Messages = {
     share: 'Share it with a friend: they pick "Join" on the start page and type it in.',
     waitingBanner: 'Waiting for an opponent…',
   },
+  gameMenu: {
+    title: 'Menu', note: 'The match goes on while this is open.', resume: 'Resume', forfeit: 'Forfeit',
+    question: 'Give up the match? It counts as a defeat.', confirmForfeit: 'Yes, forfeit', keepPlaying: 'Keep playing',
+  },
   end: {
     victory: 'Victory', defeat: 'Defeat', backToMenu: 'Back to menu',
     reason: (v, r, cs) =>
@@ -177,7 +182,7 @@ const en: Messages = {
         : r === 'firstTurret'
           ? v ? 'First turret: you destroyed the enemy turret.' : 'First turret: your turret fell first.'
           : r === 'forfeit'
-            ? v ? 'Forfeit: your opponent left the match.' : 'Forfeit: you left the match.'
+            ? v ? 'Forfeit: your opponent gave up.' : 'Forfeit: you gave up the match.'
           : v ? `First to ${cs} CS: you got there first.` : `First to ${cs} CS: the enemy got there first.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (enemy ${e}) · ${g} gold`,
   },
@@ -266,6 +271,10 @@ const zhTW: Messages = {
     share: '分享給朋友：在開始畫面選擇「加入」並輸入代碼。',
     waitingBanner: '等待對手中…',
   },
+  gameMenu: {
+    title: '選單', note: '選單開啟時，對戰仍會繼續。', resume: '繼續遊戲', forfeit: '投降',
+    question: '要放棄這場對戰嗎？這會算作落敗。', confirmForfeit: '確定投降', keepPlaying: '繼續對戰',
+  },
   end: {
     victory: '勝利', defeat: '失敗', backToMenu: '返回選單',
     reason: (v, r, cs) =>
@@ -274,7 +283,7 @@ const zhTW: Messages = {
         : r === 'firstTurret'
           ? v ? '首座防禦塔：你摧毀了敵方防禦塔。' : '首座防禦塔：你的防禦塔先被摧毀。'
           : r === 'forfeit'
-            ? v ? '投降：對手離開了對戰。' : '投降：你離開了對戰。'
+            ? v ? '投降：對手放棄了對戰。' : '投降：你放棄了對戰。'
           : v ? `率先 ${cs} 補刀：你先達成了。` : `率先 ${cs} 補刀：敵方先達成了。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · 補刀 ${cs}（敵方 ${e}） · ${g} 金幣`,
   },
@@ -369,6 +378,10 @@ const ja: Messages = {
     share: '友達に共有：スタート画面で「参加」を選んで入力してもらいます。',
     waitingBanner: '対戦相手を待っています…',
   },
+  gameMenu: {
+    title: 'メニュー', note: 'メニューを開いている間も試合は続きます。', resume: 'ゲームに戻る', forfeit: '降参',
+    question: '試合をあきらめますか？敗北になります。', confirmForfeit: '降参する', keepPlaying: '試合を続ける',
+  },
   end: {
     victory: '勝利', defeat: '敗北', backToMenu: 'メニューに戻る',
     reason: (v, r, cs) =>
@@ -377,7 +390,7 @@ const ja: Messages = {
         : r === 'firstTurret'
           ? v ? '最初のタワー：敵のタワーを破壊しました。' : '最初のタワー：味方のタワーが先に倒れました。'
           : r === 'forfeit'
-            ? v ? '降参：相手が試合から退出しました。' : '降参：あなたが試合から退出しました。'
+            ? v ? '降参：相手が試合をあきらめました。' : '降参：あなたが試合をあきらめました。'
           : v ? `先に ${cs} CS：あなたが先に達成しました。` : `先に ${cs} CS：敵が先に達成しました。`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs}（敵 ${e}） · ${g} ゴールド`,
   },
@@ -472,6 +485,10 @@ const ko: Messages = {
     share: '친구에게 공유하세요: 시작 화면에서 "참가"를 누르고 입력하면 됩니다.',
     waitingBanner: '상대를 기다리는 중…',
   },
+  gameMenu: {
+    title: '메뉴', note: '메뉴가 열려 있어도 경기는 계속됩니다.', resume: '게임으로 돌아가기', forfeit: '기권',
+    question: '경기를 포기하시겠습니까? 패배로 처리됩니다.', confirmForfeit: '기권하기', keepPlaying: '계속하기',
+  },
   end: {
     victory: '승리', defeat: '패배', backToMenu: '메뉴로 돌아가기',
     reason: (v, r, cs) =>
@@ -480,7 +497,7 @@ const ko: Messages = {
         : r === 'firstTurret'
           ? v ? '첫 포탑: 적 포탑을 파괴했습니다.' : '첫 포탑: 아군 포탑이 먼저 무너졌습니다.'
           : r === 'forfeit'
-            ? v ? '기권: 상대가 경기를 떠났습니다.' : '기권: 당신이 경기를 떠났습니다.'
+            ? v ? '기권: 상대가 경기를 포기했습니다.' : '기권: 당신이 경기를 포기했습니다.'
           : v ? `먼저 CS ${cs}: 당신이 먼저 달성했습니다.` : `먼저 CS ${cs}: 적이 먼저 달성했습니다.`,
     stats: (k, d, cs, e, g) => `K/D ${k}/${d} · CS ${cs} (적 ${e}) · ${g} 골드`,
   },
