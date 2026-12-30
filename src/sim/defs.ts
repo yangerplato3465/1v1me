@@ -76,7 +76,7 @@ export type AbilitySlot = (typeof ABILITY_SLOTS)[number];
 
 export const MAX_LEVEL = 18;
 /** Champions on the lane start at this level, with this many skill points to spend. */
-export const START_LEVEL = 1;
+export const START_LEVEL = 6;
 /** Total experience needed to reach each level (index 0 = level 1). */
 export const XP_FOR_LEVEL = [
   0, 280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960, 11440, 13020, 14700, 16480, 18360,
@@ -148,6 +148,8 @@ export interface SkillshotAbility extends AbilityBase {
   minionDamage?: Ranked;
   /** Extra damage as a fraction of the caster's total attack damage. */
   adRatio?: number;
+  /** Extra damage as a fraction of the attack damage gained from items. */
+  bonusAdRatio?: number;
   range: number;
   speed: number;
   /** Missile width; a hit lands when it passes within width/2 of a unit's edge. */
@@ -218,7 +220,9 @@ export interface RiteAbility extends AbilityBase {
   /** Seconds from the start of the channel to the first possible shot, and between shots. */
   firstShotDelay: number;
   shotInterval: number;
+  /** Seconds a shot spends in the air. */
   delay: number;
+  /** Measured to the center of whoever is hit, not to their edge. */
   radius: number;
   damage: Ranked;
   apRatio: number;
@@ -422,15 +426,15 @@ export interface SweepingBladeAbility extends AbilityBase {
 }
 
 /**
- * Blinks to an airborne enemy champion in range, keeps it airborne longer, and hits it.
- * The caster is busy for the same time and comes out with full Flow.
+ * Blinks behind an airborne enemy champion in range and holds it in the air, cutting it; the
+ * damage lands as they come down. The caster can't act either, and comes out with full Flow.
  */
 export interface LastBreathAbility extends AbilityBase {
   kind: 'lastBreath';
   range: number;
   damage: Ranked;
   bonusAdRatio: number;
-  /** How long the target stays airborne after the blink, and the caster stays busy. */
+  /** Seconds the target is held in the air (and the caster busy) after the blink. LoL: 1. */
   suspend: number;
 }
 
@@ -735,7 +739,9 @@ export const WAYFINDER: ChampionDef = {
       range: 5000, // map-wide
       speed: 2000,
       width: 320,
-      damage: [350, 550, 750],
+      damage: [350, 600, 850],
+      bonusAdRatio: 1.1,
+      apRatio: 1.2,
       stopsAtFirstHit: false,
       minionDamage: [150, 225, 300], // against minions and non-epic monsters
     },
@@ -924,7 +930,7 @@ export const EXILED_BLADE: ChampionDef = {
       range: 1400,
       damage: [200, 350, 500],
       bonusAdRatio: 1.5,
-      suspend: 1,
+      suspend: 2,
     },
   },
 };

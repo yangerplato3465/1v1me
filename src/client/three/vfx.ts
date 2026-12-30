@@ -22,6 +22,8 @@ import {
   type Texture,
 } from 'three';
 import type { Vec } from '../../sim/math';
+import { GaleFx } from './gale';
+import { UltFx } from './ults';
 import { RibbonLayer, makeLaneTexture, makeLineTexture, makeStreakTexture } from './ribbons';
 
 /**
@@ -40,7 +42,7 @@ import { RibbonLayer, makeLaneTexture, makeLineTexture, makeStreakTexture } from
 const CELL = 128;
 const ATLAS_CELLS = 4;
 /** Particle shapes, cells of one atlas texture. */
-export const Shape = { Glow: 0, Star: 1, Puff: 2, Ring: 3, Chevron: 4, Flame: 5, Streak: 6, Mote: 7 } as const;
+export const Shape = { Glow: 0, Star: 1, Puff: 2, Ring: 3, Chevron: 4, Flame: 5, Streak: 6, Mote: 7, Wisp: 8 } as const;
 export type Shape = (typeof Shape)[keyof typeof Shape];
 /** Shapes that keep their drawn orientation (flames up, chevrons down) instead of a random turn. */
 const UPRIGHT = new Set<number>([Shape.Flame, Shape.Chevron]);
@@ -142,6 +144,34 @@ function makeAtlas(): Texture {
     g.fill();
   });
   draw(Shape.Streak, (cx, cy, r) => ray(g, cx, cy, r, 0.16, 0));
+  draw(Shape.Wisp, (cx, cy, r) => {
+    // A torn scrap of energy: thick jagged strands running side by side, in a faint cloud.
+    radial(g, cx, cy, r * 0.8, [[0, 0.4], [0.5, 0.18], [1, 0]]);
+    let seed = 11;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+    g.strokeStyle = 'white';
+    g.lineCap = g.lineJoin = 'round';
+    g.shadowColor = 'white';
+    g.shadowBlur = 12;
+    for (let k = 0; k < 3; k++) {
+      const a = 0.6 + rnd() * 0.35;
+      const off = (k - 1) * r * 0.3 + rnd() * r * 0.1;
+      g.beginPath();
+      const len = r * (k === 1 ? 0.72 : 0.45);
+      const slip = rnd() * r * 0.15;
+      for (let i = 0; i <= 4; i++) {
+        const d = (i / 4 - 0.5) * 2 * len + slip;
+        const jag = off + (i % 2 ? 1 : -1) * r * (0.1 + 0.08 * rnd());
+        const x = cx + Math.cos(a) * d - Math.sin(a) * jag;
+        const y = cy + Math.sin(a) * d + Math.cos(a) * jag;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.globalAlpha = 0.5 + 0.3 * Math.abs(rnd());
+      g.lineWidth = 7 + 7 * Math.abs(rnd());
+      g.stroke();
+    }
+  });
   draw(Shape.Mote, (cx, cy, r) => radial(g, cx, cy, r * 0.5, [[0, 1], [0.3, 0.9], [0.55, 0.3], [1, 0]]));
   return texture(c);
 }
@@ -226,8 +256,8 @@ function makeColumn(): Texture {
 
 // ---------------------------------------------------------------- timing curves
 
-const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
+export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+export const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
 /** The three-beat alpha: up over `rise` of the life, then a falling-off fade. */
 export function lifeAlpha(t: number, rise = 0.12): number {
   if (t < rise) return t / rise;
@@ -240,7 +270,7 @@ function rgb(hex: number): [number, number, number] {
   return [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 }
 
-const rand = (a: number, b: number) => a + Math.random() * (b - a);
+export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 // ---------------------------------------------------------------- particles
 
@@ -580,13 +610,13 @@ const ARCANE_DEEP = 0x2f6fd6;
 const UP = new Vector3(0, 1, 0);
 const X_AXIS = new Vector3(1, 0, 0);
 
-interface P3 {
+export interface P3 {
   x: number;
   y: number;
   z: number;
 }
 /** A sim ground point at a height, in three's coordinates. */
-const p3 = (at: Vec, h: number): P3 => ({ x: at.x, y: h, z: at.y });
+export const p3 = (at: Vec, h: number): P3 => ({ x: at.x, y: h, z: at.y });
 
 export class Vfx {
   readonly root = new Group();
@@ -601,17 +631,24 @@ export class Vfx {
   private readonly zoneRigs = new Map<number, ZoneRig>();
   private readonly wallRigs = new Map<number, WallRig>();
   /** Lines of light in the world (wind, lightning, beams), hidden behind bodies. */
-  private readonly lines: RibbonLayer;
+  readonly lines: RibbonLayer;
   /** Lines drawn over everything: slashes and the crackle of a hit. */
-  private readonly linesOver: RibbonLayer;
+  readonly linesOver: RibbonLayer;
   /** The camera's forward, right and up, for lines that face it. */
   private readonly view = new Vector3(0, -1, 0);
   private readonly right = new Vector3(1, 0, 0);
   private readonly camUp = new Vector3(0, 0, -1);
-  private readonly tex: { glow: Texture; ring: Texture; sigil: Texture; swirl: Texture; column: Texture; star: Texture; lane: Texture; streak: Texture };
-  private readonly plane = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  /** The textures effects are built from. */
+  readonly tex: { glow: Texture; ring: Texture; sigil: Texture; swirl: Texture; column: Texture; star: Texture; lane: Texture; streak: Texture };
+  /** A unit square lying on the ground. */
+  readonly plane = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private readonly column = new CylinderGeometry(1, 1, 1, 24, 1, true).translate(0, 0.5, 0);
-  private time = 0;
+  /** Seconds since the start, for flicker and turning. */
+  time = 0;
+  /** The Wayfinder's and the Ascendant's ultimates. */
+  readonly ults = new UltFx(this);
+  /** The Exiled Blade's ultimate. */
+  readonly gales = new GaleFx(this);
 
   constructor() {
     const atlas = makeAtlas();
@@ -632,6 +669,8 @@ export class Vfx {
   /** Steps everything; call once a frame before rendering. */
   update(dt: number, camera: PerspectiveCamera, bufferHeight: number): void {
     this.time += dt;
+    this.ults.step(dt);
+    this.gales.step(dt);
     const scale = bufferHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
     this.glow.scale = scale;
     this.over.scale = scale;
@@ -666,22 +705,22 @@ export class Vfx {
 
   // ---------------------------------------------------------------- building blocks
 
-  private spawn(layer: 'glow' | 'over' | 'smoke', s: ParticleSpec): void {
+  spawn(layer: 'glow' | 'over' | 'smoke', s: ParticleSpec): void {
     this[layer].spawn(s);
   }
 
-  private add(obj: Object3D, life: number, tick: (t: number) => void, dispose: () => void, delay = 0): void {
+  add(obj: Object3D, life: number, tick: (t: number) => void, dispose: () => void, delay = 0): void {
     obj.visible = delay <= 0;
     this.root.add(obj);
     this.timed.push({ obj, age: 0, life, delay, tick, dispose });
     if (delay <= 0) tick(0);
   }
 
-  private spriteMat(map: Texture, color: number, depthTest: boolean, blending: Blending = AdditiveBlending): SpriteMaterial {
+  spriteMat(map: Texture, color: number, depthTest: boolean, blending: Blending = AdditiveBlending): SpriteMaterial {
     return new SpriteMaterial({ map, color, blending, depthWrite: false, depthTest, transparent: true, toneMapped: false });
   }
 
-  private flatMat(map: Texture, color: number, blending: Blending = AdditiveBlending): MeshBasicMaterial {
+  flatMat(map: Texture, color: number, blending: Blending = AdditiveBlending): MeshBasicMaterial {
     return new MeshBasicMaterial({ map, color, blending, depthWrite: false, transparent: true, toneMapped: false, side: DoubleSide });
   }
 
@@ -723,9 +762,9 @@ export class Vfx {
     }, () => mat.dispose(), delay);
   }
 
-  /** A soft pool of light on the ground. */
-  groundGlow(at: Vec, r: number, color: number, life = 0.5, peak = 0.7): void {
-    const mat = this.flatMat(this.tex.glow, color);
+  /** A soft pool of light on the ground (a dark one, a scorch, with normal blending). */
+  groundGlow(at: Vec, r: number, color: number, life = 0.5, peak = 0.7, blending: Blending = AdditiveBlending): void {
+    const mat = this.flatMat(this.tex.glow, color, blending);
     const m = new Mesh(this.plane, mat);
     m.position.set(at.x, 3, at.y);
     m.renderOrder = 3;
@@ -1168,14 +1207,13 @@ export class Vfx {
   }
 
   /** A wind blade connects: two crossed cuts over the target and a gust of air. */
-  windHit(at: Vec, h: number, big = false): void {
-    const k = big ? 1.4 : 1;
-    this.flash(at, h, 170 * k, WIND, 0.18);
-    this.flash(at, h, 70 * k, 0xffffff, 0.1);
+  windHit(at: Vec, h: number): void {
+    this.flash(at, h, 170, WIND, 0.18);
+    this.flash(at, h, 70, 0xffffff, 0.1);
     const a = rand(0, Math.PI);
-    this.slash(at, h, 70 * k, a, WIND, 0.2, 16 * k);
-    this.slash(at, h, 62 * k, a + Math.PI / 2 + rand(-0.3, 0.3), WIND_DEEP, 0.22, 12 * k);
-    this.sparks(at, h, Math.round(10 * k), 0xffffff, WIND, 380 * k, { size: 18, life: 0.3 });
+    this.slash(at, h, 70, a, WIND, 0.2, 16);
+    this.slash(at, h, 62, a + Math.PI / 2 + rand(-0.3, 0.3), WIND_DEEP, 0.22, 12);
+    this.sparks(at, h, 10, 0xffffff, WIND, 380, { size: 18, life: 0.3 });
   }
 
   /** The whirlwind leaves: a gust at the swordsman's feet, air curling up round him. */
@@ -1318,6 +1356,23 @@ export class Vfx {
       }
       for (let i = count(24); i > 0; i--) {
         this.spawn('glow', { at: { x: at.x + back.x * 40, y: at.y + back.y * 40 }, h, vx: back.x * 80, vy: back.y * 80, life: rand(0.16, 0.26), size: rand(80, 110), endSize: 0.6, color: ARC_GOLD, endColor: 0xd9741c, alpha: 0.3, shape: Shape.Glow });
+      }
+    } else if (look === 'barrage') {
+      // Sparks torn off the crescent and its horns, embers left hanging, heat off its nose.
+      const perp = { x: -back.y, y: back.x };
+      for (let i = count(260); i > 0; i--) {
+        const a = rand(-1, 1) * Math.PI * 0.5;
+        const horn = Math.random() < 0.45 ? rand(0, 260) : 0;
+        const side = horn > 0 ? Math.sign(a) * rand(140, 175) : Math.sin(a) * 150;
+        const fwd = horn > 0 ? -horn : Math.cos(a) * 140;
+        const v = rand(-500, 500);
+        const slow = i % 4 === 0;
+        this.spawn('glow', { at: { x: at.x - back.x * fwd + perp.x * side, y: at.y - back.y * fwd + perp.y * side }, h: h + rand(0, 45), vx: -back.x * v + perp.x * rand(-60, 60), vy: -back.y * v + perp.y * rand(-60, 60), vh: rand(10, 170), life: slow ? rand(0.7, 1.3) : rand(0.25, 0.5), size: slow ? rand(16, 28) : rand(20, 40), endSize: 0.2, color: 0xfff0b8, endColor: i % 2 ? 0xffb02e : 0xff7416, shape: i % 5 ? Shape.Mote : Shape.Star, drag: 3, gravity: slow ? 60 : 0 });
+      }
+      for (let i = count(38); i > 0; i--) {
+        const side = rand(-110, 110);
+        const fwd = Math.sqrt(Math.max(0, 1 - (side / 150) ** 2)) * 120;
+        this.spawn('glow', { at: { x: at.x - back.x * fwd + perp.x * side, y: at.y - back.y * fwd + perp.y * side }, h: h + 10, vx: -back.x * 1300, vy: -back.y * 1300, life: rand(0.12, 0.2), size: rand(120, 180), endSize: 0.7, color: 0xffb640, endColor: 0xff6a14, alpha: 0.24, shape: Shape.Glow });
       }
     } else if (look === 'shock') {
       // Electricity crackling off the orb, and sparks shed behind it.
@@ -1764,7 +1819,7 @@ export class Vfx {
     }
   }
 
-  private dropGroup(root: Group): void {
+  dropGroup(root: Group): void {
     root.removeFromParent();
     root.traverse((o) => {
       const m = (o as Mesh | Sprite).material as MeshBasicMaterial | SpriteMaterial | ShaderMaterial | undefined;

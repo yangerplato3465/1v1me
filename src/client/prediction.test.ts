@@ -163,5 +163,25 @@ describe('Predictor', () => {
     expect(Math.max(...h.corrections)).toBeLessThan(1e-6);
     expect(dist(h.predicted(), end)).toBeLessThan(1e-6);
   });
-});
 
+  it('reports an instant blink ultimate exactly once, whenever the next snapshot arrives', () => {
+    for (const latency of [0, 2, 3, 4, 7]) {
+      const h = harness(() => latency, 'exiledblade');
+      const world = h.server.world;
+      const me = [...world.units.values()].find((u) => u.def.id === 'exiledblade')!;
+      const foe = world.units.get(h.dummyId)!;
+      me.ranks.R = 1;
+      h.run(TICK_RATE);
+      foe.statuses.push({ kind: 'airborne', remaining: 1, total: 1 });
+      h.run(latency + 2);
+      h.predictor.drainEvents();
+      h.issue({ type: 'cast', slot: 'R', target: { ...foe.pos } });
+      const seen: string[] = [];
+      for (let i = 0; i < 30; i++) {
+        h.run(1);
+        seen.push(...h.predictor.drainEvents().map((e) => e.type));
+      }
+      expect(seen.filter((t) => t === 'lastBreath'), `latency ${latency}`).toHaveLength(1);
+    }
+  });
+});

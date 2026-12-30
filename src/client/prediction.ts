@@ -18,6 +18,8 @@ interface Pending {
   cmd: PlayerCommand | null;
   /** Local tick whose step first simulated this command. */
   sentTick: number;
+  /** Whether the events it set off have been reported. */
+  shown: boolean;
 }
 
 /**
@@ -60,15 +62,16 @@ export class Predictor {
   /** Applies a command locally right away and returns the message to send to the server. */
   issue(cmd: PlayerCommand): CommandMessage {
     const seq = this.nextSeq++;
-    this.pending.push({ seq, cmd, sentTick: this.localTick + 1 });
-    this.world?.issue({ ...cmd, unitId: this.playerId });
+    const p: Pending = { seq, cmd, sentTick: this.localTick + 1, shown: false };
+    this.pending.push(p);
+    if (this.world) this.applyNow(this.world, p);
     return { seq, cmd };
   }
 
   /** A command-less message the server only acknowledges, to measure the tick offset. */
   calibration(): CommandMessage {
     const seq = this.nextSeq++;
-    this.pending.push({ seq, cmd: null, sentTick: this.localTick + 1 });
+    this.pending.push({ seq, cmd: null, sentTick: this.localTick + 1, shown: true });
     return { seq };
   }
 
@@ -160,7 +163,7 @@ export class Predictor {
       this.advance(world);
     }
     // Commands issued since the last local step take effect on the next one.
-    while (next < this.pending.length) this.apply(world, this.pending[next++]);
+    while (next < this.pending.length) this.applyNow(world, this.pending[next++]);
     this.world = world;
 
     const after = world.units.get(this.playerId)!.pos;
@@ -177,6 +180,19 @@ export class Predictor {
 
   private apply(world: World, p: Pending): void {
     if (p.cmd) world.issue({ ...p.cmd, unitId: this.playerId });
+  }
+
+  /**
+   * Applies a command at the present moment and keeps what it sets off (an instant blink, say).
+   * Right away, because the next snapshot may already contain it, and once: it is applied
+   * again to every world rebuilt before the server has answered.
+   */
+  private applyNow(world: World, p: Pending): void {
+    this.apply(world, p);
+    const events = world.drainEvents();
+    if (p.shown || !events.length) return;
+    p.shown = true;
+    this.events.push(...events);
   }
 
   /** One predicted step. The world is non-authoritative, so it spawns no missiles and deals no damage. */

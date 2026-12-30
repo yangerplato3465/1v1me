@@ -60,6 +60,8 @@ export class Camera {
   y: number;
   /** Mouse-wheel zoom, from MIN_ZOOM (close) to 1 (LoL's default, fully out). */
   zoomLevel = 1;
+  /** How much further out the view is pulled than the wheel asks for: 1, or more while channeling artillery. */
+  private widen = 1;
   locked = true;
   viewW = 1;
   viewH = 1;
@@ -75,12 +77,12 @@ export class Camera {
 
   /** Distance from the camera to the point it looks at. */
   get distance(): number {
-    return (VIEW_HEIGHT_UNITS / (2 * Math.tan(MathUtils.degToRad(FOV) / 2))) * this.zoomLevel;
+    return (VIEW_HEIGHT_UNITS / (2 * Math.tan(MathUtils.degToRad(FOV) / 2))) * this.zoomLevel * this.widen;
   }
 
   /** Screen pixels per world unit at the point the camera looks at. */
   get pixelsPerUnit(): number {
-    return this.viewH / (VIEW_HEIGHT_UNITS * this.zoomLevel);
+    return this.viewH / (VIEW_HEIGHT_UNITS * this.zoomLevel * this.widen);
   }
 
   resize(w: number, h: number): void {
@@ -95,6 +97,17 @@ export class Camera {
   /** Mouse wheel: positive `steps` zooms out, negative zooms in. */
   zoomBy(steps: number): void {
     this.zoomLevel = clamp(this.zoomLevel + steps * ZOOM_STEP, MIN_ZOOM, 1);
+    this.sync();
+  }
+
+  /** Eases the view out to `target` times its usual span, or back to 1. Call every frame. */
+  widenTo(target: number, dt: number): void {
+    if (Math.abs(this.widen - target) < 1e-3) {
+      if (this.widen === target) return;
+      this.widen = target;
+    } else {
+      this.widen += (target - this.widen) * Math.min(1, dt * 5);
+    }
     this.sync();
   }
 

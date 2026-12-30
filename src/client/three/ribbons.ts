@@ -31,9 +31,11 @@ export interface RibbonSpec {
   endColor?: number;
   alpha?: number;
   /** Alpha along the ribbon: 'both' fades at both ends, 'head' is bright at the head and gone at the tail. */
-  profile?: 'both' | 'head' | 'flat';
+  profile?: 'both' | 'head' | 'flat' | ((u: number, t: number) => number);
   /** Fraction of life spent fading in. */
   rise?: number;
+  /** Fraction of life it stays at full strength before it starts to fade (1: never fades). */
+  hold?: number;
   /** Seconds before it appears. */
   delay?: number;
 }
@@ -46,9 +48,11 @@ interface Live {
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
-function lifeAlpha(t: number, rise: number): number {
+function lifeAlpha(t: number, rise: number, hold: number): number {
   if (t < rise) return t / rise;
-  return Math.pow(1 - clamp01((t - rise) / (1 - rise)), 1.6);
+  const from = Math.max(rise, hold);
+  if (t <= from || from >= 1) return 1;
+  return Math.pow(1 - clamp01((t - from) / (1 - from)), 1.6);
 }
 /** Vertex colors are read as linear light, so authored (sRGB) hex is decoded first. */
 function rgb(hex: number): [number, number, number] {
@@ -207,7 +211,7 @@ export class RibbonLayer {
       const s = l.spec;
       const t = l.age / s.life;
       for (let i = 0; i < n; i++) s.path(i / (n - 1), t, this.pts[i]);
-      const life = (s.alpha ?? 1) * lifeAlpha(t, s.rise ?? 0.15);
+      const life = (s.alpha ?? 1) * lifeAlpha(t, s.rise ?? 0.15, s.hold ?? 0);
       const base = drawn * n * 2;
       for (let i = 0; i < n; i++) {
         const u = i / (n - 1);
@@ -227,7 +231,7 @@ export class RibbonLayer {
         this.pos[v * 3 + 3] = p.x - this.side.x;
         this.pos[v * 3 + 4] = p.y - this.side.y;
         this.pos[v * 3 + 5] = p.z - this.side.z;
-        const along = s.profile === 'head' ? Math.pow(u, 1.4) : s.profile === 'flat' ? 1 : Math.sin(Math.PI * u);
+        const along = typeof s.profile === 'function' ? s.profile(u, t) : s.profile === 'head' ? Math.pow(u, 1.4) : s.profile === 'flat' ? 1 : Math.sin(Math.PI * u);
         const alpha = life * along;
         for (let k = 0; k < 2; k++) {
           const c = (v + k) * 4;

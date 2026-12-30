@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   EXILED_BLADE,
   ITEMS,
+  OUTER_TURRET,
   TICK_RATE,
   WAYFINDER,
   atRank,
@@ -12,7 +13,8 @@ import {
   type SweepingBladeAbility,
   type WindWallAbility,
 } from './defs';
-import { World, isAirborne, shieldOf, stormStacks, type SimEvent, type Unit } from './world';
+import { dist } from './math';
+import { World, isAirborne, lastBreathOf, shieldOf, stormStacks, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 const r1 = (v: Parameters<typeof atRank>[0]) => atRank(v, 1);
@@ -199,21 +201,69 @@ describe('Exiled Blade: Last Breath', () => {
     expect(me.cooldowns.R).toBe(0);
   });
 
-  it('blinks to the airborne target, keeps it up, hits it, and fills Flow', () => {
+  /** He stands at 1000 and the foe, already knocked up, at 2200; he casts. */
+  function strike() {
     const { world, me, foes } = setup([{ x: 2200, y: 750 }]);
     const foe = foes[0];
     foe.hp = foe.stats.maxHp = 1e5;
     foe.statuses.push({ kind: 'airborne', remaining: 0.2, total: 1 });
     cast(world, me, 'R', foe.pos);
-    const events = run(world, STEP);
-    expect(events.some((e) => e.type === 'lastBreath')).toBe(true);
-    expect(Math.abs(me.pos.x - foe.pos.x)).toBeLessThan(100);
-    expect(damageTo(events, foe).map((d) => d.amount)).toEqual([r1(R.damage) + R.bonusAdRatio * BONUS_AD]);
+    return { world, me, foe };
+  }
+
+  it('comes out on the far side, facing the target, with full Flow', () => {
+    const { world, me, foe } = strike();
+    expect(run(world, STEP).some((e) => e.type === 'lastBreath')).toBe(true);
+    expect(me.pos.x).toBeGreaterThan(foe.pos.x);
+    expect(me.pos.x - foe.pos.x).toBeLessThan(EXILED_BLADE.attackRange + foe.def.radius);
+    expect(Math.cos(me.facing)).toBeCloseTo(-1);
     expect(me.mana).toBe(me.stats.maxMana);
     expect(shieldOf(me)).toBe(0);
-    run(world, 0.5);
+  });
+
+  it('holds the target for the whole time, unable to act, and deals the damage as they land', () => {
+    const { world, me, foe } = strike();
+    const spot = { ...foe.pos };
+    world.issue({ type: 'move', unitId: foe.id, target: { x: 2200, y: 1200 } });
+    world.issue({ type: 'move', unitId: me.id, target: { x: 1000, y: 750 } });
+    const mine = { ...me.pos };
+    const held = run(world, R.suspend - 2 * STEP);
     expect(isAirborne(foe)).toBe(true);
-    run(world, R.suspend);
+    expect(foe.pos).toEqual(spot);
+    expect(me.pos).toEqual(mine);
+    cast(world, foe, 'Q', me.pos);
+    expect(foe.cast).toBeNull();
+    expect(damageTo(held, foe)).toEqual([]);
+    const landing = run(world, 3 * STEP);
+    expect(damageTo(landing, foe).map((d) => d.amount)).toEqual([r1(R.damage) + R.bonusAdRatio * BONUS_AD]);
     expect(isAirborne(foe)).toBe(false);
+    run(world, 0.3);
+    expect(me.pos).not.toEqual(mine);
+  });
+
+  it('comes out on another side when the far one is under an enemy turret', () => {
+    const { world, me, foes } = setup([{ x: 2200, y: 750 }]);
+    const turret = world.addUnit(OUTER_TURRET, 'red', { x: 2200 + OUTER_TURRET.attackRange + 200, y: 750 });
+    foes[0].statuses.push({ kind: 'airborne', remaining: 0.5, total: 1 });
+    cast(world, me, 'R', foes[0].pos);
+    run(world, STEP);
+    expect(dist(me.pos, foes[0].pos)).toBeLessThan(150);
+    expect(dist(me.pos, turret.pos)).toBeGreaterThan(OUTER_TURRET.attackRange + OUTER_TURRET.radius + me.def.radius);
+  });
+
+  it('lets go when either of them dies, with no damage from the landing', () => {
+    const kill = (u: Unit, by: Unit) => u.statuses.push({ kind: 'burn', sourceId: by.id, perTick: 1e6, ticksLeft: 1, nextTick: STEP, remaining: 1 });
+    const a = strike();
+    run(a.world, 0.5);
+    kill(a.foe, a.me);
+    run(a.world, 2 * STEP);
+    expect(lastBreathOf(a.me)).toBeUndefined();
+
+    const b = strike();
+    run(b.world, 0.5);
+    kill(b.me, b.foe);
+    const after = run(b.world, 0.4);
+    expect(isAirborne(b.foe)).toBe(false);
+    expect(damageTo([...after, ...run(b.world, R.suspend)], b.foe)).toEqual([]);
   });
 });

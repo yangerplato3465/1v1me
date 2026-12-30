@@ -13,6 +13,7 @@ import {
   type Welcome,
 } from '../net/protocol';
 import { clamp, dist, lerpVec, normalize, sub, type Vec } from '../sim/math';
+import { ZoneClock } from './zoneClock';
 import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit, type WindWall, type Zone } from '../sim/world';
 import { CosmeticMissiles } from './cosmetic';
 import { Predictor } from './prediction';
@@ -103,6 +104,7 @@ export class OnlineSession implements Session, Lobby {
   private readonly cosmetic = new CosmeticMissiles();
   private serverProjectiles: Projectile[] = [];
   private serverShadows: Shadow[] = [];
+  private readonly zoneClock = new ZoneClock();
   private calibrateIn = 0;
 
   /** Joins a room and goes straight through champion select with `how.champ`. */
@@ -186,6 +188,8 @@ export class OnlineSession implements Session, Lobby {
     if (this.renderTick < 0 || Math.abs(this.renderTick - target) > RESYNC_TICKS) this.renderTick = target;
     else this.renderTick += (target - this.renderTick) * Math.min(1, dt * 2);
     this.renderTick = Math.min(this.renderTick, this.latestTick);
+
+    this.view.zones = this.zoneClock.at(this.renderTick, this.tickRate);
 
     while (this.frames.length >= 2 && this.frames[1].tick <= this.renderTick) this.frames.shift();
     this.from = this.frames[0] ?? null;
@@ -281,7 +285,7 @@ export class OnlineSession implements Session, Lobby {
     this.serverProjectiles = s.projectiles;
     this.serverShadows = s.shadows;
     this.view.walls = s.walls ?? [];
-    this.view.zones = s.zones ?? [];
+    this.zoneClock.onSnapshot(s.tick, s.zones ?? [], this.tickRate, Math.max(this.renderTick, s.tick - RESYNC_TICKS));
     this.showProjectiles();
     this.frames.push({
       tick: s.tick,

@@ -52,6 +52,8 @@ export interface UnitModel {
   flash: number;
   pop: number;
   hovered: boolean;
+  /** How far through its staged ultimate: 0 to 1 until the blow lands, then 1 + seconds since. Null when not in one. */
+  ult: number | null;
   update(unit: Unit, pos: Vec, alive: boolean, dt: number): void;
   dispose(): void;
 }
@@ -64,6 +66,7 @@ export abstract class ModelBase implements UnitModel {
   flash = 0;
   pop = 0;
   hovered = false;
+  ult: number | null = null;
   private readonly tinted: Tinted[] = [];
   private opacity = 1;
 

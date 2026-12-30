@@ -2,13 +2,13 @@ import { AnimationMixer, Group, type AnimationAction, type Mesh, type MeshStanda
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { Vec } from '../../sim/math';
-import { isDisabled, isUntargetable, type Unit } from '../../sim/world';
+import { isUntargetable, riteOf, type Unit } from '../../sim/world';
 import type { ChampionDef } from '../../sim/defs';
 import { modelHeight } from '../theme';
 import { ModelBase, Stride, type ChampionLook } from './models';
 
 type Shot = 'Attack' | 'Cast';
-const CLIPS = ['Idle', 'Run', 'Attack', 'Cast', 'Dash', 'Death'] as const;
+const CLIPS = ['Idle', 'Run', 'Attack', 'Cast', 'Dash', 'Ult', 'Death'] as const;
 type ClipName = (typeof CLIPS)[number];
 
 /** A champion modeled in Blender (art/*.blend) and exported to public/models as glTF. */
@@ -19,6 +19,8 @@ export interface GltfChampionSpec {
   fileHeight: number;
   /** Clip times (seconds, 30 fps) where the blow lands, lined up with the sim's release. */
   release: Record<Shot, number>;
+  /** The same for the Ult clip, if the file has one: it plays through the hold and lands here. */
+  ultRelease?: number;
   /** Speed at which the Run clip's feet match the ground: the champion's base move speed. */
   runSpeed: number;
   /** The material that takes the team color. */
@@ -34,12 +36,13 @@ export const WAYFINDER_MODEL: GltfChampionSpec = {
   teamMaterial: 'Cape',
 };
 
-/** Made in art/exiledblade.blend (tools/blender/exiledblade.py). Its Dash clip plays during Sweeping Blade and Last Breath. */
+/** Made in art/exiledblade.blend (tools/blender/exiledblade.py). Its Dash clip plays during Sweeping Blade, its Ult clip during Last Breath. */
 export const EXILED_BLADE_MODEL: GltfChampionSpec = {
   file: 'exiledblade.glb',
   // The Wayfinder's skeleton proportions; the hat brim rises above this.
   fileHeight: 1.85,
   release: { Attack: 9 / 30, Cast: 9 / 30 },
+  ultRelease: 60 / 30,
   runSpeed: 345,
   teamMaterial: 'Scarf',
 };
@@ -84,8 +87,8 @@ export function loadChampionModel(spec: GltfChampionSpec): Promise<GLTF> {
 /**
  * A champion from its Blender model. Idle and Run blend by speed; Attack and Cast are driven
  * by the windup and cast timers so the blow lands on the sim's release; Dash (if the file
- * has it) holds while dashing or locked in an animation; Death plays once and holds. Until
- * the file loads the champion is simply not drawn.
+ * has it) holds while dashing; Ult follows the renderer's clock (`ult`); Death plays once and
+ * holds. Until the file loads the champion is simply not drawn.
  */
 export class GltfChampionModel extends ModelBase {
   private readonly stride = new Stride();
@@ -97,7 +100,11 @@ export class GltfChampionModel extends ModelBase {
   private runW = 0;
   private dashW = 0;
   private dashT = 0;
+  private ultW = 0;
+  private ultT = 0;
   private deathT: number | null = null;
+  /** Shots fired so far in an artillery channel, to throw the arms up again for each. */
+  private riteShots = 0;
   private disposed = false;
 
   constructor(
@@ -162,6 +169,12 @@ export class GltfChampionModel extends ModelBase {
       this.shot = { clip: 'Cast', t: (1 - unit.cast.remaining / unit.cast.total) * release.Cast, cancelled: false };
     } else if (alive && unit.windup) {
       this.shot = { clip: 'Attack', t: (1 - unit.windup.remaining / unit.windup.total) * release.Attack, cancelled: false };
+    } else if (alive && riteOf(unit)) {
+      // Channeling artillery: he holds the cast's arms-up pose, dipping and rising with each shot.
+      const { fired } = riteOf(unit)!;
+      const t = this.shot?.clip === 'Cast' ? this.shot.t : 0;
+      this.shot = { clip: 'Cast', t: fired > this.riteShots ? release.Cast * 0.45 : Math.min(release.Cast, t + dt * 0.9), cancelled: false };
+      this.riteShots = fired;
     } else if (this.shot && !this.shot.cancelled) {
       // A windup that vanished well before release was cancelled: ease back out instead.
       if (this.shot.t < release[this.shot.clip] * 0.8) this.shot.cancelled = true;
@@ -170,9 +183,10 @@ export class GltfChampionModel extends ModelBase {
       if (clip && this.shot.t >= clip.duration) this.shot = null;
     }
     if (this.shot) this.lastShot = this.shot.clip;
+    if (!riteOf(unit)) this.riteShots = 0;
 
-    // Dash: lunging through a Sweeping Blade, or the Last Breath strike.
-    const dashing = alive && !!a.Dash && (!!unit.dash || (isDisabled(unit) && unit.statuses.some((s) => s.kind === 'busy')));
+    // Dash: lunging through a Sweeping Blade.
+    const dashing = alive && !!a.Dash && !!unit.dash;
     this.dashW = ease(this.dashW, dashing ? 1 : 0, 20);
     this.dashT = dashing ? this.dashT + dt : 0;
 
@@ -181,11 +195,17 @@ export class GltfChampionModel extends ModelBase {
     if (this.shotW < 0.01 && this.shot?.cancelled) this.shot = null;
 
     const moving = alive && !unit.cast && !dashing && this.stride.speed > 40;
+    // Ult: held until the blow lands; the rest of the clip gives way to anything he does next.
+    const land = this.spec.ultRelease ?? 0;
+    const staged = alive && !!a.Ult && this.ult !== null && (this.ult < 1 || !(moving || dashing || unit.cast || unit.windup));
+    if (staged) this.ultT = this.ult! < 1 ? this.ult! * land : land + this.ult! - 1;
+    this.ultW = ease(this.ultW, staged ? 1 : 0, staged ? 32 : 12);
     this.runW = ease(this.runW, moving ? 1 : 0, 10);
     this.deathT = alive ? null : (this.deathT ?? 0) + dt;
 
     const dying = this.deathT !== null ? 1 : 0;
-    const base = (1 - this.shotW) * (1 - this.dashW) * (1 - dying);
+    const free = (1 - this.ultW) * (1 - dying);
+    const base = (1 - this.shotW) * (1 - this.dashW) * free;
     a.Idle?.setEffectiveWeight(base * (1 - this.runW));
     a.Run?.setEffectiveWeight(base * this.runW);
     if (a.Run) a.Run.timeScale = Math.min(1.6, Math.max(0.6, this.stride.speed / this.spec.runSpeed));
@@ -193,12 +213,16 @@ export class GltfChampionModel extends ModelBase {
       const action = a[clip];
       if (!action) continue;
       const mine = this.lastShot === clip;
-      action.setEffectiveWeight(mine ? this.shotW * (1 - this.dashW) * (1 - dying) : 0);
+      action.setEffectiveWeight(mine ? this.shotW * (1 - this.dashW) * free : 0);
       if (mine && this.shot) action.time = Math.min(this.shot.t, action.getClip().duration - 1e-3);
     }
     if (a.Dash) {
-      a.Dash.setEffectiveWeight(this.dashW * (1 - dying));
+      a.Dash.setEffectiveWeight(this.dashW * free);
       a.Dash.time = Math.min(this.dashT, a.Dash.getClip().duration - 1e-3);
+    }
+    if (a.Ult) {
+      a.Ult.setEffectiveWeight(this.ultW * (1 - dying));
+      a.Ult.time = Math.min(this.ultT, a.Ult.getClip().duration - 1e-3);
     }
     if (a.Death) {
       a.Death.setEffectiveWeight(dying);

@@ -8,7 +8,8 @@ scabbard at the left hip.
       --out public/models/exiledblade.glb --blend art/exiledblade.blend
 
 Game spec (src/client/three/gltfChampion.ts): fileHeight 1.85, Attack lands at frame 9, Cast at
-frame 9, runSpeed 345, team material 'Scarf'. Dash holds its last frame while dashing.
+frame 9, runSpeed 345, team material 'Scarf'. Dash holds its last frame while dashing; Ult (Final
+Gale) lands at frame 60.
 
 Positions come from the turnaround sheet (1 px = 2.02 mm at 2576 px wide, ground at y 1030).
 """
@@ -1442,6 +1443,55 @@ D_LOW = mo.pose(None, at_hips=(0, -0.06, -0.17), hips=(24, 0, -8), spine=(8, 0, 
                 leg_L=(0.14, -0.3, 0.1, -4, 0, 12), leg_R=(-0.13, 0.32, 0.17, 34, 30, -16))
 DASH = mo.Timeline([(0, IDLE), (4, mo.pose(D_LOW, at_hips=(0, -0.07, -0.19), hips=(27, 0, -10))), (8, D_LOW), (12, mo.pose(D_LOW, upper_arm_R=arm('R', -60, 30, -20), weapon=(84, 0, 0)), 'e')], lag=LAG)
 
+# Ult: hanging in the air by the target. A downward cut from the right shoulder lands at frame 9, a
+# backhand at 23, a rising cut at 37; then the blade goes up overhead (51), he drops onto one knee
+# (55) and they hit the ground at 60, the sword driven down. The rest is getting up again. The game
+# stretches frames 0 to 60 over the time the target is held, and lifts him itself.
+AIR_L, AIR_R = (0.17, -0.27, 0.46, 18, 0, 16), (-0.17, 0.3, 0.32, 58, 8, -20)
+U0 = mo.pose(None, at_hips=(0, 0.02, 0.0), hips=(-2, 0, -16), spine=(-2, 0, -8), chest=(-6, 0, -16), neck=(0, 0, 4), head=(6, 0, 26),
+             shoulder_L=clav('L', 2, 6), shoulder_R=clav('R', 14, -6),
+             upper_arm_L=arm('L', 44, 34, 20), forearm_L=bend('L', 50), hand_L=bend('L', -20),
+             upper_arm_R=arm('R', 138, 26, -16), forearm_R=bend('R', 46), hand_R=bend('R', 0), weapon=(38, 0, 0),
+             leg_L=AIR_L, leg_R=AIR_R)
+U5 = mo.pose(U0, chest=(-12, 0, -22), spine=(-6, 0, -10), upper_arm_R=arm('R', 162, 20, -14), forearm_R=bend('R', 58), weapon=(24, 0, 0), at_hips=(0, 0.04, 0.02))
+U9 = mo.pose(U0, at_hips=(0, -0.05, -0.02), hips=(14, 0, 4), spine=(8, 0, 6), chest=(14, 0, 10), neck=(-6, 0, -2), head=(-10, 0, -10),
+             shoulder_R=clav('R', 4, 14), upper_arm_R=arm('R', 74, 0, 14), forearm_R=bend('R', 4), weapon=(88, 0, 0),
+             upper_arm_L=arm('L', -24, 42, 0), forearm_L=bend('L', 34), hand_L=bend('L', 0),
+             leg_L=(0.18, -0.24, 0.32, 14, 0, 14), leg_R=(-0.17, 0.36, 0.42, 64, 10, -20))
+U12 = mo.pose(U9, chest=(20, 0, 26), spine=(10, 0, 12), hips=(14, 0, 10), head=(-14, 0, -26), upper_arm_R=arm('R', 26, 0, 58), forearm_R=bend('R', 12), weapon=(92, 0, 0))
+U15 = mo.pose(U12, chest=(14, 0, 28), upper_arm_R=arm('R', 30, 4, 62), forearm_R=bend('R', 26))
+U19 = mo.pose(U0, at_hips=(0, 0.02, 0.0), hips=(4, 0, 18), spine=(2, 0, 14), chest=(2, 0, 28), neck=(0, 0, -8), head=(0, 0, -34),
+              shoulder_R=clav('R', 4, 18), upper_arm_R=arm('R', 74, 0, 74), forearm_R=bend('R', 52), weapon=(70, 0, 0),
+              upper_arm_L=arm('L', 10, 40, 0), forearm_L=bend('L', 40), hand_L=bend('L', -10), leg_L=(0.17, -0.2, 0.44, 24, 0, 14), leg_R=(-0.17, 0.24, 0.28, 52, 8, -20))
+U23 = mo.pose(U19, at_hips=(0, -0.04, 0.0), hips=(8, 0, -4), spine=(4, 0, -4), chest=(6, 0, -8), neck=(-2, 0, 2), head=(-4, 0, 10),
+              shoulder_R=clav('R', 6, 4), upper_arm_R=arm('R', 82, 0, -8), forearm_R=bend('R', 4), weapon=(90, 0, 0),
+              upper_arm_L=arm('L', 50, 40, 10), forearm_L=bend('L', 30))
+U26 = mo.pose(U23, hips=(6, 0, -18), spine=(2, 0, -12), chest=(2, 0, -30), head=(-2, 0, 34), upper_arm_R=arm('R', 80, 0, -72), forearm_R=bend('R', 10), weapon=(92, 0, 0))
+U29 = mo.pose(U26, upper_arm_R=arm('R', 50, 14, -60), forearm_R=bend('R', 20))
+U33 = mo.pose(U0, at_hips=(0, 0.02, -0.05), hips=(10, 0, -20), spine=(8, 0, -10), chest=(14, 0, -24), neck=(-4, 0, 6), head=(-10, 0, 32),
+              shoulder_R=clav('R', 0, -10), upper_arm_R=arm('R', -40, 24, -14), forearm_R=bend('R', 14), weapon=(98, 0, 0),
+              upper_arm_L=arm('L', 60, 24, 20), forearm_L=bend('L', 60), hand_L=bend('L', -20),
+              leg_L=(0.17, -0.3, 0.52, 14, 0, 14), leg_R=(-0.17, 0.26, 0.42, 58, 8, -20))
+U37 = mo.pose(U33, at_hips=(0, -0.04, 0.02), hips=(0, 0, 2), spine=(-2, 0, 2), chest=(-2, 0, 4), neck=(0, 0, 0), head=(0, 0, -4),
+              shoulder_R=clav('R', 6, 12), upper_arm_R=arm('R', 92, 0, 6), forearm_R=bend('R', 2), weapon=(88, 0, 0),
+              upper_arm_L=arm('L', -10, 40, 0), forearm_L=bend('L', 36), leg_L=(0.17, -0.12, 0.26, 40, 0, 14), leg_R=(-0.17, 0.28, 0.3, 60, 10, -20))
+U40 = mo.pose(U37, chest=(-12, 0, 10), spine=(-6, 0, 4), upper_arm_R=arm('R', 158, 8, 14), forearm_R=bend('R', 6), weapon=(76, 0, 0))
+U46 = mo.pose(U40, at_hips=(0, 0.04, 0.03), hips=(-8, 0, 0), spine=(-6, 0, 0), chest=(-14, 0, 0), neck=(4, 0, 0), head=(16, 0, 0),
+              shoulder_R=clav('R', 16, 0), shoulder_L=clav('L', 14, 2), upper_arm_R=arm('R', 164, 16, 8), forearm_R=bend('R', 22), weapon=(62, 0, 0),
+              upper_arm_L=arm('L', 84, 22, 10), forearm_L=bend('L', 24), hand_L=bend('L', -30), leg_L=(0.17, -0.27, 0.5, 20, 0, 14), leg_R=(-0.17, 0.32, 0.44, 62, 10, -20))
+U51 = mo.pose(U46, chest=(-18, 0, 0), spine=(-8, 0, 0), forearm_R=bend('R', 34), weapon=(50, 0, 0), leg_L=(0.17, -0.3, 0.6, 16, 0, 14), leg_R=(-0.17, 0.34, 0.54, 64, 10, -20))
+KNEEL = dict(leg_L=(0.17, -0.27, 0.1, 0, 0, 16), leg_R=(-0.14, 0.27, 0.17, 44, 40, -14))
+U55 = mo.pose(None, at_hips=(0, -0.05, -0.36), hips=(20, 0, 4), spine=(12, 0, 2), chest=(18, 0, 4), neck=(-8, 0, 0), head=(-14, 0, -4),
+              shoulder_L=clav('L', 2, 8), shoulder_R=clav('R', 2, 14),
+              upper_arm_R=arm('R', 78, 0, 14), forearm_R=bend('R', 8), hand_R=bend('R', 0), weapon=(112, 0, 0),
+              upper_arm_L=arm('L', 66, 0, 24), forearm_L=bend('L', 22), hand_L=bend('L', 0), **KNEEL)
+U60 = mo.pose(U55, at_hips=(0, -0.07, -0.45), hips=(26, 0, 4), chest=(24, 0, 4), head=(-20, 0, -4), upper_arm_R=arm('R', 70, 0, 14), weapon=(118, 0, 0), upper_arm_L=arm('L', 40, 10, 20), forearm_L=bend('L', 40))
+U67 = mo.pose(U60, at_hips=(0, -0.06, -0.41), chest=(20, 0, 4), upper_arm_L=arm('L', 10, 30, 6), forearm_L=bend('L', 40))
+U75 = mo.pose(IDLE, at_hips=(0, -0.03, -0.17), hips=(12, 0, -4), spine=(6, 0, 4), chest=(10, 0, 2), upper_arm_R=arm('R', 40, 12, -14), forearm_R=bend('R', 18), weapon=(60, 0, 0),
+              leg_L=(0.16, -0.18, 0.12, -2, 0, 14), leg_R=(-0.145, 0.14, 0.13, 18, 16, -20))
+ULT = mo.Timeline([(0, U0), (5, U5, 'e'), (9, U9), (12, U12), (15, U15, 'e'), (19, U19, 'e'), (23, U23), (26, U26), (29, U29), (33, U33, 'e'), (37, U37), (40, U40),
+                   (46, U46), (51, U51, 'e'), (55, U55), (60, U60, 'e'), (67, U67, 'e'), (75, U75), (84, IDLE, 'e')], lag=LAG_HIT)
+
 # Death: run through, the sword arm drops, the knees fold and he falls forward onto the side.
 IDLE_FK = bd.no_legs(IDLE)
 D0 = mo.merge(IDLE_FK, bd.legs_fk(-10, 14, -4, 6, 12, -6, 6, 8))
@@ -1506,6 +1556,7 @@ ck.bake_clip(rig, 'Run', RUN_N, run_fn, loop=True, velocity=(0, -RUN_SPEED, 0), 
 ck.bake_clip(rig, 'Attack', 24, lambda f: mo.split(ATTACK(f)), chains=cloth())
 ck.bake_clip(rig, 'Cast', 20, lambda f: mo.split(CAST(f)), chains=cloth())
 ck.bake_clip(rig, 'Dash', 12, lambda f: mo.split(DASH(f)), velocity=(0, -9.0, 0), chains=cloth(drag=0.03, stiff=0.01, damp=0.03, flutter=(16.0, 0.4)))
+ck.bake_clip(rig, 'Ult', 84, lambda f: mo.split(ULT(f)), chains=cloth(flutter=(12.0, 0.5)))
 ck.bake_clip(rig, 'Death', 40, lambda f: laid(DEATH(f)), chains=cloth(falling=True), ground=GROUND)
 
 if OPTS['out']:

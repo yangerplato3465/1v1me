@@ -332,7 +332,7 @@ magic damage are treated the same.
 | Q | Arcane Bolt | 1200-range skillshot, 98 damage. On hit, all cooldowns −1.5 s |
 | W | Rune Orb | Wide skillshot that marks the first enemy for 4 s. Your next attack or ability on it detonates for 80; an ability detonation refunds 60 mana plus its cost |
 | E | Phase Step | Blink up to 475, then a homing bolt (80) at the nearest enemy within 750, preferring marked ones |
-| R | Skyline Barrage | 1 s rooted cast, then a map-wide, 320-wide barrage that pierces, 350 to each champion hit (150 to minions) |
+| R | Skyline Barrage | 1 s rooted cast, then a map-wide, 320-wide barrage that pierces, 350 (+110% bonus AD, +120% AP) to each champion hit (150 to minions) |
 
 Prediction covers the blink and your casts. Hits, marks, cooldown refunds, mana refunds
 and passive stacks come from the server.
@@ -355,7 +355,7 @@ cost nothing.
 | Q | Gale Thrust | 0.35 s thrust, 450 long and 80 wide: 100 to each enemy. A hit gives a stack for 6 s; at 2 stacks the next cast throws a 1150-range whirlwind that pierces and knocks up for 0.9 s. Bonus attack speed shortens its 4 s cooldown (to 1.33 s at 111% bonus) and its cast time (to 0.175 s, or 0.28 s for the whirlwind). Cast during Drifting Cut: a 215-radius circle where the dash ends (which knocks up with 2 stacks) |
 | W | Squall Wall | A 320-wide wall 300 in front of him for 4 s (25 s cooldown) that destroys enemy missiles (not turret shots) |
 | E | Drifting Cut | Dash 475 through a targeted enemy minion or champion: 74, +25% per recent dash (up to +100% at 4 stacks, 5 s). The same enemy can't be targeted again for 10 s. 0.5 s cooldown |
-| R | Final Gale | Blink to an airborne enemy champion within 1400, keep it airborne for 1 s more and hit it for 230; fills Flow. 70 s cooldown |
+| R | Final Gale | Blink behind an airborne enemy champion within 1400 (or beside it, to stay out of an enemy turret's range) and hold it in the air for 2 s (LoL: 1 s) while cutting it three times. Neither can act until they land, which deals 200 (+150% bonus AD); if either dies first, there is no damage. Fills Flow. 70 s cooldown |
 
 Airborne units can't move, attack, cast or Flash; whatever they were doing is interrupted.
 E's 475 dash distance is the commonly cited figure; LoL's data doesn't state it.
@@ -377,7 +377,7 @@ suggests. 575 HP (+106), 400 mana (+22), 525 attack range, 340 move speed.
 | Q | Arc Lance | Hold to charge (up to 3 s): the beam grows from 700 to 1450 over 1.5 s while he slows himself by up to 40% and can't attack or cast. Release: rooted 0.53 s, then a 145-wide beam hits everything in the line for 70 (+90% AP). Held too long it fizzles and refunds half its 80 mana. 9 s cooldown, from the release |
 | W | Eye of Ruin | Within 1000: after 0.25 s, a 250-radius blast lands 0.5 s later for 50 (+65% AP) and slows 25% for 2.5 s. The 100-radius center deals ×1.667 and slows 60% (decaying to 25%). 14 s cooldown |
 | E | Static Orb | 1125 range, 1400 speed, 120 wide: 70 (+45% AP) to the first enemy hit, stunned 0.75 s plus 0.17 s per 100 units flown (up to 2.25 s). 13 s cooldown |
-| R | Rite of Ascension | Channel up to 10 s with 4 shots (5/6 at ranks 2/3), each anywhere within 5000: a 200-radius blast 0.63 s later for 170 (+45% AP). Each shot that hits a champion adds 20 (+5% AP) to the later ones. Rooted for the first 1.25 s; moving after that ends it. Ending it without firing refunds half of its 130 s cooldown |
+| R | Rite of Ascension | Channel up to 10 s with 4 shots (5/6 at ranks 2/3), each anywhere within 5000: he turns to the target and a bolt flies from him in a high arc, landing 0.63 s later for 170 (+45% AP). It hits whoever's center is within 200 of where it lands. Each shot that hits a champion adds 20 (+5% AP) to the later ones. Rooted for the first 1.25 s; moving after that ends it. Ending it without firing refunds half of its 130 s cooldown |
 
 Q starts charging on key down in every cast mode and fires on key up (in Normal mode, on a click or a
 second press). During R each press of R (or a left click) fires a shot at the cursor. Stuns stop

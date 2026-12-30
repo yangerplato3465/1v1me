@@ -1,11 +1,12 @@
 // Review sheet for the spell effects: see vfx.html for the query parameters.
 import {
-  ACESFilmicToneMapping, AnimationMixer, Color, DirectionalLight, HemisphereLight, MathUtils, Mesh,
-  MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, WebGLRenderer,
+  ACESFilmicToneMapping, AnimationMixer, Color, DirectionalLight, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, RingGeometry, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Vfx } from '/src/client/three/vfx.ts';
 import { MissileView } from '/src/client/three/missiles.ts';
+import { RITE_CHEST } from '/src/client/three/ults.ts';
 
 const q = new URLSearchParams(location.search);
 const loop = q.get('loop');
@@ -45,8 +46,14 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
+// An artillery shot's landing ring, as the match paints it on the floor.
+const ring = new Mesh(new RingGeometry(197.5, 202.5, 96).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: 0xff5a33, transparent: true, opacity: 0.95 }));
+ring.visible = false;
+scene.add(ring);
+
 const FILE_HEIGHT = { wayfinder: 1.8, exiledblade: 1.85, ascendant: 1.96, veiledfist: 1.94 };
 const HEIGHT = 170;
+const SLUMP = new Quaternion();
 const RADIUS = 65;
 const loader = new GLTFLoader();
 async function champion(id, team) {
@@ -73,7 +80,7 @@ async function champion(id, team) {
     },
     place(p, facing) {
       root.position.set(p.x, 0, p.y);
-      root.rotation.y = Math.atan2(facing.x - p.x, facing.y - p.y);
+      root.rotation.set(0, Math.atan2(facing.x - p.x, facing.y - p.y), 0);
     },
     hide(v) {
       root.visible = !v;
@@ -126,6 +133,8 @@ function scenario(effect, vfx) {
   let state = { ...none };
   let casterState = null;
   let lift = 0;
+  let casterLift = 0;
+  let slump = false;
   let zones = [];
   let walls = [];
   const aim = dirTo(C, T);
@@ -302,6 +311,62 @@ function scenario(effect, vfx) {
         state = { ...none, slowed: marked >= 0 };
       };
       break;
+    case 'barrage': {
+      // Skyline Barrage: the bow is drawn over a second, then the crescent flies through the target.
+      cast.caster = 'wayfinder';
+      cast.target = 'ascendant';
+      step = (t, dt) => {
+        cast.casterClip = ['Cast', t < 1 ? (t * 8) / 30 : 8 / 30 + (t - 1)];
+        vfx.ults.bow(1, C, CHEST, t < 1 ? { k: t, seconds: 1, dir: aim } : null, dt);
+        at(t, 1, () => {
+          vfx.ults.barrageRelease(1, C, aim, CHEST);
+          fly('barrage', C, { x: C.x + aim.x * 5000, y: C.y + aim.y * 5000 }, 2000, 34, 320, () => {});
+        });
+        const reach = Math.hypot(T.x - C.x, T.y - C.y) - RADIUS - 160;
+        at(t, 1 + reach / 2000, () => vfx.ults.barrageHit(T, CHEST, aim));
+        stepMissile(dt);
+      };
+      break;
+    }
+    case 'gale': {
+      // Final Gale: knocked up a moment before, then held for two seconds, cut three times and slammed.
+      cast.caster = 'exiledblade';
+      cast.target = 'wayfinder';
+      cast.casterAt = { x: T.x + aim.x * 120, y: T.y + aim.y * 120 };
+      step = (t, dt) => {
+        at(t, 0.1, () => vfx.gales.start(1, 2, C, cast.casterAt, T, HEIGHT, HEIGHT, 100, 2));
+        const pose = vfx.gales.pose(1);
+        const held = t < 2.1;
+        if (pose) vfx.gales.track(1, cast.casterAt, T, true, held, 2.1 - t);
+        lift = vfx.gales.lift(2) ?? (held ? 100 : 0);
+        casterLift = vfx.gales.lift(1) ?? 0;
+        slump = vfx.gales.slump(2, SLUMP);
+        cast.casterClip = pose ? ['Ult', pose.k < 1 ? pose.k * 2 : 1 + pose.k] : ['Idle', 0];
+        state = { ...none, airborne: held && !pose };
+      };
+      break;
+    }
+    case 'rite':
+      // Rite of Ascension: the channel opens, then shots leave at 0.6 s and 1.3 s and fly 0.627 s each.
+      cast.caster = 'ascendant';
+      cast.target = 'wayfinder';
+      cast.casterClip = ['Cast', 8 / 30];
+      step = (t, dt) => {
+        vfx.ults.channel(1, C, 0, HEIGHT, t < 2.4 ? t + 1e-3 : null, dt);
+        const shots = [];
+        [0.6, 1.3].forEach((from, i) => {
+          at(t, from, () => vfx.ults.riteLaunch(C, HEIGHT * RITE_CHEST, aim));
+          if (t >= from && t < from + 0.627) shots.push({ id: i, from: C, pos: T, h: HEIGHT * RITE_CHEST, k: (t - from) / 0.627, total: 0.627 });
+          at(t, from + 0.627, () => {
+            vfx.ults.riteBurst(T, 200);
+            vfx.arcZap(T, CHEST, 0.7);
+          });
+        });
+        vfx.ults.shots(shots, dt);
+        ring.visible = shots.length > 0;
+        ring.position.set(T.x, 3, T.y);
+      };
+      break;
     case 'stun':
       cast.caster = 'ascendant';
       step = (t, dt) => {
@@ -356,6 +421,7 @@ function scenario(effect, vfx) {
   }
   return {
     cast,
+    effect,
     step(t, dt) {
       step(t, dt);
       vfx.unit(2, T, lift, HEIGHT, RADIUS, state, dt);
@@ -366,6 +432,12 @@ function scenario(effect, vfx) {
     },
     get lift() {
       return lift;
+    },
+    get casterLift() {
+      return casterLift;
+    },
+    get slump() {
+      return slump;
     },
     dispose() {
       missile?.dispose();
@@ -387,6 +459,7 @@ function place(zoom, look) {
 }
 
 function stage(sc) {
+  if (sc.effect !== 'rite') ring.visible = false;
   for (const m of Object.values(models)) m.hide(true);
   const caster = models[sc.cast.caster];
   const target = models[sc.cast.target];
@@ -395,6 +468,12 @@ function stage(sc) {
   caster.place(sc.cast.casterAt ?? C, T);
   target.place(T, sc.cast.casterAt ?? C);
   target.root.position.y = sc.lift;
+  caster.root.position.y = sc.casterLift;
+  if (sc.slump) {
+    target.root.quaternion.premultiply(SLUMP);
+    const mid = new Vector3(0, HEIGHT * 0.5, 0);
+    target.root.position.add(mid).sub(mid.clone().applyQuaternion(SLUMP));
+  }
   caster.pose(...sc.cast.casterClip);
   target.pose(...sc.cast.targetClip);
 }

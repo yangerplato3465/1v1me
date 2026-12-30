@@ -156,6 +156,27 @@ describe('Arcane Ascendant: Rite of Ascension', () => {
     expect(riteOf(me)).toBeNull();
   });
 
+  it('hits only within its radius of the center of a unit, not of its edge', () => {
+    const hitAt = (offset: number) => {
+      const { world, me, foes } = setup([{ x: 4000, y: 750 }]);
+      cast(world, me, 'R', foes[0].pos);
+      run(world, R.firstShotDelay + 0.02);
+      cast(world, me, 'R', { x: 4000 - offset, y: 750 });
+      return damageTo(run(world, R.delay + 0.05), foes[0]).length;
+    };
+    expect(hitAt(R.radius - 5)).toBe(1);
+    expect(hitAt(R.radius + 5)).toBe(0);
+  });
+
+  it('flies each shot from him to its target, turning him to face it', () => {
+    const { world, me } = setup([]);
+    cast(world, me, 'R', { x: 3000, y: 750 });
+    run(world, R.firstShotDelay + 0.02);
+    cast(world, me, 'R', { x: 1000, y: 1250 });
+    expect(world.zones[0]).toMatchObject({ kind: 'rite', from: { x: 1000, y: 750 }, pos: { x: 1000, y: 1250 }, total: R.delay });
+    expect(me.facing).toBeCloseTo(Math.PI / 2);
+  });
+
   it('roots at first, ends on moving after that, and refunds half the cooldown if unused', () => {
     const { world, me } = setup([]);
     cast(world, me, 'R', { x: 3000, y: 750 });

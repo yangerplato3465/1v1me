@@ -16,12 +16,15 @@ import { Renderer } from './client/renderer';
 import type { Lobby, Session } from './client/session';
 import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
 import { LANE_Y, WORLD_SIZE } from './sim/defs';
-import { isChampion } from './sim/world';
+import { isChampion, riteOf } from './sim/world';
 import { MenuStage } from './client/three/showcase';
 import { sfx } from './client/sfx';
 import { COLORS } from './client/theme';
 import { PLAYABLE } from './sim/defs';
 import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
+
+/** How much wider the view is while you channel artillery. */
+const CHANNEL_VIEW = 1.25;
 
 type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
 
@@ -140,6 +143,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       if (settings.cameraLockMode === 'perSide') camera.setSideOffset({ x: player.team === 'blue' ? 1 : -1, y: 0 });
       camera.centerOn(session.renderPos(player));
     }
+    // Channeling artillery pulls the view back, to see more of what's in range.
+    camera.widenTo(player && riteOf(player) ? CHANNEL_VIEW : 1, dt);
     const follow = player && (camera.locked || controls.followHeld) ? session.renderPos(player) : null;
     camera.update(dt, follow, { mouse: controls.mouse, mouseInWindow: controls.mouseInWindow, keys: controls.arrowPan, drag: controls.takeDrag() });
     renderer.render(

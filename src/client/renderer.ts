@@ -5,10 +5,13 @@ import {
   Color,
   DirectionalLight,
   Fog,
+  Group,
   HemisphereLight,
   PCFShadowMap,
+  Quaternion,
   Scene,
   Vector2,
+  Vector3,
   type WebGLRenderer,
 } from 'three';
 import { MISSILE_HEIGHT, atRank } from '../sim/defs';
@@ -17,6 +20,7 @@ import {
   chargedRange,
   chargingOf,
   isAirborne,
+  lastBreathOf,
   isChampion,
   isStunned,
   recastOf,
@@ -41,6 +45,7 @@ import { ARCANE_COLOR, FLUX_GOLD, MARK_COLOR, ULT_COLOR, MissileView, type Missi
 import { ChampionModel, MinionModel, TurretModel, championLook, shadowLook, type UnitModel } from './three/models';
 import { GLTF_CHAMPIONS, GltfChampionModel, loadChampionModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
+import { RITE_CHEST } from './three/ults';
 import { Vfx, type UnitFxState } from './three/vfx';
 import { COLORS, FONT, SUMMONER_COLORS, modelHeight, teamColor, teamLight } from './theme';
 
@@ -54,10 +59,20 @@ const FLOAT_SECONDS = 0.9;
 const BLINK_TRAIL_SECONDS = 0.35;
 const SHADOW_COLOR = 0x2a1740;
 const DEATH_MARK_COLOR = 0xff2e4d;
+/** Where an artillery shot will land: a thin ring, blue for your side's and red for theirs, as in LoL. */
+const RITE_FRIENDLY = 0x59c8ff;
+const RITE_HOSTILE = 0xff5a33;
+/** Seconds the ring showing an artillery channel's reach takes to run out to full range. */
+const RITE_REACH_SECONDS = 1;
+/** Skyline Barrage flies low, so its burning edge is where it hits. */
+const BARRAGE_HEIGHT = 34;
 const SLASH_SECONDS = 0.3;
 const WIND_COLOR = 0xcfe8ff;
 /** How high a knocked-up unit rises at the top of its arc, in world units. */
 const AIRBORNE_LIFT = 120;
+/** Scratch space for tipping a unit held in Last Breath. */
+const SLUMP = new Quaternion();
+const MIDDLE = new Vector3();
 /** Enemy turret range shows up when you come this close to it. */
 const TURRET_RING_NOTICE = 450;
 /** Auto-attacks and bolts fly at about chest height. */
@@ -79,7 +94,7 @@ const FIZZLE_COLORS: Partial<Record<MissileLook, number>> = {
 
 /** Spells that leave the hands with a flash, by champion and slot. */
 const MUZZLES: Record<string, Partial<Record<string, { color: number; scale: number }>>> = {
-  wayfinder: { Q: { color: 0xffbf3f, scale: 1 }, W: { color: FLUX_GOLD, scale: 1.1 }, R: { color: ULT_COLOR, scale: 1.7 } },
+  wayfinder: { Q: { color: 0xffbf3f, scale: 1 }, W: { color: FLUX_GOLD, scale: 1.1 } },
   ascendant: { E: { color: ARCANE_COLOR, scale: 1 } },
 };
 
@@ -165,6 +180,8 @@ export class Renderer {
   private readonly vfx = new Vfx();
   private readonly bufferSize = new Vector2();
   private readonly models = new Map<number, UnitModel>();
+  /** How high off the ground each unit was drawn last. */
+  private readonly lifts = new Map<number, number>();
   private readonly shadowModels = new Map<number, ChampionModel>();
   private readonly missiles = new Map<number, MissileView>();
   private readonly missilesSeen = new Map<number, MissileSeen>();
@@ -179,6 +196,8 @@ export class Renderer {
   private blinks: BlinkTrail[] = [];
   private slashes: SlashRing[] = [];
   private floats: FloatingText[] = [];
+  /** Seconds each channeling unit has been at it, smoothed between sim ticks. */
+  private readonly channeling = new Map<number, number>();
 
   constructor(
     private readonly gl: WebGLRenderer,
@@ -211,6 +230,17 @@ export class Renderer {
 
     this.map = buildMap(gl.capabilities.getMaxAnisotropy());
     this.scene.add(this.map.root, this.painter.mesh, this.vfx.root);
+    const warm = new Group().add(this.vfx.ults.warmUp(), this.vfx.gales.warmUp());
+    this.scene.add(warm);
+    warm.traverse((o) => (o.frustumCulled = false));
+    gl.compile(this.scene, this.camera.three);
+    // Compiled isn't enough: the graphics card finishes the job on the first real draw.
+    gl.render(this.scene, this.camera.three);
+    warm.removeFromParent();
+    this.vfx.gales.onCut = (victim) => {
+      const model = this.models.get(victim);
+      if (model) model.flash = 0.8;
+    };
     this.bars.sortableChildren = true;
     overlay.addChild(this.bars, this.air, this.texts);
   }
@@ -305,8 +335,9 @@ export class Renderer {
         break;
       }
       case 'zoneBurst':
-        // Eye of Destruction's sweet spot is two-fifths of its radius.
-        this.vfx.eyeBurst(ev.pos, ev.radius, ev.kind === 'eye' ? ev.radius * 0.4 : ev.radius * 0.3);
+        // Eye of Ruin's sweet spot is two-fifths of its radius.
+        if (ev.kind === 'rite') this.vfx.ults.riteBurst(ev.pos, ev.radius);
+        else this.vfx.eyeBurst(ev.pos, ev.radius, ev.radius * 0.4);
         break;
       case 'stunned': {
         const u = this.world.units.get(ev.unitId);
@@ -327,7 +358,8 @@ export class Renderer {
       }
       case 'knockup': {
         const u = this.world.units.get(ev.unitId);
-        if (u && isChampion(u)) this.float(t().floats.airborne, u.pos, WIND_COLOR, 22);
+        // Last Breath holding someone who is already up needs no second notice.
+        if (u && isChampion(u) && this.vfx.gales.lift(u.id) === null) this.float(t().floats.airborne, u.pos, WIND_COLOR, 22);
         break;
       }
       case 'blocked':
@@ -342,9 +374,9 @@ export class Renderer {
         break;
       }
       case 'lastBreath': {
-        this.blinks.push({ from: ev.from, to: ev.to, color: WIND_COLOR, age: 0 });
-        this.sparks.push({ pos: ev.to, color: ULT_COLOR, age: 0 });
-        this.slashes.push({ pos: ev.to, radius: 160, color: ULT_COLOR, age: 0 });
+        const u = this.world.units.get(ev.unitId);
+        const foe = this.world.units.get(ev.targetId);
+        if (u && foe) this.vfx.gales.start(u.id, foe.id, ev.from, ev.to, { ...foe.pos }, modelHeight(u.def), modelHeight(foe.def), this.lifts.get(foe.id) ?? 0, ev.seconds);
         break;
       }
       case 'levelUp': {
@@ -375,6 +407,9 @@ export class Renderer {
         if (model) model.pop = Math.max(model.pop, 0.5);
         const u = this.world.units.get(ev.unitId);
         const muzzle = u && MUZZLES[u.def.id]?.[ev.slot];
+        if (u && isBarrage(u, ev.slot)) this.vfx.ults.barrageRelease(u.id, ev.pos, ev.dir, modelHeight(u.def) * 0.55);
+        // Each artillery shot leaves his chest.
+        if (u && u.def.abilities[ev.slot]?.kind === 'rite') this.vfx.ults.riteLaunch(ev.pos, modelHeight(u.def) * RITE_CHEST, ev.dir);
         if (u && muzzle) this.vfx.muzzle(ev.pos, ev.dir, modelHeight(u.def) * 0.55, muzzle.color, muzzle.scale);
         break;
       }
@@ -451,8 +486,16 @@ export class Renderer {
       if (shieldOf(u) > 0) g.disc(p, u.def.radius + 4, SUMMONER_COLORS.barrier, 0.15).ring(p, u.def.radius + 4, 6, SUMMONER_COLORS.barrier, 0.85);
       if (u.statuses.some((st) => st.kind === 'tempestMark')) g.ring(p, u.def.radius + 8, 5, KI_COLOR, 0.45);
       if (u.statuses.some((st) => st.kind === 'omnivamp')) g.ring(p, u.def.radius + 10 + pulse * 3, 6, 0xff5a5a, 0.7);
-      // An artillery channel glows at the caster's feet (a charging beam's glow is in 3D).
-      if (riteOf(u)) g.disc(p, u.def.radius + 60, ARCANE_COLOR, 0.15).ring(p, u.def.radius + 60 + pulse * 6, 8, ARCANE_COLOR, 0.9);
+      // An artillery channel: a ring runs out from him to the edge of his reach.
+      const channel = riteOf(u);
+      const artillery = channel && u.def.abilities[channel.slot];
+      if (channel && artillery?.kind === 'rite') {
+        const since = (this.channeling.get(u.id) ?? channel.elapsed) + dt;
+        this.channeling.set(u.id, Math.abs(since - channel.elapsed) > 0.15 ? channel.elapsed : since);
+        const out = Math.min(1, since / RITE_REACH_SECONDS);
+        const color = u.team === player?.team ? RITE_FRIENDLY : RITE_HOSTILE;
+        g.ring(p, u.def.radius + (artillery.range - u.def.radius) * out, 12, color, 0.85 - 0.35 * out);
+      } else this.channeling.delete(u.id);
     }
 
     // Your Echo Strike recast: a tether to the mark it would dash to.
@@ -465,7 +508,18 @@ export class Renderer {
     // Blasts on their way down: both teams see where they will land, filling up until they do.
     for (const z of this.world.zones) this.drawZone(g, z);
     this.vfx.zones(
-      this.world.zones.map((z) => ({ id: z.id, pos: z.pos, radius: z.radius, centerRadius: z.centerRadius, k: 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total) })),
+      this.world.zones.filter((z) => z.kind === 'eye').map((z) => ({ id: z.id, pos: z.pos, radius: z.radius, centerRadius: z.centerRadius, k: 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total) })),
+      dt,
+    );
+
+    // Artillery shots fly from their caster to that spot.
+    this.vfx.ults.shots(
+      this.world.zones
+        .filter((z) => z.kind === 'rite')
+        .map((z) => {
+          const owner = this.world.units.get(z.ownerId);
+          return { id: z.id, from: z.from, pos: z.pos, h: owner ? modelHeight(owner.def) * RITE_CHEST : ATTACK_HEIGHT, k: 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total), total: z.total };
+        }),
       dt,
     );
 
@@ -482,7 +536,8 @@ export class Renderer {
     // Each skillshot's shadow on the floor, as wide as it hits: where it really is, under the
     // glowing missile. Dodge the shadow, not the glow.
     for (const p of this.world.projectiles) {
-      if (p.kind !== 'skillshot') continue;
+      // (The barrage burns so low and so wide that it needs none.)
+      if (p.kind !== 'skillshot' || this.missiles.get(p.id)?.look === 'barrage') continue;
       g.disc(projectilePos(p), p.width / 2, 0x000000, 0.22);
     }
 
@@ -512,7 +567,7 @@ export class Renderer {
         const d = Math.hypot(offset.x, offset.y);
         const at = d > riteAbility.range ? add(pp, scale(offset, riteAbility.range / d)) : mouse;
         const ready = rite!.nextShotIn <= 0;
-        g.disc(at, riteAbility.radius, ARCANE_COLOR, ready ? 0.18 : 0.06).ring(at, riteAbility.radius, 6, ARCANE_COLOR, ready ? 0.95 : 0.4);
+        g.disc(at, riteAbility.radius, RITE_FRIENDLY, ready ? 0.12 : 0.04).ring(at, riteAbility.radius, 5, RITE_FRIENDLY, ready ? 0.95 : 0.4);
       } else if (aimed?.kind === 'eye') {
         const offset = sub(mouse, pp);
         const d = Math.hypot(offset.x, offset.y);
@@ -650,7 +705,13 @@ export class Renderer {
   /** A blast's landing spot: an outline, and a fill that grows as it nears. */
   private drawZone(g: GroundPainter, z: Zone): void {
     const k = 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total);
-    const color = z.kind === 'rite' ? ARCANE_COLOR : 0x9fe2ff;
+    if (z.kind === 'rite') {
+      // Just the ring, on the edge of where it hits; the shot coming down is the timer.
+      const color = z.team === this.world.units.get(this.playerId)?.team ? RITE_FRIENDLY : RITE_HOSTILE;
+      g.disc(z.pos, z.radius, color, 0.07).ring(z.pos, z.radius - 3, 7, color, Math.min(1, k * 8));
+      return;
+    }
+    const color = 0x9fe2ff;
     g.disc(z.pos, z.radius * k, color, 0.18).ring(z.pos, z.radius, 5, color, 0.75);
     if (z.centerRadius > 0) g.ring(z.pos, z.centerRadius, 3, color, 0.45);
   }
@@ -661,10 +722,30 @@ export class Renderer {
       model.root.removeFromParent();
       model.dispose();
       this.models.delete(id);
+      this.lifts.delete(id);
       this.unitBars.get(id)?.root.destroy({ children: true });
       this.unitBars.delete(id);
     }
     const myTeam = this.world.units.get(this.playerId)?.team ?? 'blue';
+    const gales = this.vfx.gales;
+    for (const g of gales.running()) {
+      const u = this.world.units.get(g.caster);
+      const foe = this.world.units.get(g.victim);
+      if (!u || !foe) continue;
+      const status = lastBreathOf(u);
+      const air = foe.statuses.find((s) => s.kind === 'airborne');
+      // Online each side's status comes at its own time: go by your own, it's when you can act again.
+      const left = (foe.id === this.playerId ? air : status)?.remaining ?? 0;
+      // It may also run out a moment before the last frames have played, or the landing itself kill.
+      const holds = this.world.isAlive(u) && (g.left < 0.3 || (!!status && this.world.isAlive(foe)));
+      gales.track(g.caster, renderPos(u), renderPos(foe), holds, !!air, left);
+    }
+    // Held by one whose event hasn't been played yet: stay put until it takes over.
+    const waiting = new Set<number>();
+    for (const u of this.world.units.values()) {
+      const held = lastBreathOf(u);
+      if (held && gales.pose(u.id) === null) waiting.add(held.targetId);
+    }
     for (const u of this.world.units.values()) {
       let model = this.models.get(u.id);
       if (!model) {
@@ -685,12 +766,25 @@ export class Renderer {
       const p = renderPos(u);
       const alive = this.world.isAlive(u);
       model.hovered = this.controls.hoverId === u.id;
+      model.ult = gales.pose(u.id)?.k ?? null;
+      model.root.rotation.x = model.root.rotation.z = 0;
       model.update(u, p, alive, dt);
-      // Knocked up: up and back down in an arc over the airborne time.
-      const air = u.statuses.find((st) => st.kind === 'airborne');
-      const lift = air?.kind === 'airborne' && alive ? AIRBORNE_LIFT * Math.sin(Math.PI * Math.min(1, 1 - air.remaining / air.total)) : 0;
+      const lift = gales.lift(u.id) ?? (waiting.has(u.id) ? (this.lifts.get(u.id) ?? 0) : alive ? knockLift(u) : 0);
+      this.lifts.set(u.id, lift);
       model.root.position.y = lift;
-      this.vfx.unit(u.id, p, lift, modelHeight(u.def), u.def.radius, alive ? fxState(u) : null, dt);
+      const height = modelHeight(u.def);
+      if (gales.slump(u.id, SLUMP)) {
+        // Turned about the middle of the body, not the feet.
+        model.root.quaternion.premultiply(SLUMP);
+        const mid = MIDDLE.set(0, height * 0.5, 0);
+        model.root.position.add(mid).sub(mid.clone().applyQuaternion(SLUMP));
+      }
+      const drawing = alive && u.cast && isBarrage(u, u.cast.slot) ? { k: 1 - u.cast.remaining / Math.max(1e-6, u.cast.total), seconds: u.cast.total, dir: u.cast.dir } : null;
+      this.vfx.ults.bow(u.id, p, height * 0.55, drawing, dt);
+      this.vfx.ults.channel(u.id, p, lift, height, (alive && riteOf(u)?.elapsed) || null, dt);
+      const state = alive ? fxState(u) : null;
+      if (state && gales.lift(u.id) !== null) state.airborne = false; // it has its own wind
+      this.vfx.unit(u.id, p, lift, height, u.def.radius, state, dt);
       const head = this.camera.worldToScreen(p, modelHeight(u.def) + BAR_LIFT + lift);
       this.unitBars.get(u.id)!.update(u, alive, head, this.camera.worldToScreen(p));
     }
@@ -716,8 +810,13 @@ export class Renderer {
     // Sonic Wave and Resonating Strike have their own, bigger moments.
     if (ability?.kind === 'sonicWave') return true;
     const radius = this.world.units.get(ev.targetId)?.def.radius ?? 60;
-    if (attacker.def.id === 'wayfinder' && ability?.kind === 'skillshot' && ev.source === 'Q') this.vfx.arcaneHit(ev.pos, chest);
-    else if (attacker.def.id === 'exiledblade') this.vfx.windHit(ev.pos, chest, ev.source === 'R');
+    if (ability && isBarrage(attacker, ev.source)) {
+      const flight = this.world.projectiles.find((p) => p.kind === 'skillshot' && p.ownerId === attacker.id && p.slot === ev.source);
+      const dir = flight?.kind === 'skillshot' ? flight.dir : normalize(sub(ev.pos, attacker.pos));
+      this.vfx.ults.barrageHit(ev.pos, chest, dir);
+    } else if (attacker.def.id === 'wayfinder' && ability?.kind === 'skillshot' && ev.source === 'Q') this.vfx.arcaneHit(ev.pos, chest);
+    else if (ability?.kind === 'lastBreath') return true; // the slam says it
+    else if (attacker.def.id === 'exiledblade') this.vfx.windHit(ev.pos, chest);
     else if (ability?.kind === 'skillshot' && ability.stun) this.vfx.shockHit(ev.pos, chest, radius);
     else if (ability?.kind === 'arcanopulse') this.vfx.arcZap(ev.pos, chest);
     else if (ability?.kind === 'eye' || ability?.kind === 'rite') this.vfx.arcZap(ev.pos, chest, 0.7);
@@ -793,6 +892,7 @@ export class Renderer {
       if (p.kind === 'skillshot') {
         heading = angleOf(p.dir);
         if (view.look === 'orb') height = ATTACK_HEIGHT;
+        else if (view.look === 'barrage') height = BARRAGE_HEIGHT;
       } else {
         const target = this.world.units.get(p.targetId);
         const goal = target ? renderPos(target) : at;
@@ -918,6 +1018,17 @@ export class Renderer {
   }
 }
 
+/** Whether this slot is the Wayfinder's Skyline Barrage, whose bow and missile have effects of their own. */
+function isBarrage(u: Unit, slot: string): boolean {
+  return u.def.id === 'wayfinder' && slot === 'R';
+}
+
+/** Knocked up: up and back down in an arc over the airborne time. */
+function knockLift(u: Unit): number {
+  const air = u.statuses.find((st) => st.kind === 'airborne');
+  return air?.kind === 'airborne' ? AIRBORNE_LIFT * Math.sin(Math.PI * Math.min(1, 1 - air.remaining / air.total)) : 0;
+}
+
 /** What lasting effects a unit is showing. */
 function fxState(u: Unit): UnitFxState {
   let slowed = false, burning = false, exhausted = false, sonicMarked = false, flux = 0;
@@ -950,7 +1061,7 @@ function missileLook(p: Projectile, owner: Unit | undefined): MissileLook {
   if (p.stun) return 'shock';
   if (p.slot === 'W' && owner?.def.id === 'wayfinder') return 'orb';
   if (p.slot === 'Q' && owner?.def.id === 'wayfinder') return 'arcane';
-  if (p.slot === 'R') return 'barrage';
+  if (p.slot === 'R' && owner?.def.id === 'wayfinder') return 'barrage';
   if (owner?.def.id === 'shadeblade' || p.fromShadow) return 'shuriken';
   return 'skillshot';
 }

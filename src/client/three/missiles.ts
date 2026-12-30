@@ -1,7 +1,6 @@
 import {
   AdditiveBlending,
   NormalBlending,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   CapsuleGeometry,
@@ -14,6 +13,7 @@ import {
   TorusGeometry,
 } from 'three';
 import type { Projectile } from '../../sim/world';
+import { BarrageBody } from './barrage';
 
 const geometries = new Map<string, BufferGeometry>();
 function geo(key: string, make: () => BufferGeometry): BufferGeometry {
@@ -189,6 +189,7 @@ export class MissileView {
   private readonly waves: Mesh[] = [];
   /** The whirlwind's layers, each turning at its own speed. */
   private funnels: Mesh[] = [];
+  private readonly barrage: BarrageBody | null = null;
   private age = 0;
 
   constructor(readonly look: MissileLook, p: Projectile, colors: MissileColors) {
@@ -288,9 +289,9 @@ export class MissileView {
         break;
       }
       case 'barrage': {
-        const w = p.kind === 'skillshot' ? p.width : 300;
-        add(geo(`bar-o${w}`, () => new BoxGeometry(220, 50, w * 0.7).translate(-110, 0, 0)), glow(ULT_COLOR, 0.3));
-        add(geo(`bar-i${w}`, () => new BoxGeometry(220, 22, w * 0.25).translate(-110, 0, 0)), glow(0xfff3c4, 0.9));
+        // Skyline Barrage: a burning crescent as wide as it hits.
+        this.barrage = new BarrageBody(p.kind === 'skillshot' ? p.width : 320, p.speed);
+        this.root.add(this.barrage.root);
         break;
       }
       case 'shuriken': {
@@ -373,6 +374,7 @@ export class MissileView {
       }
       else this.spinner.rotation.y += dt * 25;
     }
+    this.barrage?.update(dt, height);
     this.age += dt;
     this.waves.forEach((m, i) => {
       const k = 1 + 0.09 * Math.sin(this.age * 34 - i * 1.3);
@@ -381,6 +383,7 @@ export class MissileView {
   }
 
   dispose(): void {
+    this.barrage?.dispose();
     this.root.removeFromParent();
   }
 }

@@ -126,8 +126,8 @@ export type Status =
   | { kind: 'haste'; amount: number; remaining: number }
   /** Knocked up: can't move, attack or cast; a windup, cast or dash in progress is interrupted. */
   | { kind: 'airborne'; remaining: number; total: number }
-  /** Locked in an ability's animation (Last Breath): can't act, but isn't crowd-controlled. */
-  | { kind: 'busy'; remaining: number }
+  /** In the air with `targetId` (Last Breath), cutting it: can't act until they land, which deals the damage. */
+  | { kind: 'lastBreath'; slot: AbilitySlot; targetId: number; remaining: number; total: number }
   /** Steel Tempest stacks toward the whirlwind. */
   | { kind: 'gatheringStorm'; stacks: number; remaining: number }
   /** Recent Sweeping Blade dashes, each making the next hit harder. */
@@ -271,15 +271,20 @@ export interface WindWall {
   total: number;
 }
 
-/** A blast that lands where it was aimed after a delay (Eye of Destruction, Rite of the Arcane shots). */
+/** A blast that lands where it was aimed after a delay (Eye of Ruin, Rite of Ascension's shots). */
 export interface Zone {
   id: number;
   ownerId: number;
   team: Team;
   slot: AbilitySlot;
   kind: 'eye' | 'rite';
+  /** Where the caster stood: a rite shot flies from here to `pos`, landing as the delay ends. */
+  from: Vec;
   pos: Vec;
-  /** Hits units whose edge is within `radius`; within `centerRadius` (eye) is the sweet spot. */
+  /**
+   * An eye hits units whose edge is within `radius`, with its sweet spot within `centerRadius`.
+   * A rite shot is stricter, as in LoL: the unit's center has to be within `radius`.
+   */
   radius: number;
   centerRadius: number;
   remaining: number;
@@ -396,7 +401,7 @@ export type SimEvent =
   /** A wind wall destroyed a missile here. */
   | { type: 'blocked'; pos: Vec; team: Team }
   | { type: 'flowShield'; unitId: number; amount: number }
-  | { type: 'lastBreath'; unitId: number; targetId: number; from: Vec; to: Vec }
+  | { type: 'lastBreath'; unitId: number; targetId: number; from: Vec; to: Vec; seconds: number }
   /** A charged beam went off along this line. */
   | { type: 'beam'; unitId: number; pos: Vec; dir: Vec; range: number; width: number }
   | { type: 'zoneBurst'; pos: Vec; radius: number; kind: Zone['kind']; team: Team }
@@ -513,10 +518,18 @@ export function shieldOf(u: Unit): number {
 
 const noSummonerCooldowns = (): Record<SummonerSlot, number> => ({ D: 0, F: 0 });
 
+/** How far from the target's edge Last Breath puts its caster. */
+const LAST_BREATH_GAP = 55;
+/** Seconds the target takes to fall if the caster dies holding it up. */
+const LAST_BREATH_DROP = 0.3;
+type LastBreathStatus = Extract<Status, { kind: 'lastBreath' }>;
+/** The Last Breath this unit is performing, if any. */
+export const lastBreathOf = (u: Unit): LastBreathStatus | undefined => u.statuses.find((s): s is LastBreathStatus => s.kind === 'lastBreath');
+
 export const isAirborne = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne');
 
 /** Airborne or locked in an animation: no moving, attacking or casting. */
-export const isDisabled = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne' || s.kind === 'busy' || s.kind === 'stun');
+export const isDisabled = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'airborne' || s.kind === 'lastBreath' || s.kind === 'stun');
 
 export const isStunned = (u: Unit): boolean => u.statuses.some((s) => s.kind === 'stun');
 
@@ -994,7 +1007,9 @@ export class World {
     rite.shotsLeft--;
     rite.fired++;
     rite.nextShotIn = ability.shotInterval;
+    // He turns to face each target as he fires at it.
     const dir = d > 0 ? scale(offset, 1 / d) : fromAngle(u.facing);
+    u.facing = angleOf(dir);
     this.events.push({ type: 'castFired', unitId: u.id, slot: rite.slot, pos: { ...u.pos }, dir, target: pos });
     if (rite.shotsLeft <= 0) this.endRite(u);
     return true;
@@ -1034,6 +1049,7 @@ export class World {
       team: u.team,
       slot,
       kind,
+      from: { ...u.pos },
       pos: { ...pos },
       radius,
       centerRadius,
@@ -1058,7 +1074,7 @@ export class World {
       for (const enemy of [...this.units.values()]) {
         if (enemy.team === z.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
         const d = dist(z.pos, enemy.pos);
-        if (d > z.radius + enemy.def.radius) continue;
+        if (d > z.radius + (z.kind === 'rite' ? 0 : enemy.def.radius)) continue;
         const center = z.centerRadius > 0 && d <= z.centerRadius + enemy.def.radius;
         this.hit(enemy, z.ownerId, center ? z.centerDamage : z.damage, z.slot);
         if (!this.isAlive(enemy)) continue;
@@ -1492,6 +1508,10 @@ export class World {
       if (s.kind === 'charging') this.fizzleCharge(u);
       if (s.kind === 'rite') this.endRite(u);
     }
+    // Last Breath lets go early if its target is gone.
+    const held = lastBreathOf(u);
+    const victim = held && this.units.get(held.targetId);
+    if (held && (!victim || !this.isAlive(victim))) u.statuses = u.statuses.filter((s) => s !== held);
     const expired = u.statuses.filter((s) => s.remaining <= 0);
     u.statuses = u.statuses.filter((s) => s.remaining > 0);
     for (const s of expired) {
@@ -1499,6 +1519,7 @@ export class World {
         this.damage(u, s.sourceId, s.baseDamage + s.pct * s.stored, 'R', true);
         if (!this.isAlive(u)) return;
       }
+      if (s.kind === 'lastBreath' && this.authoritative) this.landLastBreath(u, s.slot, this.units.get(s.targetId)!);
     }
   }
 
@@ -1752,7 +1773,7 @@ export class World {
       pos: { ...from },
       prev: { ...from },
       speed: ability.speed,
-      damage: atRank(ability.damage, u.ranks[slot]) + (ability.adRatio ?? 0) * u.stats.attackDamage + (ability.apRatio ?? 0) * abilityPowerOf(u),
+      damage: atRank(ability.damage, u.ranks[slot]) + (ability.adRatio ?? 0) * u.stats.attackDamage + (ability.bonusAdRatio ?? 0) * bonusAttackDamage(u) + (ability.apRatio ?? 0) * abilityPowerOf(u),
       slot,
       dir,
       width: ability.width,
@@ -2108,21 +2129,44 @@ export class World {
     this.hit(victim, u.id, damage, slot);
   }
 
-  /** Blinks to an airborne enemy champion, holds it in the air, and strikes. */
+  /**
+   * Where Last Breath comes out: on the target's far side, or as near to it as he can stand
+   * out of reach of the enemy turrets.
+   */
+  private behind(u: Unit, victim: Unit): Vec {
+    let away = normalize(sub(victim.pos, u.pos));
+    if (away.x === 0 && away.y === 0) away = fromAngle(u.facing);
+    const turrets = [...this.units.values()].filter((o) => o.team !== u.team && isStructure(o) && this.isAlive(o));
+    const spot = (turn: number) => clampToWorld(add(victim.pos, scale(fromAngle(angleOf(away) + turn), victim.def.radius + LAST_BREATH_GAP)));
+    const safe = (p: Vec) => turrets.every((t) => dist(t.pos, p) > t.def.attackRange + t.def.radius + u.def.radius);
+    for (const turn of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1]) {
+      const p = spot(turn * Math.PI);
+      if (safe(p)) return p;
+    }
+    return spot(0);
+  }
+
+  /** Blinks behind an airborne enemy champion and holds it in the air; the damage comes as they land. */
   private lastBreath(u: Unit, slot: AbilitySlot, ability: LastBreathAbility, targetId: number | null): void {
     const victim = targetId === null ? undefined : this.units.get(targetId);
     if (!victim || !this.isAlive(victim)) return;
     const from = { ...u.pos };
-    let back = normalize(sub(u.pos, victim.pos));
-    if (back.x === 0 && back.y === 0) back = fromAngle(u.facing + Math.PI);
-    u.pos = clampToWorld(add(victim.pos, scale(back, victim.def.radius + 20)));
+    u.pos = this.behind(u, victim);
     u.facing = angleOf(sub(victim.pos, u.pos));
     u.mana = u.stats.maxMana; // full Flow
     u.order = IDLE;
-    u.statuses.push({ kind: 'busy', remaining: ability.suspend });
-    this.events.push({ type: 'lastBreath', unitId: u.id, targetId: victim.id, from, to: { ...u.pos } });
+    u.statuses.push({ kind: 'lastBreath', slot, targetId: victim.id, remaining: ability.suspend, total: ability.suspend });
+    this.events.push({ type: 'lastBreath', unitId: u.id, targetId: victim.id, from, to: { ...u.pos }, seconds: ability.suspend });
     if (!this.authoritative) return;
+    victim.facing = angleOf(sub(u.pos, victim.pos));
     this.knockUp(victim, ability.suspend, u.id);
+  }
+
+  /** The end of Last Breath: both come down, and the target takes the damage. */
+  private landLastBreath(u: Unit, slot: AbilitySlot, victim: Unit): void {
+    const ability = u.def.abilities[slot];
+    if (ability?.kind !== 'lastBreath') return;
+    victim.statuses = victim.statuses.filter((s) => s.kind !== 'airborne');
     this.hit(victim, u.id, atRank(ability.damage, u.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(u), slot);
   }
 
@@ -2451,6 +2495,10 @@ export class World {
     target.windup = null;
     target.cast = null;
     target.dash = null;
+    // Killed during Last Breath: whoever he was holding up drops.
+    const held = lastBreathOf(target);
+    const air = held && this.units.get(held.targetId)?.statuses.find((s) => s.kind === 'airborne');
+    if (air) air.remaining = Math.min(air.remaining, LAST_BREATH_DROP);
     target.statuses = [];
     this.shadows = this.shadows.filter((s) => s.ownerId !== target.id);
     // Mana Surge: each kill takes time off its cooldown.
