@@ -11,7 +11,7 @@ import {
   type RiteAbility,
   type SkillshotAbility,
 } from './defs';
-import { World, chargingOf, isStunned, moveSpeedOf, riteOf, type SimEvent, type Unit } from './world';
+import { mitigate, World, chargingOf, isStunned, moveSpeedOf, riteOf, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 const r1 = (v: Parameters<typeof atRank>[0]) => atRank(v, 1);
@@ -68,7 +68,7 @@ describe('Arcane Ascendant: Arc Lance (charged beam)', () => {
     const before = run(world, Q.castTime - 0.1);
     expect(damageTo(before, foes[0])).toHaveLength(0);
     const events = run(world, 0.2);
-    const expected = r1(Q.damage) + Q.apRatio * ITEM_AP;
+    const expected = mitigate(r1(Q.damage) + Q.apRatio * ITEM_AP, 'magic', foes[0]);
     expect(damageTo(events, foes[0])[0]?.amount).toBeCloseTo(expected);
     expect(damageTo(events, foes[1])[0]?.amount).toBeCloseTo(expected);
     expect(me.cooldowns.Q).toBeGreaterThan(0);
@@ -110,7 +110,7 @@ describe('Arcane Ascendant: Eye of Ruin', () => {
     const early = run(world, W.castTime + W.delay - 0.1);
     expect(damageTo(early, foes[0])).toHaveLength(0);
     const events = run(world, 0.2);
-    const base = r1(W.damage) + W.apRatio * ITEM_AP;
+    const base = mitigate(r1(W.damage) + W.apRatio * ITEM_AP, 'magic', foes[0]);
     expect(damageTo(events, foes[0])[0]?.amount).toBeCloseTo(base * W.centerMultiplier);
     expect(damageTo(events, foes[1])[0]?.amount).toBeCloseTo(base);
     expect(moveSpeedOf(foes[0])).toBeLessThan(moveSpeedOf(foes[1]));
@@ -132,7 +132,7 @@ describe('Arcane Ascendant: Static Orb', () => {
     const farStun = farEvents.find((e) => e.type === 'stunned');
     expect(nearStun?.type === 'stunned' && nearStun.seconds).toBeCloseTo(E.stun!.min + E.stun!.perUnit * (200 - 65 - 60), 1);
     expect(farStun?.type === 'stunned' && farStun.seconds).toBeGreaterThan(2);
-    expect(damageTo(farEvents, far.foes[0])[0]?.amount).toBeCloseTo(r1(E.damage) + E.apRatio! * ITEM_AP);
+    expect(damageTo(farEvents, far.foes[0])[0]?.amount).toBeCloseTo(mitigate(r1(E.damage) + E.apRatio! * ITEM_AP, 'magic', far.foes[0]));
     expect(isStunned(far.foes[0])).toBe(true);
   });
 });
@@ -152,7 +152,7 @@ describe('Arcane Ascendant: Rite of Ascension', () => {
     const base = r1(R.damage) + R.apRatio * ITEM_AP;
     const stack = r1(R.stackDamage) + R.stackApRatio * ITEM_AP;
     expect(hits).toHaveLength(r1(R.shots));
-    hits.forEach((h, i) => expect(h).toBeCloseTo(base + i * stack));
+    hits.forEach((h, i) => expect(h).toBeCloseTo(mitigate(base + i * stack, 'magic', foes[0])));
     expect(riteOf(me)).toBeNull();
   });
 

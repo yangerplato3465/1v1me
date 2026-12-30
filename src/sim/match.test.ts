@@ -86,6 +86,7 @@ describe('win conditions', () => {
     const red = [...match.world.units.values()].find((u) => u.team === 'red' && u.id !== unitId && u.def === WAYFINDER)!;
     red.respawnIn = 0;
     red.hp = 1;
+    red.pos = { x: 4300, y: 750 }; // away from the fountain, which would heal it
     match.world.units.get(unitId)!.pos = { x: red.pos.x - 500, y: red.pos.y };
     match.receive('a', { seq: 1, cmd: { type: 'attack', targetId: red.id } });
     const events: SimEvent[] = [];

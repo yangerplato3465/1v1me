@@ -23,6 +23,8 @@ import {
   XP_FOR_LEVEL,
   XP_SHARE,
   atRank,
+  damageMultiplier,
+  damageTypeOf,
   growthAt,
   FOUNTAIN_RADIUS,
   FOUNTAIN_REGEN,
@@ -51,6 +53,7 @@ import {
   type SummonerSlot,
   type UnitKind,
   type WinReason,
+  type DamageType,
 } from './defs';
 import {
   add,
@@ -88,7 +91,7 @@ export type Order =
 /** Timed effects on a unit. */
 export type Status =
   | { kind: 'attackSpeed'; stacks: number; perStack: number; remaining: number }
-  | { kind: 'mark'; sourceId: number; remaining: number; damage: number; manaRefund: number }
+  | { kind: 'mark'; sourceId: number; remaining: number; damage: number; damageType: DamageType; manaRefund: number }
   /** `decayTo` and `total`: the slow eases from `amount` down to `decayTo` over its duration. */
   | { kind: 'slow'; amount: number; remaining: number; decayTo?: number; total?: number }
   | { kind: 'stun'; remaining: number }
@@ -112,7 +115,7 @@ export type Status =
   /** Kicked away (Dragon's Rage): flies from `from` to `to`, crashing into the kicker's enemies. */
   | { kind: 'kicked'; from: Vec; to: Vec; remaining: number; total: number; sourceId: number; slot: AbilitySlot; damage: number; hitIds: number[] }
   | { kind: 'untargetable'; remaining: number }
-  | { kind: 'deathMark'; sourceId: number; remaining: number; stored: number; pct: number; baseDamage: number }
+  | { kind: 'deathMark'; sourceId: number; remaining: number; stored: number; pct: number; baseDamage: number; damageType: DamageType }
   | { kind: 'executeCooldown'; sourceId: number; remaining: number }
   /** Ignite: true damage every second from its caster. */
   | { kind: 'burn'; sourceId: number; perTick: number; ticksLeft: number; nextTick: number; remaining: number }
@@ -124,6 +127,8 @@ export type Status =
   | { kind: 'shield'; amount: number; remaining: number }
   /** Bonus move speed, as a fraction. */
   | { kind: 'haste'; amount: number; remaining: number }
+  /** A turret's temporary armor and magic resist, after losing a chunk of health. */
+  | { kind: 'bulwark'; amount: number; remaining: number }
   /** Knocked up: can't move, attack or cast; a windup, cast or dash in progress is interrupted. */
   | { kind: 'airborne'; remaining: number; total: number }
   /** In the air with `targetId` (Last Breath), cutting it: can't act until they land, which deals the damage. */
@@ -147,6 +152,8 @@ export interface UnitStats {
   abilityPower: number;
   abilityHaste: number;
   lifeSteal: number;
+  armor: number;
+  magicResist: number;
 }
 
 /** LoL's per-level stat growth. Units without growth (minions, turrets) stay at their base stats. */
@@ -170,6 +177,8 @@ export function statsAt(def: ChampionDef, level: number, itemId: string | null =
     abilityPower: add.abilityPower ?? 0,
     abilityHaste: add.abilityHaste ?? 0,
     lifeSteal: add.lifeSteal ?? 0,
+    armor: grow(def.armor, g?.armor),
+    magicResist: grow(def.magicResist, g?.magicResist),
   };
 }
 
@@ -516,6 +525,19 @@ export function shieldOf(u: Unit): number {
   let total = 0;
   for (const s of u.statuses) if (s.kind === 'shield') total += s.amount;
   return total;
+}
+
+/**
+ * What's left of `amount` after the target's armor (physical) or magic resist (magic). The
+ * dealer's penetration ignores part of it first; only turrets have any, against armor.
+ */
+export function mitigate(amount: number, type: DamageType, target: Unit, dealer?: Unit): number {
+  if (type === 'true') return amount;
+  let resist = type === 'physical' ? target.stats.armor : target.stats.magicResist;
+  for (const s of target.statuses) if (s.kind === 'bulwark') resist += s.amount;
+  // As in LoL, penetration never makes a resistance at or below 0 any lower.
+  if (type === 'physical' && resist > 0) resist *= 1 - (dealer?.def.turret?.armorPenetration ?? 0);
+  return amount * damageMultiplier(resist);
 }
 
 const noSummonerCooldowns = (): Record<SummonerSlot, number> => ({ D: 0, F: 0 });
@@ -1504,7 +1526,7 @@ export class World {
       s.nextTick += IGNITE.duration / IGNITE.ticks;
       s.ticksLeft--;
       if (s.ticksLeft <= 0) s.remaining = 0;
-      if (this.authoritative) this.damage(u, s.sourceId, s.perTick, 'ignite', false);
+      if (this.authoritative) this.damage(u, s.sourceId, s.perTick, 'true', 'ignite', false);
       if (!this.isAlive(u)) return;
     }
     for (const s of u.statuses) if (s.kind !== 'burn') s.remaining -= dt;
@@ -1522,7 +1544,7 @@ export class World {
     u.statuses = u.statuses.filter((s) => s.remaining > 0);
     for (const s of expired) {
       if (s.kind === 'deathMark' && this.authoritative) {
-        this.damage(u, s.sourceId, s.baseDamage + s.pct * s.stored, 'R', true);
+        this.damage(u, s.sourceId, s.baseDamage + s.pct * s.stored, s.damageType, 'R', true);
         if (!this.isAlive(u)) return;
       }
       if (s.kind === 'lastBreath' && this.authoritative) this.landLastBreath(u, s.slot, this.units.get(s.targetId)!);
@@ -1550,6 +1572,7 @@ export class World {
       sourceId: u.id,
       remaining: ability.markDuration,
       stored: 0,
+      damageType: ability.damageType,
       pct: atRank(ability.storedPct, u.ranks.R),
       baseDamage: ability.adRatio * u.stats.attackDamage,
     });
@@ -2373,7 +2396,7 @@ export class World {
     if (source === 'attack' && attacker && !isStructure(target)) this.applyExecutePassive(attacker, target);
     if (source === 'attack' && attacker) this.manaSurge(attacker, target);
     if (source === 'attack' && attacker) this.spendFlurry(attacker);
-    if (amount > 0) this.damage(target, sourceId, amount, source, false);
+    if (amount > 0) this.damage(target, sourceId, amount, ability ? damageTypeOf(ability) : 'physical', source, false);
     if (ctx.castId) this.recordCastHit(ctx.castId, target.id, !!ctx.fromShadow);
 
     // The attacker's own mark detonates on their next attack or ability, except the one that applies marks.
@@ -2381,7 +2404,7 @@ export class World {
     if (markIndex >= 0 && !appliesMark && this.isAlive(target)) {
       const mark = target.statuses[markIndex] as Extract<Status, { kind: 'mark' }>;
       target.statuses.splice(markIndex, 1);
-      this.damage(target, sourceId, mark.damage, source, true);
+      this.damage(target, sourceId, mark.damage, mark.damageType, source, true);
       if (attacker && ability && source !== 'attack') {
         const refund = mark.manaRefund + atRank(ability.manaCost, attacker.ranks[source]);
         attacker.mana = Math.min(attacker.stats.maxMana, attacker.mana + refund);
@@ -2401,6 +2424,7 @@ export class World {
         sourceId,
         remaining: appliesMark.duration,
         damage: atRank(appliesMark.detonateDamage, rank),
+        damageType: appliesMark.damageType,
         manaRefund: appliesMark.abilityManaRefund,
       });
       this.events.push({ type: 'marked', unitId: target.id, sourceId });
@@ -2417,7 +2441,7 @@ export class World {
     target.statuses.push({ kind: 'executeCooldown', sourceId: attacker.id, remaining: passive.perTargetCooldown });
     let pct = 0;
     for (const [from, value] of passive.maxHpPctByLevel) if (attacker.level >= from) pct = value;
-    this.damage(target, attacker.id, target.stats.maxHp * pct, 'attack', false);
+    this.damage(target, attacker.id, target.stats.maxHp * pct, passive.damageType, 'attack', false);
   }
 
   /** Refunds the shared-hit resource once, when the caster and a shadow hit the same enemy with one cast. */
@@ -2449,15 +2473,20 @@ export class World {
     }
   }
 
-  private damage(target: Unit, sourceId: number, amount: number, source: HitSource, detonation: boolean): void {
+  /**
+   * Deals damage in LoL's order: what weakens the dealer (Exhaust), then flat blocks, then the
+   * target's armor or magic resist. Healing from damage and shields use what's left after that.
+   */
+  private damage(target: Unit, sourceId: number, amount: number, type: DamageType, source: HitSource, detonation: boolean): void {
     if (!this.isAlive(target)) return;
     // Exhaust: an exhausted unit deals less damage, except true damage (Ignite).
     const dealer = this.units.get(sourceId);
-    if (dealer && source !== 'ignite') {
+    if (dealer && type !== 'true') {
       for (const s of dealer.statuses) if (s.kind === 'exhausted') amount *= 1 - s.amount;
     }
-    // A death mark repeats a share of everything its owner deals during it (not its own detonation).
-    if (!(detonation && source === 'R')) {
+    // A death mark repeats a share of the physical and magic damage its owner deals during it, as it
+    // was before armor and magic resist (not its own detonation).
+    if (type !== 'true' && !(detonation && source === 'R')) {
       for (const s of target.statuses) if (s.kind === 'deathMark' && s.sourceId === sourceId) s.stored += amount;
     }
     // Full Flow turns into a shield against the first damage from an enemy champion.
@@ -2468,11 +2497,12 @@ export class World {
       target.statuses.push({ kind: 'shield', amount: shield, remaining: flow.shieldDuration });
       this.events.push({ type: 'flowShield', unitId: target.id, amount: shield });
     }
-    // Undaunted (Guardian's Horn): a flat block on each champion attack or ability; a quarter of it on damage over time.
+    // Undaunted (Guardian's Horn): a flat block on each champion attack or ability, except true damage.
     const block = target.item ? ITEMS[target.item]?.block : undefined;
-    if (block && dealer && isChampion(dealer) && dealer.team !== target.team && !detonation) {
-      amount = Math.max(0, amount - block.amount * (source === 'ignite' ? block.dotShare : 1));
+    if (block && type !== 'true' && dealer && isChampion(dealer) && dealer.team !== target.team && !detonation) {
+      amount = Math.max(0, amount - block);
     }
+    amount = mitigate(amount, type, target, dealer);
     // Life steal heals on basic attacks.
     if (dealer && source === 'attack' && dealer.stats.lifeSteal > 0 && this.isAlive(dealer)) {
       dealer.hp = Math.min(dealer.stats.maxHp, dealer.hp + amount * dealer.stats.lifeSteal);
@@ -2491,7 +2521,16 @@ export class World {
       if (s.amount <= 0) s.remaining = 0;
     }
     target.statuses = target.statuses.filter((s) => s.kind !== 'shield' || s.amount > 0);
+    const before = target.hp;
     target.hp = Math.max(0, target.hp - left);
+    // Bulwark: a turret toughens up for a while each time it loses a chunk of health.
+    const bulwark = target.def.turret?.bulwark;
+    if (bulwark) {
+      for (const share of bulwark.thresholds) {
+        const at = share * target.stats.maxHp;
+        if (before > at && target.hp <= at) target.statuses.push({ kind: 'bulwark', amount: bulwark.resist, remaining: bulwark.seconds });
+      }
+    }
     this.events.push({ type: 'damage', targetId: target.id, sourceId, amount, source, detonation, pos: { ...target.pos } });
     if (target.hp > 0) return;
     const kind = kindOf(target);

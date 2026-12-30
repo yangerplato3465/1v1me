@@ -172,7 +172,8 @@ outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the 
   that hits a champion makes later shots stronger (+50% each, up to +150%). This wears off
   5 s after its last champion shot, and switching targets doesn't reset it. Only basic
   attacks damage it, and melee champions deal 20% more. Skillshots fly past it, and units
-  walk around it.
+  walk around it. It has 60 armor and magic resist, and its shots ignore 30% of armor (see
+  "Armor and magic resist").
 - **Last hits.** Gold goes to whoever lands the killing blow (20 / 14 / 50 per minion, 300
   per champion, 50 per turret). The HUD shows your CS and gold. There is no shop; gold only keeps score.
 - **Fountain.** Standing in your own fountain heals 10% of max health and mana per second.
@@ -199,8 +200,8 @@ outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the 
 - **Sources.** These numbers are from the official LoL wiki pages for minions, the three
   minion types and turrets, plus coverage of patch 26.10.
 - **Not modeled yet:** minion upgrades every 90 s (the wiki gives only start and end
-  values), turret damage growth, plating, the 80% damage reduction when no enemy minions
-  are near, armor and magic resist, the first wave ignoring champions, minions aggroing
+  values), turret damage growth, plating gold, the 80% damage reduction when no enemy minions
+  are near, the first wave ignoring champions, minions aggroing
   on a champion who blocks their path, unit collision between champions and minions
   (champions walk through them), experience and levels, inner turrets, inhibitor and
   nexus, recall, and the fountain laser.
@@ -282,7 +283,7 @@ starting gold.
 | Guardian's Blade | +30 AD, +150 health, +15 ability haste | none |
 | Guardian's Hammer | +25 AD, +150 health, +5% life steal | none |
 | Guardian's Orb | +50 AP, +150 health | Recovery: 10 mana per 5 s; champions without mana get 15 health per 5 s instead |
-| Guardian's Horn | +150 health | Recovery: 20 health per 5 s. Undaunted: blocks 15 damage from each champion attack or ability (25% of that against damage over time) |
+| Guardian's Horn | +150 health | Recovery: 20 health per 5 s. Undaunted: blocks 15 damage from each champion attack or ability, before armor and magic resist (not from true damage, so not from Ignite) |
 
 - **Health** is added to current health as well as max, as buying it in LoL would.
 - **Ability haste** shortens cooldowns, LoL's way: cooldown × 100 / (100 + haste).
@@ -294,6 +295,39 @@ starting gold.
   only from the item, so a mage without the Orb has 0 AP.
 - The practice bot buys its champion's suggested item: the Blade for Wayfinder, the Hammer for
   Exiled Blade and Veiled Fist, and the Orb for Arcane Ascendant.
+
+## Armor and magic resist
+
+League's rules and live values (patch 26.24); sources are in `reports/Armor and magic resist.md`.
+Every attack and ability deals one damage type. Armor reduces **physical** damage, magic resist
+reduces **magic** damage, and nothing reduces **true** damage (Ignite). What gets through is
+`100 / (100 + resist)`, so 100 armor halves physical damage and each point is worth 1% more
+effective health.
+
+| | Armor | per level | at 6 | at 18 | Magic resist | per level | at 6 | at 18 |
+|---|---|---|---|---|---|---|---|---|
+| Wayfinder (Ezreal) | 24 | +4.2 | 41 | 95 | 33 | +1.1 | 37 | 52 |
+| Exiled Blade (Yasuo) | 32 | +4.6 | 50 | 110 | 32 | +2.05 | 40 | 67 |
+| Arcane Ascendant (Xerath) | 22 | +4.7 | 41 | 102 | 30 | +1.3 | 35 | 52 |
+| Veiled Fist (Lee Sin) | 36 | +4.5 | 54 | 113 | 32 | +2.05 | 40 | 67 |
+| Shadeblade (Zed) | 32 | +4.7 | 51 | 112 | 29 | +2.05 | 37 | 64 |
+| Minions | 0 | | | | 0 | | | |
+| Outer turret | 60 | | | | 60 | | | |
+
+- **Growth** follows the same curve as every other stat, so later levels give more.
+- **Damage types.** Basic attacks, minions and turrets: physical. Wayfinder: Q physical, the
+  rest magic. Exiled Blade: E magic, the rest physical. Arcane Ascendant: all magic. Veiled
+  Fist: E magic, the rest physical. Shadeblade: his passive is magic, the rest physical.
+- **Order.** Exhaust, then Undaunted's block, then armor or magic resist. Life steal, omnivamp
+  and shields work with what is left. Final Mark stores damage as it was before resistances, and
+  its detonation is then reduced by armor.
+- **Turret.** Falling to 90%, 75%, 55% and 30% health each adds 30 armor and magic resist for
+  20 s (Bulwark). From 11:00 it loses 15 of each per minute, down to 0 at 15:00.
+- **Where you see it.** Your armor and magic resist are left of your level. Damage numbers show
+  what is left after them. The damage numbers in this README are before them.
+- **Left out.** Armor and magic penetration for champions, armor reduction, and armor items: no
+  champion here has any. Final Gale's 60% bonus-armor penetration only affects critical strikes,
+  which don't exist here.
 
 ## Summoner spells
 
@@ -333,8 +367,7 @@ level, as in LoL:
 
 The playable champion mirrors **Ezreal's kit** (mechanics and rank-1 numbers from
 the LoL wiki: Ezreal's 60 base AD). Names and visuals are original, since
-Riot's names and art are theirs. There is no armor or magic resist yet, so physical and
-magic damage are treated the same.
+Riot's names and art are theirs.
 
 | Key | Ability | What it does |
 |---|---|---|
@@ -356,7 +389,7 @@ layered bracer on his right. His cape and cowl take the team color.
 
 A melee skirmisher whose kit mirrors **Yasuo's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; Yasuo's 60
 base AD; see `reports/Yasuo stats and ability scaling.md`). Yasuo's doubled critical strike chance, reduced crit damage and R's
-armor penetration are left out, since there are no crits or armor yet. His resource is **Flow** (0–100), which fills as he moves, so his abilities
+armor penetration (crits only) are left out, since there are no crits yet. His resource is **Flow** (0–100), which fills as he moves, so his abilities
 cost nothing.
 
 | Key | Ability | What it does |
@@ -529,4 +562,4 @@ server/       Colyseus server and the DuelRoom
 
 1. Levels and items, so attack speed and damage can reach mid-game values.
 2. Reconnection, and a rematch button on the end screen.
-3. Armor/magic resist and levels or items, then a second champion.
+3. Items beyond the starting one, including armor, magic resist and penetration.

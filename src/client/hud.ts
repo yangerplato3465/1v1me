@@ -75,6 +75,8 @@ export class Hud {
   private readonly bannerNote = label(15, { color: COLORS.text });
   private readonly level = label(20, { bold: true, color: COLORS.gold });
   private readonly points = label(14, { bold: true, color: COLORS.gold });
+  /** Armor and magic resist, left of the level badge. */
+  private readonly resists = label(12, { bold: true });
   /** Health and mana bars with "current / max" and regeneration per second, like LoL's HUD. */
   private readonly hpText = label(12, { bold: true });
   private readonly hpRegen = label(12, { bold: true, color: 0xbfe8c8 });
@@ -91,10 +93,12 @@ export class Hud {
     this.goal.text = t().hud.goal(CS_TO_WIN);
     this.level.anchor.set(0.5);
     this.points.anchor.set(0.5, 1);
+    this.resists.style.align = 'right';
+    this.resists.anchor.set(1, 0.5);
     for (const t of [this.hpText, this.manaText]) t.anchor.set(0.5);
     for (const t of [this.hpRegen, this.manaRegen]) t.anchor.set(1, 0.5);
     this.root.addChild(
-      this.panel, this.info, this.score, this.farm, this.goal, this.level, this.points,
+      this.panel, this.info, this.score, this.farm, this.goal, this.level, this.points, this.resists,
       this.hpText, this.hpRegen, this.manaText, this.manaRegen, this.banner, this.bannerNote,
     );
     const slots = {} as Record<AbilitySlot, SlotLabels>;
@@ -158,6 +162,8 @@ export class Hud {
     }
     this.level.text = String(player.level);
     this.level.position.set(bx0, by0);
+    this.resists.text = `${t().hud.armor} ${Math.round(player.stats.armor)}\n${t().hud.magicResist} ${Math.round(player.stats.magicResist)}`;
+    this.resists.position.set(bx0 - 40, by0);
 
     // Ability slots with a top-down cooldown shade; empty slots are dimmed.
     const rowW = ABILITY_SLOTS.length * SLOT + (ABILITY_SLOTS.length - 1) * SLOT_GAP;

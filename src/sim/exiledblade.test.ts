@@ -14,7 +14,7 @@ import {
   type WindWallAbility,
 } from './defs';
 import { dist } from './math';
-import { World, isAirborne, lastBreathOf, shieldOf, stormStacks, type SimEvent, type Unit } from './world';
+import { mitigate, World, isAirborne, lastBreathOf, shieldOf, stormStacks, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 const r1 = (v: Parameters<typeof atRank>[0]) => atRank(v, 1);
@@ -76,7 +76,7 @@ describe('Exiled Blade: Steel Tempest', () => {
 
     cast(world, me, 'Q', foe.pos);
     let events = run(world, Q.castTime + 0.1);
-    expect(damageTo(events, foe).map((d) => d.amount)).toEqual([Q_DAMAGE]);
+    expect(damageTo(events, foe).map((d) => d.amount)).toEqual([mitigate(Q_DAMAGE, 'physical', foe)]);
     expect(stormStacks(me)).toBe(1);
 
     run(world, Q.cooldown as number);
@@ -137,7 +137,7 @@ describe('Exiled Blade: Sweeping Blade', () => {
     cast(world, me, 'E', a.pos);
     let events = run(world, 1);
     expect(me.pos.x).toBeCloseTo(1000 + E.dashDistance, 0);
-    expect(damageTo(events, a).map((d) => d.amount)).toEqual([r1(E.damage) + E.bonusAdRatio * BONUS_AD]);
+    expect(damageTo(events, a).map((d) => d.amount)).toEqual([mitigate(r1(E.damage) + E.bonusAdRatio * BONUS_AD, 'magic', a)]);
 
     // The same enemy can't be targeted again yet.
     const before = { ...me.pos };
@@ -148,7 +148,7 @@ describe('Exiled Blade: Sweeping Blade', () => {
 
     cast(world, me, 'E', b.pos);
     events = run(world, 1);
-    expect(damageTo(events, b).map((d) => d.amount)).toEqual([r1(E.damage) * (1 + E.stackBonus) + E.bonusAdRatio * BONUS_AD]);
+    expect(damageTo(events, b).map((d) => d.amount)).toEqual([mitigate(r1(E.damage) * (1 + E.stackBonus) + E.bonusAdRatio * BONUS_AD, 'magic', b)]);
   });
 
   it('Steel Tempest during the dash cuts a circle where it ends', () => {
@@ -160,7 +160,7 @@ describe('Exiled Blade: Sweeping Blade', () => {
     cast(world, me, 'Q', foe.pos);
     const events = run(world, 1);
     const qHits = damageTo(events, foe).filter((d) => d.source === 'Q');
-    expect(qHits.map((d) => d.amount)).toEqual([Q_DAMAGE]);
+    expect(qHits.map((d) => d.amount)).toEqual([mitigate(Q_DAMAGE, 'physical', foe)]);
     expect(events.some((e) => e.type === 'slash' && e.radius === Q.dashRadius)).toBe(true);
     expect(stormStacks(me)).toBe(1);
   });
@@ -235,7 +235,7 @@ describe('Exiled Blade: Last Breath', () => {
     expect(foe.cast).toBeNull();
     expect(damageTo(held, foe)).toEqual([]);
     const landing = run(world, 3 * STEP);
-    expect(damageTo(landing, foe).map((d) => d.amount)).toEqual([r1(R.damage) + R.bonusAdRatio * BONUS_AD]);
+    expect(damageTo(landing, foe).map((d) => d.amount)).toEqual([mitigate(r1(R.damage) + R.bonusAdRatio * BONUS_AD, 'physical', foe)]);
     expect(isAirborne(foe)).toBe(false);
     run(world, 0.3);
     expect(me.pos).not.toEqual(mine);

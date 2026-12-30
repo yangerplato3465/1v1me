@@ -114,10 +114,22 @@ export class Lane {
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
     this.thinkIn += THINK_SECONDS;
+    this.decayTurrets();
     for (const u of this.world.units.values()) {
       if (!this.world.isAlive(u) || u.windup) continue; // never change targets mid-windup
       if (isMinion(u)) this.thinkMinion(u);
       else if (isStructure(u)) this.thinkTurret(u);
+    }
+  }
+
+  /** LoL's outer turrets grow frailer: from 11:00 they lose armor and magic resist each minute. */
+  private decayTurrets(): void {
+    for (const u of this.world.units.values()) {
+      const decay = u.def.turret?.resistDecay;
+      if (!decay || this.time < decay.from) continue;
+      const lost = Math.floor((this.time - decay.from) / 60) * decay.perMinute;
+      u.stats.armor = Math.max(0, u.def.armor - lost);
+      u.stats.magicResist = Math.max(0, u.def.magicResist - lost);
     }
   }
 

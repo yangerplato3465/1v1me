@@ -10,7 +10,7 @@ import {
   type ShadowAbility,
   type SkillshotAbility,
 } from './defs';
-import { World, isUntargetable, moveSpeedOf, type SimEvent, type Unit, type WorldOptions } from './world';
+import { mitigate, World, isUntargetable, moveSpeedOf, type SimEvent, type Unit, type WorldOptions } from './world';
 
 const STEP = 1 / TICK_RATE;
 /** Values at rank 1: these units start with every ability at rank 1 (World.addUnit's sandbox default). */
@@ -47,7 +47,7 @@ describe('Shadeblade basics', () => {
     const { world, me, foes } = setup([{ x: 500 + 125 + 130, y: 800 }]);
     world.issue({ type: 'attack', unitId: me.id, targetId: foes[0].id });
     const events = run(world, 0.5);
-    expect(damageTo(events, foes[0]).map((h) => h.amount)).toEqual([SHADEBLADE.attackDamage]);
+    expect(damageTo(events, foes[0]).map((h) => h.amount)).toEqual([mitigate(SHADEBLADE.attackDamage, 'physical', foes[0])]);
     expect(world.projectiles).toHaveLength(0);
 
     cast(world, me, 'E', me.pos);
@@ -62,10 +62,10 @@ describe('Shadeblade basics', () => {
     foe.hp = foe.def.maxHp * 0.4;
     world.issue({ type: 'attack', unitId: me.id, targetId: foe.id });
     const first = damageTo(run(world, 0.5), foe).map((h) => h.amount);
-    expect(first).toEqual([foe.def.maxHp * PASSIVE.maxHpPctByLevel[0][1], SHADEBLADE.attackDamage]);
+    expect(first).toEqual([mitigate(foe.def.maxHp * PASSIVE.maxHpPctByLevel[0][1], 'magic', foe), mitigate(SHADEBLADE.attackDamage, 'physical', foe)]);
 
     const second = damageTo(run(world, 1.6), foe).map((h) => h.amount);
-    expect(second).toEqual([SHADEBLADE.attackDamage]); // passive on cooldown for this target
+    expect(second).toEqual([mitigate(SHADEBLADE.attackDamage, 'physical', foe)]); // passive on cooldown for this target
   });
 });
 
@@ -74,8 +74,8 @@ describe('Shadeblade Q (Night Star)', () => {
     const { world, me, foes } = setup([{ x: 800, y: 800 }, { x: 1100, y: 800 }]);
     cast(world, me, 'Q', { x: 1400, y: 800 });
     const events = run(world, 1);
-    expect(damageTo(events, foes[0]).map((h) => h.amount)).toEqual([r1(Q.damage)]);
-    expect(damageTo(events, foes[1]).map((h) => h.amount)).toEqual([r1(Q.subsequentDamage!)]);
+    expect(damageTo(events, foes[0]).map((h) => h.amount)).toEqual([mitigate(r1(Q.damage), 'physical', foes[0])]);
+    expect(damageTo(events, foes[1]).map((h) => h.amount)).toEqual([mitigate(r1(Q.subsequentDamage!), 'physical', foes[1])]);
   });
 });
 
@@ -90,7 +90,8 @@ describe('Shadeblade W (Echo Shadow)', () => {
     const before = me.mana;
     cast(world, me, 'Q', foes[0].pos);
     const hits = damageTo(run(world, 1), foes[0]);
-    expect(hits.map((h) => h.amount)).toEqual([r1(Q.damage), r1(Q.damage)]); // one shuriken from each
+    const shuriken = mitigate(r1(Q.damage), 'physical', foes[0]);
+    expect(hits.map((h) => h.amount)).toEqual([shuriken, shuriken]); // one from each
     expect(me.mana).toBeCloseTo(before - r1(Q.manaCost) + r1(W.sharedHitRefund) + SHADEBLADE.manaRegen * 1, 3);
   });
 
@@ -121,7 +122,7 @@ describe('Shadeblade E (Umbral Slash)', () => {
     cast(world, me, 'E', me.pos);
     events.push(...world.drainEvents());
 
-    for (const foe of foes) expect(damageTo(events, foe).map((h) => h.amount)).toEqual([r1(E.damage)]);
+    for (const foe of foes) expect(damageTo(events, foe).map((h) => h.amount)).toEqual([mitigate(r1(E.damage), 'physical', foe)]);
     expect(nearMe.statuses.some((s) => s.kind === 'slow')).toBe(false);
     expect(moveSpeedOf(nearShadow)).toBeCloseTo(WAYFINDER.moveSpeed * (1 - r1(E.shadowSlow!.amount)));
     expect(moveSpeedOf(between)).toBeCloseTo(WAYFINDER.moveSpeed * (1 - r1(E.shadowSlow!.enhancedAmount)));
@@ -141,7 +142,7 @@ describe('Shadeblade E (Umbral Slash)', () => {
 });
 
 describe('Shadeblade R (Final Mark)', () => {
-  it('goes untargetable, dashes behind the target, and detonates for 25% of the damage dealt during the mark', () => {
+  it('goes untargetable, dashes behind the target, and detonates for 25% of the damage dealt during the mark, as it was before armor', () => {
     const { world, me, foes } = setup([{ x: 1000, y: 800 }]);
     const foe = foes[0];
     cast(world, me, 'R', foe.pos);
@@ -159,10 +160,11 @@ describe('Shadeblade R (Final Mark)', () => {
     foe.statuses = foe.statuses.filter((s) => s.kind === 'deathMark'); // keep the test about R alone
     world.issue({ type: 'attack', unitId: me.id, targetId: foe.id });
     const rest = damageTo(run(world, R.markDuration), foe);
-    const dealt = rest.filter((h) => !h.detonation).reduce((sum, h) => sum + h.amount, 0);
+    const share = mitigate(1, 'physical', foe);
+    const dealt = rest.filter((h) => !h.detonation).reduce((sum, h) => sum + h.amount / share, 0);
     const detonation = rest.filter((h) => h.detonation);
     expect(dealt).toBeGreaterThan(0);
-    expect(detonation.map((h) => h.amount)).toEqual([expect.closeTo(R.adRatio * SHADEBLADE.attackDamage + r1(R.storedPct) * dealt, 6)]);
+    expect(detonation.map((h) => h.amount)).toEqual([expect.closeTo((R.adRatio * SHADEBLADE.attackDamage + r1(R.storedPct) * dealt) * share, 6)]);
   });
 
   it('needs an enemy within range near the cursor, and its recast swaps back to the shadow', () => {

@@ -15,7 +15,7 @@ import {
   igniteDamage,
   type SummonerId,
 } from './defs';
-import { World, moveSpeedOf, shieldOf, type SimEvent, type Unit } from './world';
+import { mitigate, World, moveSpeedOf, shieldOf, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 
@@ -137,7 +137,7 @@ describe('Exhaust', () => {
     world.issue({ type: 'attack', unitId: foe.id, targetId: me.id });
     const events = run(world, 1.6);
     const hits = damageTo(events, me);
-    expect(hits.find((h) => h.source === 'attack')!.amount).toBeCloseTo(foe.stats.attackDamage * 0.65, 6);
+    expect(hits.find((h) => h.source === 'attack')!.amount).toBeCloseTo(mitigate(foe.stats.attackDamage * 0.65, 'physical', me), 6);
     expect(hits.find((h) => h.source === 'ignite')!.amount).toBe(igniteDamage(START_LEVEL) / 5);
 
     run(world, EXHAUST.duration);
@@ -164,7 +164,7 @@ describe('Heal and Barrier', () => {
     world.issue({ type: 'attack', unitId: foe.id, targetId: me.id });
     run(world, 1.6); // one auto lands on the shield
     expect(me.hp).toBe(me.stats.maxHp);
-    expect(shieldOf(me)).toBeCloseTo(barrierShield(START_LEVEL) - foe.stats.attackDamage, 6);
+    expect(shieldOf(me)).toBeCloseTo(barrierShield(START_LEVEL) - mitigate(foe.stats.attackDamage, 'physical', me), 6);
     run(world, BARRIER.duration);
     expect(shieldOf(me)).toBe(0);
   });

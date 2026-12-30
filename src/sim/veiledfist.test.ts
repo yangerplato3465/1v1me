@@ -12,7 +12,7 @@ import {
   type SonicWaveAbility,
   type TempestAbility,
 } from './defs';
-import { World, attackSpeedOf, isAirborne, moveSpeedOf, recastOf, shieldOf, type SimEvent, type Unit } from './world';
+import { mitigate, World, attackSpeedOf, isAirborne, moveSpeedOf, recastOf, shieldOf, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 const r1 = (v: Parameters<typeof atRank>[0]) => atRank(v, 1);
@@ -52,7 +52,7 @@ describe('Veiled Fist: Echo Strike', () => {
     const energy = me.mana;
     cast(world, me, 'Q', foes[0].pos);
     const first = run(world, 1);
-    const q1 = r1(Q.damage) + Q.bonusAdRatio * BONUS_AD;
+    const q1 = mitigate(r1(Q.damage) + Q.bonusAdRatio * BONUS_AD, 'physical', foes[0]);
     expect(damageTo(first, foes[0])[0]?.amount).toBeCloseTo(q1);
     expect(recastOf(me, 'Q')?.targetId).toBe(foes[0].id);
     // The cooldown runs from the first cast, through the recast window.
@@ -118,7 +118,7 @@ describe('Veiled Fist: Thunder Stomp', () => {
     ]);
     cast(world, me, 'E', me.pos);
     const events = run(world, 0.4);
-    expect(damageTo(events, foes[0])[0]?.amount).toBeCloseTo(r1(E.damage) + E.adRatio * me.stats.attackDamage);
+    expect(damageTo(events, foes[0])[0]?.amount).toBeCloseTo(mitigate(r1(E.damage) + E.adRatio * me.stats.attackDamage, 'magic', foes[0]));
     expect(damageTo(events, foes[1])).toHaveLength(0);
     expect(recastOf(me, 'E')).not.toBeNull();
 
@@ -144,7 +144,7 @@ describe('Veiled Fist: Serpent Kick', () => {
     expect(isAirborne(foes[0])).toBe(true);
     const events = run(world, R.knockTime);
     expect(foes[0].pos.x).toBeCloseTo(1250 + R.knockDistance, -1);
-    const kick = r1(R.damage) + R.bonusAdRatio * BONUS_AD;
+    const kick = mitigate(r1(R.damage) + R.bonusAdRatio * BONUS_AD, 'physical', foes[1]);
     expect(damageTo(events, foes[1])[0]?.amount).toBeCloseTo(kick);
     expect(events.some((e) => e.type === 'knockup' && e.unitId === foes[1].id)).toBe(true);
   });

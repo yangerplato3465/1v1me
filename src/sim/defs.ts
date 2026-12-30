@@ -111,15 +111,27 @@ export interface StatGrowth {
   manaRegen: number;
   attackDamage: number;
   attackSpeed: number;
+  armor: number;
+  magicResist: number;
 }
 
 /** LoL's growth curve: the total gained by level n, for a growth stat of g. */
 export const growthAt = (g: number, level: number): number => g * (level - 1) * (0.7025 + 0.0175 * (level - 1));
 
+/** Armor reduces physical damage and magic resist reduces magic damage; nothing reduces true damage. */
+export type DamageType = 'physical' | 'magic' | 'true';
+
+/**
+ * LoL's armor and magic resist formula, the share of damage that gets through: 100 / (100 + resist),
+ * so each point is worth 1% more effective health. Below 0 it amplifies damage instead, up to double.
+ */
+export const damageMultiplier = (resist: number): number => (resist >= 0 ? 100 / (100 + resist) : 2 - 100 / (100 - resist));
+
 /** A mark left on a unit; the caster's next attack or ability on it detonates it. */
 export interface MarkEffect {
   duration: number;
   detonateDamage: Ranked;
+  damageType: DamageType;
   /** Mana restored when an ability (not an attack) detonates it, on top of that ability's cost. */
   abilityManaRefund: number;
 }
@@ -140,7 +152,11 @@ interface AbilityBase {
   castTime: number;
 }
 
-export interface SkillshotAbility extends AbilityBase {
+interface DamagingAbility extends AbilityBase {
+  damageType: DamageType;
+}
+
+export interface SkillshotAbility extends DamagingAbility {
   kind: 'skillshot';
   /** Passes through minions and only collides with champions. */
   championsOnly?: boolean;
@@ -172,7 +188,7 @@ export interface SkillshotAbility extends AbilityBase {
  * over `chargeTime`. Recasting releases it: the caster stands still for `castTime`, then the
  * beam hits every enemy in the line. Held past `maxHold`, it fizzles and refunds part of the cost.
  */
-export interface ArcanopulseAbility extends AbilityBase {
+export interface ArcanopulseAbility extends DamagingAbility {
   kind: 'arcanopulse';
   minRange: number;
   maxRange: number;
@@ -191,7 +207,7 @@ export interface ArcanopulseAbility extends AbilityBase {
  * A ground-targeted blast that lands after a delay (LoL's Eye of Destruction). Enemies in the
  * center take more damage and a stronger slow, which decays to the outer slow.
  */
-export interface EyeAbility extends AbilityBase {
+export interface EyeAbility extends DamagingAbility {
   kind: 'eye';
   range: number;
   /** Both reach to the target's edge. */
@@ -212,7 +228,7 @@ export interface EyeAbility extends AbilityBase {
  * makes the later ones stronger. Moving after `rootTime` ends it; ending it without firing
  * refunds part of the cooldown.
  */
-export interface RiteAbility extends AbilityBase {
+export interface RiteAbility extends DamagingAbility {
   kind: 'rite';
   range: number;
   shots: Ranked;
@@ -239,7 +255,7 @@ export interface RiteAbility extends AbilityBase {
  * that marks the first enemy hit. Within `markDuration`, recasting dashes to the mark and hits
  * harder the more health it is missing. The cooldown starts with the first cast.
  */
-export interface SonicWaveAbility extends AbilityBase {
+export interface SonicWaveAbility extends DamagingAbility {
   kind: 'sonicWave';
   range: number;
   speed: number;
@@ -279,7 +295,7 @@ export interface SafeguardAbility extends AbilityBase {
  * A stomp around the caster that marks everything it hits (LoL's Tempest / Cripple). Within
  * `recastWindow`, recasting slows every marked enemy within `recastRange`; the slow fades out.
  */
-export interface TempestAbility extends AbilityBase {
+export interface TempestAbility extends DamagingAbility {
   kind: 'tempest';
   radius: number;
   damage: Ranked;
@@ -298,7 +314,7 @@ export interface TempestAbility extends AbilityBase {
  * airborne and flung `knockDistance` over `knockTime`. Enemies it crashes into take the same
  * damage and are knocked up.
  */
-export interface DragonsRageAbility extends AbilityBase {
+export interface DragonsRageAbility extends DamagingAbility {
   kind: 'dragonsRage';
   range: number;
   damage: Ranked;
@@ -315,7 +331,7 @@ export interface BlinkAbility extends AbilityBase {
   /** Maximum teleport distance; aiming further blinks this far in that direction. */
   range: number;
   /** Homing bolt fired on landing at the nearest enemy in range, preferring ones you marked. */
-  bolt?: { range: number; speed: number; damage: Ranked };
+  bolt?: { range: number; speed: number; damage: Ranked; damageType: DamageType };
 }
 
 /**
@@ -332,7 +348,7 @@ export interface ShadowAbility extends AbilityBase {
 }
 
 /** Instant damage in a circle around the caster and each of its shadows; one hit per enemy per cast. */
-export interface AreaAbility extends AbilityBase {
+export interface AreaAbility extends DamagingAbility {
   kind: 'area';
   radius: number;
   damage: Ranked;
@@ -347,7 +363,7 @@ export interface AreaAbility extends AbilityBase {
  * then a mark that detonates for a share of the damage dealt to it meanwhile. A shadow
  * stays at the cast position, and recasting swaps with it, once.
  */
-export interface DeathMarkAbility extends AbilityBase {
+export interface DeathMarkAbility extends DamagingAbility {
   kind: 'deathMark';
   /** Center to target edge. */
   range: number;
@@ -370,7 +386,7 @@ export interface DeathMarkAbility extends AbilityBase {
  * a dash, it cuts a circle around where the dash ends. Bonus attack speed shortens its
  * cooldown and cast time.
  */
-export interface SteelTempestAbility extends AbilityBase {
+export interface SteelTempestAbility extends DamagingAbility {
   kind: 'steelTempest';
   /** Thrust length from the caster's center, and its full width. */
   range: number;
@@ -406,7 +422,7 @@ export interface WindWallAbility extends AbilityBase {
  * makes the next one hit harder for a while; the same enemy can't be dashed through again
  * for a few seconds.
  */
-export interface SweepingBladeAbility extends AbilityBase {
+export interface SweepingBladeAbility extends DamagingAbility {
   kind: 'sweepingBlade';
   /** Center to target edge. */
   range: number;
@@ -429,7 +445,7 @@ export interface SweepingBladeAbility extends AbilityBase {
  * Blinks behind an airborne enemy champion in range and holds it in the air, cutting it; the
  * damage lands as they come down. The caster can't act either, and comes out with full Flow.
  */
-export interface LastBreathAbility extends AbilityBase {
+export interface LastBreathAbility extends DamagingAbility {
   kind: 'lastBreath';
   range: number;
   damage: Ranked;
@@ -457,6 +473,10 @@ export type AbilityDef =
   | TempestAbility
   | DragonsRageAbility;
 
+/** What an ability's hits deal. */
+export const damageTypeOf = (ability: AbilityDef): DamageType =>
+  ability.kind === 'blink' ? (ability.bolt?.damageType ?? 'magic') : 'damageType' in ability ? ability.damageType : 'physical';
+
 /** Each enemy hit by an ability grants a stack of bonus attack speed, refreshing the duration. */
 export interface AbilityHitAttackSpeedPassive {
   kind: 'abilityHitAttackSpeed';
@@ -475,6 +495,7 @@ export interface ExecuteAttackPassive {
   /** [from champion level, fraction of max health] */
   maxHpPctByLevel: [number, number][];
   perTargetCooldown: number;
+  damageType: DamageType;
 }
 
 /**
@@ -533,6 +554,12 @@ export interface TurretRules {
   heatResetSeconds: number;
   /** Damage multiplier on basic attacks from melee champions. */
   meleeChampionDamageTaken: number;
+  /** Share of the target's armor its shots ignore. */
+  armorPenetration: number;
+  /** Bulwark: falling to each of these shares of its health adds `resist` armor and magic resist for `seconds`. */
+  bulwark: { thresholds: readonly number[]; resist: number; seconds: number };
+  /** From this time on it loses armor and magic resist every minute, down to 0. */
+  resistDecay: { from: number; perMinute: number };
 }
 
 /** How a minion's attacks scale against each kind of target. */
@@ -575,6 +602,10 @@ export interface ChampionDef {
   /** Fraction of the attack period spent winding up. Moving during it cancels the attack. */
   windupPct: number;
   attackDamage: number;
+  /** Reduces physical damage taken (see `damageMultiplier`). */
+  armor: number;
+  /** Reduces magic damage taken. */
+  magicResist: number;
   /** The starting item it suggests (and the practice bot buys). */
   starterItem?: string;
   /** 0 = melee (instant hit when the windup completes). */
@@ -611,8 +642,8 @@ export interface StarterItem {
   stats: ItemStats;
   /** Recovery, per 5 s: health, mana, or (Orb) health instead for champions without mana. */
   recovery?: { hp?: number; mana?: number; hpWithoutMana?: number };
-  /** Undaunted: damage blocked from each champion attack or ability; damage over time is blocked at `dotShare`. */
-  block?: { amount: number; dotShare: number };
+  /** Undaunted: damage blocked from each champion attack or ability, before armor and magic resist. Not true damage. */
+  block?: number;
 }
 
 export const STARTER_ITEMS: readonly StarterItem[] = [
@@ -631,13 +662,13 @@ export const STARTER_ITEMS: readonly StarterItem[] = [
     cost: 950,
     stats: { maxHp: 150 },
     recovery: { hp: 20 },
-    block: { amount: 15, dotShare: 0.25 },
+    block: 15,
   },
 ];
 
 export const ITEMS: Record<string, StarterItem> = Object.fromEntries(STARTER_ITEMS.map((i) => [i.id, i]));
 
-/** The original prototype champion: a plain ranged attacker with one skillshot. */
+/** The original prototype champion: a plain ranged attacker with one skillshot, and no resistances. */
 export const MARKSMAN: ChampionDef = {
   id: 'marksman',
   name: 'Marksman',
@@ -652,11 +683,14 @@ export const MARKSMAN: ChampionDef = {
   attackSpeed: 0.75,
   windupPct: 0.2,
   attackDamage: 60,
+  armor: 0,
+  magicResist: 0,
   attackProjectileSpeed: 2000,
   abilities: {
     Q: {
       kind: 'skillshot',
       name: 'Piercing Arrow',
+      damageType: 'physical',
       cooldown: 4,
       manaCost: 40,
       castTime: 0.25,
@@ -672,7 +706,6 @@ export const MARKSMAN: ChampionDef = {
 /**
  * A poke marksman whose kit mirrors Ezreal's mechanics (level 1, rank 1 numbers from the
  * LoL wiki, with 60 AD and no bonus AD/AP). Names are original; Riot's are trademarks.
- * There is no armor/magic resist yet, so physical and magic damage are treated alike.
  */
 export const WAYFINDER: ChampionDef = {
   id: 'wayfinder',
@@ -689,13 +722,16 @@ export const WAYFINDER: ChampionDef = {
   attackSpeed: 0.625,
   windupPct: 0.18839,
   attackDamage: 60, // Ezreal's
+  armor: 24,
+  magicResist: 33,
   attackProjectileSpeed: 2000,
-  growth: { maxHp: 102, maxMana: 70, hpRegen: 0.13, manaRegen: 0.2, attackDamage: 3.75, attackSpeed: 0.025 },
+  growth: { maxHp: 102, maxMana: 70, hpRegen: 0.13, manaRegen: 0.2, attackDamage: 3.75, attackSpeed: 0.025, armor: 4.2, magicResist: 1.1 },
   passive: { kind: 'abilityHitAttackSpeed', name: 'Spell Momentum', perStack: 0.1, maxStacks: 5, duration: 6 },
   abilities: {
     Q: {
       kind: 'skillshot',
       name: 'Arcane Bolt',
+      damageType: 'physical',
       cooldown: [5.5, 5.25, 5, 4.75, 4.5],
       manaCost: [28, 31, 34, 37, 40],
       castTime: 0.25,
@@ -710,6 +746,7 @@ export const WAYFINDER: ChampionDef = {
     W: {
       kind: 'skillshot',
       name: 'Rune Orb',
+      damageType: 'magic',
       cooldown: 8,
       manaCost: 50,
       castTime: 0.25,
@@ -719,7 +756,7 @@ export const WAYFINDER: ChampionDef = {
       damage: 0,
       stopsAtFirstHit: true,
       championsOnly: true,
-      onHit: { mark: { duration: 4, detonateDamage: [80, 135, 190, 245, 300], abilityManaRefund: 60 } },
+      onHit: { mark: { duration: 4, detonateDamage: [80, 135, 190, 245, 300], damageType: 'magic', abilityManaRefund: 60 } },
     },
     E: {
       kind: 'blink',
@@ -728,11 +765,12 @@ export const WAYFINDER: ChampionDef = {
       manaCost: 70,
       castTime: 0.25,
       range: 475,
-      bolt: { range: 750, speed: 2000, damage: [80, 130, 180, 230, 280] },
+      bolt: { range: 750, speed: 2000, damage: [80, 130, 180, 230, 280], damageType: 'magic' },
     },
     R: {
       kind: 'skillshot',
       name: 'Skyline Barrage',
+      damageType: 'magic',
       cooldown: [120, 105, 90],
       manaCost: 100,
       castTime: 1,
@@ -768,8 +806,10 @@ export const SHADEBLADE: ChampionDef = {
   attackSpeed: 0.651,
   windupPct: 0.19759,
   attackDamage: 63, // Zed's
+  armor: 32,
+  magicResist: 29,
   attackProjectileSpeed: 0,
-  growth: { maxHp: 99, maxMana: 0, hpRegen: 0.13, manaRegen: 0, attackDamage: 3.4, attackSpeed: 0.033 },
+  growth: { maxHp: 99, maxMana: 0, hpRegen: 0.13, manaRegen: 0, attackDamage: 3.4, attackSpeed: 0.033, armor: 4.7, magicResist: 2.05 },
   passive: {
     kind: 'executeAttacks',
     name: 'Prey on the Weak',
@@ -781,12 +821,14 @@ export const SHADEBLADE: ChampionDef = {
       [17, 0.1],
     ],
     perTargetCooldown: 10,
+    damageType: 'magic',
   },
   shadowMimics: ['Q', 'E'],
   abilities: {
     Q: {
       kind: 'skillshot',
       name: 'Night Star',
+      damageType: 'physical',
       cooldown: 6,
       manaCost: [75, 70, 65, 60, 55],
       castTime: 0.25,
@@ -811,6 +853,7 @@ export const SHADEBLADE: ChampionDef = {
     E: {
       kind: 'area',
       name: 'Umbral Slash',
+      damageType: 'physical',
       cooldown: [5, 4.5, 4, 3.5, 3],
       manaCost: 40,
       castTime: 0,
@@ -822,6 +865,7 @@ export const SHADEBLADE: ChampionDef = {
     R: {
       kind: 'deathMark',
       name: 'Final Mark',
+      damageType: 'physical',
       cooldown: [120, 110, 100],
       manaCost: 0,
       castTime: 0.6, // untargetable wait before the dash
@@ -859,8 +903,10 @@ export const EXILED_BLADE: ChampionDef = {
   attackSpeed: 0.697,
   windupPct: 0.22,
   attackDamage: 60, // Yasuo's
+  armor: 32,
+  magicResist: 32,
   attackProjectileSpeed: 0,
-  growth: { maxHp: 110, maxMana: 0, hpRegen: 0.18, manaRegen: 0, attackDamage: 2.5, attackSpeed: 0.035 },
+  growth: { maxHp: 110, maxMana: 0, hpRegen: 0.18, manaRegen: 0, attackDamage: 2.5, attackSpeed: 0.035, armor: 4.6, magicResist: 2.05 },
   passive: {
     kind: 'flowShield',
     name: 'Wanderer\'s Resolve',
@@ -876,6 +922,7 @@ export const EXILED_BLADE: ChampionDef = {
     Q: {
       kind: 'steelTempest',
       name: 'Gale Thrust',
+      damageType: 'physical',
       cooldown: 4,
       manaCost: 0,
       castTime: 0.35,
@@ -907,6 +954,7 @@ export const EXILED_BLADE: ChampionDef = {
     E: {
       kind: 'sweepingBlade',
       name: 'Drifting Cut',
+      damageType: 'magic',
       cooldown: [0.5, 0.4, 0.3, 0.2, 0.1],
       manaCost: 0,
       castTime: 0,
@@ -924,6 +972,7 @@ export const EXILED_BLADE: ChampionDef = {
     R: {
       kind: 'lastBreath',
       name: 'Final Gale',
+      damageType: 'physical',
       cooldown: [70, 50, 30],
       manaCost: 0,
       castTime: 0,
@@ -939,13 +988,16 @@ export const EXILED_BLADE: ChampionDef = {
 // Stats at the start of the game, from the LoL wiki (patch 26.x). LoL minions upgrade every
 // 90 s and turret damage grows by the minute; neither is modeled yet.
 
-const minion = (def: Omit<ChampionDef, 'kind' | 'turnRate' | 'maxMana' | 'manaRegen' | 'hpRegen' | 'moveSpeed' | 'abilities'>): ChampionDef => ({
+const minion = (def: Omit<ChampionDef, 'kind' | 'turnRate' | 'maxMana' | 'manaRegen' | 'hpRegen' | 'moveSpeed' | 'armor' | 'magicResist' | 'abilities'>): ChampionDef => ({
   kind: 'minion',
   moveSpeed: 350,
   turnRate: 25,
   maxMana: 0,
   hpRegen: 0,
   manaRegen: 0,
+  // LoL minions start with neither. Only melee minions gain armor (up to 20), from the upgrades that aren't modeled.
+  armor: 0,
+  magicResist: 0,
   abilities: {},
   ...def,
 });
@@ -1020,9 +1072,20 @@ export const OUTER_TURRET: ChampionDef = {
   attackSpeed: 0.833,
   windupPct: 0.15,
   attackDamage: 182,
+  armor: 60,
+  magicResist: 60,
   attackProjectileSpeed: 1200,
   bounty: 50,
-  turret: { heatPerShot: 0.5, maxHeatStacks: 3, heatResetSeconds: 5, meleeChampionDamageTaken: 1.2 },
+  turret: {
+    heatPerShot: 0.5,
+    maxHeatStacks: 3,
+    heatResetSeconds: 5,
+    meleeChampionDamageTaken: 1.2,
+    armorPenetration: 0.3,
+    // LoL: 30 with one enemy champion nearby, up to 50 with five.
+    bulwark: { thresholds: [0.9, 0.75, 0.55, 0.3], resist: 30, seconds: 20 },
+    resistDecay: { from: 11 * 60, perMinute: 15 },
+  },
   abilities: {},
 };
 
@@ -1046,8 +1109,10 @@ export const ARCANE_ASCENDANT: ChampionDef = {
   attackSpeed: 0.658,
   windupPct: 0.2,
   attackDamage: 55,
+  armor: 22,
+  magicResist: 30,
   attackProjectileSpeed: 2000,
-  growth: { maxHp: 106, maxMana: 22, hpRegen: 0.11, manaRegen: 0.16, attackDamage: 3, attackSpeed: 0.0136 },
+  growth: { maxHp: 106, maxMana: 22, hpRegen: 0.11, manaRegen: 0.16, attackDamage: 3, attackSpeed: 0.0136, armor: 4.7, magicResist: 1.3 },
   passive: {
     kind: 'manaSurge',
     name: 'Mana Torrent',
@@ -1060,6 +1125,7 @@ export const ARCANE_ASCENDANT: ChampionDef = {
     Q: {
       kind: 'arcanopulse',
       name: 'Arc Lance',
+      damageType: 'magic',
       cooldown: [9, 8, 7, 6, 5],
       manaCost: [80, 90, 100, 110, 120],
       castTime: 0.528, // standing still after the release, before the beam hits
@@ -1076,6 +1142,7 @@ export const ARCANE_ASCENDANT: ChampionDef = {
     W: {
       kind: 'eye',
       name: 'Eye of Ruin',
+      damageType: 'magic',
       cooldown: [14, 13, 12, 11, 10],
       manaCost: [80, 90, 100, 110, 120],
       castTime: 0.25,
@@ -1094,6 +1161,7 @@ export const ARCANE_ASCENDANT: ChampionDef = {
     E: {
       kind: 'skillshot',
       name: 'Static Orb',
+      damageType: 'magic',
       cooldown: [13, 12.5, 12, 11.5, 11],
       manaCost: [60, 65, 70, 75, 80],
       castTime: 0.25,
@@ -1108,6 +1176,7 @@ export const ARCANE_ASCENDANT: ChampionDef = {
     R: {
       kind: 'rite',
       name: 'Rite of Ascension',
+      damageType: 'magic',
       cooldown: [130, 115, 100],
       manaCost: 100,
       castTime: 0,
@@ -1149,8 +1218,10 @@ export const VEILED_FIST: ChampionDef = {
   attackSpeed: 0.651,
   windupPct: 0.19531,
   attackDamage: 66, // Lee Sin's
+  armor: 36,
+  magicResist: 32,
   attackProjectileSpeed: 0,
-  growth: { maxHp: 108, maxMana: 0, hpRegen: 0.14, manaRegen: 0, attackDamage: 3.4, attackSpeed: 0.03 },
+  growth: { maxHp: 108, maxMana: 0, hpRegen: 0.14, manaRegen: 0, attackDamage: 3.4, attackSpeed: 0.03, armor: 4.5, magicResist: 2.05 },
   passive: {
     kind: 'flurry',
     name: 'Momentum',
@@ -1167,6 +1238,7 @@ export const VEILED_FIST: ChampionDef = {
     Q: {
       kind: 'sonicWave',
       name: 'Echo Strike',
+      damageType: 'physical',
       cooldown: [10, 9, 8, 7, 6],
       manaCost: 50,
       castTime: 0.25,
@@ -1202,6 +1274,7 @@ export const VEILED_FIST: ChampionDef = {
     E: {
       kind: 'tempest',
       name: 'Thunder Stomp',
+      damageType: 'magic',
       cooldown: 8,
       manaCost: 50,
       castTime: 0.25,
@@ -1218,6 +1291,7 @@ export const VEILED_FIST: ChampionDef = {
     R: {
       kind: 'dragonsRage',
       name: 'Serpent Kick',
+      damageType: 'physical',
       cooldown: [110, 85, 60],
       manaCost: 0,
       castTime: 0.25,

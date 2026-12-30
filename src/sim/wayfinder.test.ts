@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_RATE, WAYFINDER, atRank, type AbilityHitAttackSpeedPassive, type BlinkAbility, type SkillshotAbility } from './defs';
-import { World, attackSpeedOf, type SimEvent, type Unit, type WorldOptions } from './world';
+import { mitigate, World, attackSpeedOf, type SimEvent, type Unit, type WorldOptions } from './world';
 
 const STEP = 1 / TICK_RATE;
 /** Values at rank 1: these units start with every ability at rank 1 (World.addUnit's sandbox default). */
@@ -44,7 +44,7 @@ describe('Wayfinder Q (Arcane Bolt)', () => {
     world.issue({ type: 'cast', unitId: me.id, slot: 'Q', target: foes[0].pos });
     const hits = damageTo(run(world, 1), foes[0]);
 
-    expect(hits).toEqual([expect.objectContaining({ source: 'Q', amount: r1(Q.damage) + Q.adRatio! * WAYFINDER.attackDamage, detonation: false })]);
+    expect(hits).toEqual([expect.objectContaining({ source: 'Q', amount: mitigate(r1(Q.damage) + Q.adRatio! * WAYFINDER.attackDamage, 'physical', foes[0]), detonation: false })]);
     expect(me.cooldowns.W).toBeCloseTo(5 - 1 - 1.5, 3);
     expect(me.cooldowns.E).toBeCloseTo(10 - 1 - 1.5, 3);
     expect(me.cooldowns.Q).toBeCloseTo(r1(Q.cooldown) - 1 - 1.5, 3);
@@ -66,8 +66,8 @@ describe('Wayfinder W (Rune Orb)', () => {
     world.issue({ type: 'attack', unitId: me.id, targetId: foes[0].id });
     const hits = damageTo(run(world, 0.8), foes[0]);
     expect(hits.map((h) => [h.amount, h.detonation])).toEqual([
-      [WAYFINDER.attackDamage, false],
-      [r1(MARK.detonateDamage), true],
+      [mitigate(WAYFINDER.attackDamage, 'physical', foes[0]), false],
+      [mitigate(r1(MARK.detonateDamage), 'magic', foes[0]), true],
     ]);
     expect(markOn(foes[0])).toBeUndefined();
     expect(me.mana).toBeCloseTo(manaBefore + WAYFINDER.manaRegen * 0.5, 3); // one 0.5 s regen tick in 0.8 s
@@ -109,7 +109,7 @@ describe('Wayfinder E (Phase Step)', () => {
     expect(events.some((e) => e.type === 'blink')).toBe(true);
 
     const later = [...events, ...run(world, 0.5)];
-    expect(damageTo(later, foes[0])).toEqual([expect.objectContaining({ source: 'E', amount: r1(E.bolt!.damage) })]);
+    expect(damageTo(later, foes[0])).toEqual([expect.objectContaining({ source: 'E', amount: mitigate(r1(E.bolt!.damage), 'magic', foes[0]) })]);
     expect(damageTo(later, foes[1])).toHaveLength(0);
   });
 
@@ -123,13 +123,13 @@ describe('Wayfinder E (Phase Step)', () => {
   it('prefers a marked enemy over a closer one, detonating the mark and refunding mana', () => {
     const { world, me, foes } = setup([{ x: 1250, y: 800 }, { x: 1600, y: 800 }]);
     const [near, marked] = foes;
-    marked.statuses.push({ kind: 'mark', sourceId: me.id, remaining: MARK.duration, damage: r1(MARK.detonateDamage), manaRefund: MARK.abilityManaRefund });
+    marked.statuses.push({ kind: 'mark', sourceId: me.id, remaining: MARK.duration, damage: r1(MARK.detonateDamage), damageType: 'magic', manaRefund: MARK.abilityManaRefund });
     me.mana = 200;
     world.issue({ type: 'cast', unitId: me.id, slot: 'E', target: { x: 2400, y: 800 } });
     const events = run(world, 0.8);
 
     expect(damageTo(events, near)).toHaveLength(0);
-    expect(damageTo(events, marked).map((h) => h.amount)).toEqual([r1(E.bolt!.damage), r1(MARK.detonateDamage)]);
+    expect(damageTo(events, marked).map((h) => h.amount)).toEqual([r1(E.bolt!.damage), r1(MARK.detonateDamage)].map((raw) => mitigate(raw, 'magic', marked)));
     expect(me.mana).toBeCloseTo(200 - r1(E.manaCost) + MARK.abilityManaRefund + r1(E.manaCost) + WAYFINDER.manaRegen * 0.5, 3); // one regen tick
   });
 
@@ -151,7 +151,7 @@ describe('Wayfinder R (Skyline Barrage)', () => {
     expect(me.pos).toEqual({ x: 500, y: 800 });
 
     const events = run(world, 2.5);
-    for (const foe of foes) expect(damageTo(events, foe).map((h) => h.amount)).toEqual([r1(R.damage)]);
+    for (const foe of foes) expect(damageTo(events, foe).map((h) => h.amount)).toEqual([mitigate(r1(R.damage), 'magic', foe)]);
     expect(stacksOf(me)).toBe(2);
   });
 });

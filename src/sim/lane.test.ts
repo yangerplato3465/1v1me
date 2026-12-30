@@ -15,7 +15,7 @@ import {
 } from './defs';
 import { Lane, MINION_ACQUISITION_RANGE, waveComposition, waveInterval } from './lane';
 import { dist } from './math';
-import { CALL_SECONDS, World, isMinion, statsAt, type SimEvent, type Team, type Unit } from './world';
+import { mitigate, CALL_SECONDS, World, isMinion, statsAt, type SimEvent, type Team, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 
@@ -126,7 +126,8 @@ describe('turret', () => {
     diver.hp = 1e6;
     run(6.5);
     const shots = damageTo(events, diver).map((e) => e.amount);
-    expect(shots.slice(0, 5)).toEqual([182, 273, 364, 455, 455]);
+    const shot = (raw: number) => expect.closeTo(mitigate(raw, 'physical', diver, red), 6);
+    expect(shots.slice(0, 5)).toEqual([182, 273, 364, 455, 455].map(shot));
 
     // Walk out, wait the heat off, walk back in: back to base damage.
     diver.pos = { x: red.pos.x - 1500, y: red.pos.y };
@@ -134,7 +135,7 @@ describe('turret', () => {
     const before = damageTo(events, diver).length;
     diver.pos = { x: red.pos.x - 400, y: red.pos.y };
     run(1.5);
-    expect(damageTo(events, diver).map((e) => e.amount)[before]).toBe(182);
+    expect(damageTo(events, diver).map((e) => e.amount)[before]).toEqual(shot(182));
   });
 
   it('picks siege minions first, then melee, then casters, then champions, and keeps its target', () => {
@@ -155,7 +156,7 @@ describe('turret', () => {
   });
 
   it('switches to a champion hurting an allied champion even with a skillshot; minions ignore skillshots', () => {
-    const { world, run, turret } = setup();
+    const { world, run, turret, events } = setup();
     const red = turret('red');
     const at = (dx: number, dy: number) => ({ x: red.pos.x + dx, y: red.pos.y + dy });
     const target = world.addUnit(MELEE_MINION, 'blue', at(-300, 0)); // keeps the turret busy
@@ -170,7 +171,7 @@ describe('turret', () => {
     expect(minion.order).toEqual({ kind: 'attack', targetId: bait.id });
     world.issue({ type: 'cast', unitId: poker.id, slot: 'Q', target: victim.pos });
     run(1);
-    expect(victim.hp).toBeLessThan(victim.def.maxHp - 90); // the bolt landed
+    expect(damageTo(events, victim).some((e) => e.source === 'Q')).toBe(true); // the bolt landed
     expect(red.order).toEqual({ kind: 'attack', targetId: poker.id });
     expect(minion.order).toEqual({ kind: 'attack', targetId: bait.id });
 
@@ -264,7 +265,7 @@ describe('minion damage and aggro', () => {
     const caster = world.addUnit(CASTER_MINION, 'red', { x: 4300, y: 750 });
     const champ = world.addUnit(WAYFINDER, 'blue', { x: 3900, y: 750 });
     run(2);
-    expect(damageTo(events, champ).filter((e) => e.sourceId === caster.id)[0].amount).toBeCloseTo(21 * 0.6);
+    expect(damageTo(events, champ).filter((e) => e.sourceId === caster.id)[0].amount).toBeCloseTo(mitigate(21 * 0.6, 'physical', champ));
 
     const melee = world.addUnit(MELEE_MINION, 'blue', { x: 4250, y: 750 });
     world.removeUnit(champ.id);
@@ -343,7 +344,7 @@ describe('champion abilities on the lane', () => {
     world.issue({ type: 'cast', unitId: me.id, slot: 'R', target: foe.pos });
     run(2);
     expect(damageTo(events, minion).filter((e) => e.source === 'R').map((e) => e.amount)).toEqual([150]);
-    expect(damageTo(events, foe).filter((e) => e.source === 'R').map((e) => e.amount)).toEqual([350]);
+    expect(damageTo(events, foe).filter((e) => e.source === 'R').map((e) => e.amount)).toEqual([mitigate(350, 'magic', foe)]);
   });
 });
 

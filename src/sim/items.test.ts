@@ -11,7 +11,7 @@ import {
   WAYFINDER,
   atRank,
 } from './defs';
-import { World, statsAt, type SimEvent } from './world';
+import { mitigate, World, statsAt, type SimEvent } from './world';
 
 const STEP = 1 / TICK_RATE;
 
@@ -100,8 +100,9 @@ describe("Howling Abyss starting items (the Guardian's items)", () => {
     const a = damageTo(run(world, 1.2), plain.id)[0];
     world.issue({ type: 'attack', unitId: attacker.id, targetId: horned.id });
     const b = damageTo(run(world, 2), horned.id)[0];
-    expect(a).toBeGreaterThan(15);
-    expect(b).toBeCloseTo(a - 15);
+    // The block comes before armor.
+    expect(a).toBeCloseTo(mitigate(attacker.stats.attackDamage, 'physical', plain));
+    expect(b).toBeCloseTo(mitigate(attacker.stats.attackDamage - 15, 'physical', horned));
   });
 
   it("Recovery: the Horn adds 20 health per 5 s; the Orb adds 10 mana per 5 s, or 15 health without mana", () => {

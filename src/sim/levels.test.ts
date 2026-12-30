@@ -12,7 +12,7 @@ import {
   XP_FOR_LEVEL,
   type AbilitySlot,
 } from './defs';
-import { REGEN_TICK_SECONDS, World, attackSpeedOf, canRankUp, type SimEvent, type Unit } from './world';
+import { REGEN_TICK_SECONDS, World, attackSpeedOf, canRankUp, mitigate, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 /** Far enough along to have a point for each basic ability, or a rank 2. */
@@ -115,7 +115,7 @@ describe('skill points (LoL rules)', () => {
     levelUp(world, me, 'Q');
     world.issue({ type: 'cast', unitId: me.id, slot: 'Q', target: foe.pos });
     const hit = run(world, 1).find((e) => e.type === 'damage' && e.targetId === foe.id);
-    expect(hit).toMatchObject({ amount: 45 + 1.3 * me.stats.attackDamage });
+    expect(hit).toMatchObject({ amount: mitigate(45 + 1.3 * me.stats.attackDamage, 'physical', foe) });
     expect(me.cooldowns.Q).toBeCloseTo(5.25 - 1 - 1.5, 3); // rank 2 cooldown, minus 1 s and the on-hit refund
   });
 });

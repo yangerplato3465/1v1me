@@ -66,7 +66,7 @@ export interface Messages {
   hud: {
     goal: (cs: number) => string;
     skillPoints: (n: number) => string;
-    shieldReady: string;
+    shieldReady: string; armor: string; magicResist: string;
     info: (fps: number, hz: number, locked: boolean) => string;
     score: (kills: number, deaths: number) => string;
     farm: (cs: number, max: number, enemy: number, gold: number) => string;
@@ -155,7 +155,7 @@ const en: Messages = {
   hud: {
     goal: (cs) => `Win: first blood · first turret · first to ${cs} CS`,
     skillPoints: (n) => `${n} skill point${n > 1 ? 's' : ''} to spend`,
-    shieldReady: 'shield ready',
+    shieldReady: 'shield ready', armor: 'Armor', magicResist: 'Magic resist',
     info: (fps, hz, locked) => `${fps} fps · sim ${hz} Hz · camera ${locked ? 'locked' : 'free'}`,
     score: (k, d) => `You ${k}  —  ${d} Enemy`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (enemy ${enemy})  ·  ${gold} gold`,
@@ -256,7 +256,7 @@ const zhTW: Messages = {
   hud: {
     goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀`,
     skillPoints: (n) => `${n} 點技能點可用`,
-    shieldReady: '護盾就緒',
+    shieldReady: '護盾就緒', armor: '物理防禦', magicResist: '魔法防禦',
     info: (fps, hz, locked) => `${fps} fps · 模擬 ${hz} Hz · 鏡頭${locked ? '鎖定' : '自由'}`,
     score: (k, d) => `我方 ${k}  —  ${d} 敵方`,
     farm: (cs, max, enemy, gold) => `補刀 ${cs}/${max}（敵方 ${enemy}）  ·  ${gold} 金幣`,
@@ -363,7 +363,7 @@ const ja: Messages = {
   hud: {
     goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS`,
     skillPoints: (n) => `スキルポイント ${n}`,
-    shieldReady: 'シールド準備完了',
+    shieldReady: 'シールド準備完了', armor: '物理防御', magicResist: '魔法防御',
     info: (fps, hz, locked) => `${fps} fps · シム ${hz} Hz · カメラ${locked ? 'ロック' : 'フリー'}`,
     score: (k, d) => `味方 ${k}  —  ${d} 敵`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max}（敵 ${enemy}）  ·  ${gold} ゴールド`,
@@ -470,7 +470,7 @@ const ko: Messages = {
   hud: {
     goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}`,
     skillPoints: (n) => `스킬 포인트 ${n}`,
-    shieldReady: '보호막 준비',
+    shieldReady: '보호막 준비', armor: '방어력', magicResist: '마법 저항력',
     info: (fps, hz, locked) => `${fps} fps · 시뮬 ${hz} Hz · 카메라 ${locked ? '고정' : '자유'}`,
     score: (k, d) => `아군 ${k}  —  ${d} 적`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (적 ${enemy})  ·  ${gold} 골드`,

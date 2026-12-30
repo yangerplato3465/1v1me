@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOT, PracticeBot, type BotOptions } from './bot';
 import { ARCANE_ASCENDANT, EXILED_BLADE, SHADEBLADE, VEILED_FIST, TICK_RATE, WAYFINDER, type ChampionDef } from './defs';
-import { World, type SimEvent, type Unit } from './world';
+import { World, riteOf, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 
@@ -78,7 +78,7 @@ describe('PracticeBot as Wayfinder (ranged)', () => {
     expect(casts(full.events, full.me)).not.toContain('R');
 
     const low = setup(WAYFINDER, { x: 2300, y: 800 }, { x: 600, y: 800 });
-    low.foe.hp = 300;
+    low.foe.hp = 250; // the barrage deals 350 magic damage, 263 after 33 magic resist
     low.run(3);
     expect(casts(low.events, low.me)).toContain('R');
   });
@@ -131,10 +131,10 @@ describe('PracticeBot as Arcane Ascendant (artillery)', () => {
     const start = { ...me.pos };
     run(5, () => {
       foe.hp = Math.max(foe.hp, foe.def.maxHp * 0.4);
+      if (riteOf(me)) expect(me.pos).toEqual(start);
     });
     expect(casts(events, me)).toContain('R');
     expect(hitsBy(events, me, 'R').length).toBeGreaterThanOrEqual(3);
-    expect(me.pos).toEqual(start);
   });
 });
 

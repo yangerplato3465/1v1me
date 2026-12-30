@@ -10,7 +10,7 @@ import {
   type SummonerSlot,
 } from './defs';
 import { add, clamp, dist, len, lerpVec, normalize, scale, sub, type Vec } from './math';
-import { bonusAttackDamage, canRankUp, chargedRange, chargingOf, isAirborne, isChampion, isMinion, isStructure, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
+import { bonusAttackDamage, canRankUp, chargedRange, chargingOf, isAirborne, isChampion, isMinion, isStructure, mitigate, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
 
 export interface BotOptions {
   /** Seconds before it reacts to a skillshot it can see coming (from the start of the cast). */
@@ -328,7 +328,8 @@ export class PracticeBot {
           const global = ability.range >= 5000;
           if (global) {
             // Save the big one for a kill, or a lucky long shot.
-            const damage = atRank(ability.damage, me.ranks[slot]) + (ability.adRatio ?? 0) * me.stats.attackDamage;
+            const raw = atRank(ability.damage, me.ranks[slot]) + (ability.adRatio ?? 0) * me.stats.attackDamage;
+            const damage = mitigate(raw, ability.damageType, foe, me);
             if (d > 2500 || (foe.hp > damage * 1.1 && !(foeHp < 0.4 && this.rng() < 0.1))) break;
           } else if (d > ability.range + foe.def.radius * 0.5) {
             break;
@@ -343,7 +344,8 @@ export class PracticeBot {
             return true;
           }
           const reach = ability.range + me.def.attackRange + me.def.radius + foe.def.radius;
-          const finish = (ability.bolt ? atRank(ability.bolt.damage, me.ranks[slot]) : 0) + me.stats.attackDamage;
+          const bolt = ability.bolt ? mitigate(atRank(ability.bolt.damage, me.ranks[slot]), ability.bolt.damageType, foe, me) : 0;
+          const finish = bolt + mitigate(me.stats.attackDamage, 'physical', foe, me);
           if (targetable && !foeSafe && foe.hp <= finish && d <= reach && myHp > 0.4) {
             this.issue({ type: 'cast', slot, target: foe.pos });
             return true;
@@ -427,7 +429,8 @@ export class PracticeBot {
           return true;
         }
         case 'dragonsRage': {
-          const kick = atRank(ability.damage, me.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(me);
+          const raw = atRank(ability.damage, me.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(me);
+          const kick = mitigate(raw, ability.damageType, foe, me);
           if (!targetable || !isChampion(foe) || d > ability.range + foe.def.radius) break;
           if (foe.hp > kick * 1.1 && foeHp > 0.45) break;
           this.issue({ type: 'cast', slot, target: foe.pos });
@@ -560,7 +563,7 @@ export class PracticeBot {
       .filter((u) => u.team !== me.team && isMinion(u) && this.world.isTargetable(u))
       .sort((a, b) => a.hp - b.hp);
     const target =
-      minions.find((m) => m.hp <= me.stats.attackDamage && dist(me.pos, m.pos) <= reach(m) + 200) ??
+      minions.find((m) => m.hp <= mitigate(me.stats.attackDamage, 'physical', m, me) && dist(me.pos, m.pos) <= reach(m) + 200) ??
       minions.find((m) => dist(me.pos, m.pos) <= reach(m));
     if (target) {
       if (me.order.kind !== 'attack' || me.order.targetId !== target.id) this.issue({ type: 'attack', targetId: target.id });
