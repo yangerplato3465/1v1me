@@ -12,14 +12,13 @@ export const VIEW_ROTATION = -Math.PI / 4;
 export const PITCH = MathUtils.degToRad(56);
 export const FOV = 40;
 
-/**
- * World units that fit the screen's height at the point the camera looks at (fully zoomed
- * out, LoL's default). It frames the game like LoL: a 1200-range skillshot from the center
- * reaches close to the edge of a 16:9 screen.
- */
-const VIEW_HEIGHT_UNITS = 1500;
+/** How far LoL's camera sits from what it looks at, in world units: fully zoomed out, its default, and fully in. */
+const MAX_DISTANCE = 2250;
+const MIN_DISTANCE = 1000;
+/** World units that fit the screen's height at the point the camera looks at, fully zoomed out: about 1640. */
+export const VIEW_HEIGHT_UNITS = 2 * MAX_DISTANCE * Math.tan(MathUtils.degToRad(FOV) / 2);
 /** Mouse-wheel zoom: how close the camera may come, as a fraction of the default distance. */
-export const MIN_ZOOM = 0.6;
+export const MIN_ZOOM = MIN_DISTANCE / MAX_DISTANCE;
 const ZOOM_STEP = 0.1;
 
 const EDGE_PX = 24;
@@ -77,7 +76,7 @@ export class Camera {
 
   /** Distance from the camera to the point it looks at. */
   get distance(): number {
-    return (VIEW_HEIGHT_UNITS / (2 * Math.tan(MathUtils.degToRad(FOV) / 2))) * this.zoomLevel * this.widen;
+    return MAX_DISTANCE * this.zoomLevel * this.widen;
   }
 
   /** Screen pixels per world unit at the point the camera looks at. */

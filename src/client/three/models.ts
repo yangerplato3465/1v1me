@@ -300,7 +300,7 @@ export class ChampionModel extends ModelBase {
   }
 }
 
-/** A lane minion: small, with a shape per type: a sword-bearer, a robed caster, or a cannon cart. */
+/** A lane minion: short and stocky like LoL's, with a shape per type: a sword-bearer, a robed caster, or a cannon cart. */
 export class MinionModel extends ModelBase {
   private readonly stride = new Stride();
   private readonly orb: Mesh | null = null;
@@ -335,19 +335,19 @@ export class MinionModel extends ModelBase {
     const caster = def.id === 'minion-caster';
     if (caster) {
       // A robe, with an orb floating by the casting hand.
-      this.mesh(geo(`robe${k}`, () => new ConeGeometry(r * 0.62, r * 1.7, 8).translate(0, r * 0.85, 0)), main);
+      this.mesh(geo(`robe${k}`, () => new ConeGeometry(r * 0.85, r * 1.4, 8).translate(0, r * 0.7, 0)), main);
       const orbMat = this.mat(teamLight(team), { emissive: teamLight(team), emissiveIntensity: 0.8 });
-      this.orb = this.mesh(geo(`orb${k}`, () => new SphereGeometry(r * 0.24, 8, 6)), orbMat);
-      this.orb.position.set(r * 0.6, r * 1.45, r * 0.45);
+      this.orb = this.mesh(geo(`orb${k}`, () => new SphereGeometry(r * 0.28, 8, 6)), orbMat);
+      this.orb.position.set(r * 0.75, r * 1.05, r * 0.7);
     } else {
-      this.mesh(geo(`mbody${k}`, () => new CapsuleGeometry(r * 0.42, r * 0.7, 4, 8).translate(0, r * 0.95, 0)), main);
+      this.mesh(geo(`mbody${k}`, () => new CapsuleGeometry(r * 0.7, r * 0.1, 4, 8).translate(0, r * 0.75, 0)), main);
       // Shield on the off side, sword on the other.
-      this.mesh(geo(`shield${k}`, () => new BoxGeometry(r * 0.12, r * 0.75, r * 0.6).translate(r * 0.15, r * 1.0, -r * 0.55)), light);
-      this.mesh(geo(`sword${k}`, () => new BoxGeometry(r * 0.08, r * 1.0, r * 0.08).rotateZ(-0.6).translate(r * 0.55, r * 1.25, r * 0.5)), this.mat(METAL, { metal: 0.8, rough: 0.3 }));
+      this.mesh(geo(`shield${k}`, () => new BoxGeometry(r * 0.14, r * 0.9, r * 0.8).translate(r * 0.25, r * 0.75, -r * 0.95)), light);
+      this.mesh(geo(`sword${k}`, () => new BoxGeometry(r * 0.14, r * 1.2, r * 0.1).rotateZ(-0.6).translate(r * 0.6, r * 1.0, r * 0.95)), this.mat(METAL, { metal: 0.8, rough: 0.3 }));
     }
-    this.mesh(geo(`mhead${k}`, () => new SphereGeometry(r * 0.38, 8, 6).translate(0, r * 1.9, 0)), light);
-    if (caster) this.mesh(geo(`hat${k}`, () => new ConeGeometry(r * 0.42, r * 0.7, 8).translate(0, r * 2.4, 0)), main);
-    else this.mesh(geo(`mhelm${k}`, () => new SphereGeometry(r * 0.41, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, r * 1.95, 0)), dark);
+    this.mesh(geo(`mhead${k}`, () => new SphereGeometry(r * 0.42, 8, 6).translate(0, r * 1.38, 0)), light);
+    if (caster) this.mesh(geo(`hat${k}`, () => new ConeGeometry(r * 0.5, r * 0.6, 8).translate(0, r * 1.75, 0)), main);
+    else this.mesh(geo(`mhelm${k}`, () => new SphereGeometry(r * 0.45, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, r * 1.42, 0)), dark);
   }
 
   update(unit: Unit, pos: Vec, alive: boolean, dt: number): void {
@@ -360,7 +360,7 @@ export class MinionModel extends ModelBase {
     const bob = Math.abs(this.stride.swing) * this.r * 0.12;
     this.body.position.y = bob;
     this.body.rotation.z = unit.windup ? -0.25 * (1 - unit.windup.remaining / unit.windup.total) : this.pop * 0.3;
-    if (this.orb) this.orb.position.y = this.r * (1.45 + 0.1 * Math.sin(this.t * 3));
+    if (this.orb) this.orb.position.y = this.r * (1.05 + 0.1 * Math.sin(this.t * 3));
     this.tick(dt, 1, 0.08);
   }
 }

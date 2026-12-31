@@ -621,12 +621,14 @@ champion you choose for it in champion select.
   camera is turned 45° (`VIEW_ROTATION`) so it reads diagonally like LoL's mid lane. Clicks
   are rays from the camera onto the floor, and clicking anywhere on an enemy's body (its
   head included) targets it. The mouse wheel zooms.
-- **Size and framing.** Champions stand 190 units tall (the LoL wiki lists selection heights
-  from 170 for Ezreal to 225 for Lee Sin), so ranges look the right size next to them. Minions stand about 100 and
-  turrets about 450 (`MODEL_HEIGHT` in `src/client/theme.ts`). Fully zoomed out, 1500
-  world units fit the screen height where the camera looks (`VIEW_HEIGHT_UNITS`), so a
-  1200-range skillshot reaches close to the edge of a 16:9 screen, as in LoL. Health bars
-  and names stay the same pixel size at any window size or zoom.
+- **Size and framing.** Ranges are LoL's own numbers, so they only look right if the camera
+  and the models are LoL-sized too. The camera sits 2250 units from what it looks at (1000
+  fully zoomed in), LoL's own limits, so about 1640 world units fit the screen height
+  (`VIEW_HEIGHT_UNITS` in `src/client/camera.ts`). Each champion's height is set by measuring
+  LoL's model of the original against ours from the game's camera angle: 190 for Wayfinder, 230
+  to 265 for most others, 285 for Crescent Maw (`CHAMPION_HEIGHT` in `src/client/theme.ts`).
+  A new champion should get an entry there. Minions are short and stocky, about 80 tall, and
+  turrets about 450. Health bars and names stay the same pixel size at any window size or zoom.
 
 All numbers are in [`src/sim/defs.ts`](src/sim/defs.ts).
 

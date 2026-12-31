@@ -40,14 +40,28 @@ export const teamColor = (team: Team): number => (team === 'blue' ? COLORS.blue 
 export const teamLight = (team: Team): number => (team === 'blue' ? COLORS.blueLight : COLORS.redLight);
 
 /**
- * How tall units are drawn, in world units. LoL lists selection heights from 170 (Ezreal) and
- * 180 (Yasuo) to 225 (Lee Sin), so champions stand 190 tall next to their 65 hitbox radius. Minions
- * stand about 100 and turrets about 450, in LoL's proportions.
+ * How tall units are drawn, in world units: a champion without an entry in CHAMPION_HEIGHT, a
+ * melee minion, a turret.
  */
-export const MODEL_HEIGHT = { champion: 190, minion: 100, turret: 450 };
+export const MODEL_HEIGHT = { champion: 225, minion: 80, turret: 450 };
+
+/**
+ * How tall each champion stands, so a range looks as long next to it as in LoL. Set by measuring
+ * LoL's own models (mesh times skin scale, in their idle pose) against ours from the game's camera
+ * angle: halfway between matching how tall they stand and matching how much of the screen they
+ * fill, since LoL's fighters crouch behind big weapons.
+ */
+const CHAMPION_HEIGHT: Record<string, number> = {
+  wayfinder: 190,
+  exiledblade: 235,
+  ascendant: 250,
+  veiledfist: 265,
+  crescentmaw: 285,
+  emberwarden: 230,
+};
 
 /** Each model's height in units of its bodyRadius (how slim it is), as built in three/models.ts. */
-const HEIGHT_IN_RADII = { champion: 2.65, minion: 2.3, turret: 5.9 };
+const HEIGHT_IN_RADII = { champion: 2.65, minion: 1.84, turret: 5.9 };
 /** Hitbox radius of the reference unit of each kind (melee minion for minions). */
 const REFERENCE_RADIUS = { champion: 65, minion: 48, turret: 88.4 };
 
@@ -56,14 +70,13 @@ const REFERENCE_RADIUS = { champion: 65, minion: 48, turret: 88.4 };
  * bigger hitboxes (the siege minion) draw proportionally bigger.
  */
 export const bodyRadius = (def: ChampionDef): number => {
-  const kind = def.kind ?? 'champion';
-  return (MODEL_HEIGHT[kind] / HEIGHT_IN_RADII[kind]) * (def.radius / REFERENCE_RADIUS[kind]);
+  return modelHeight(def) / HEIGHT_IN_RADII[def.kind ?? 'champion'];
 };
 
 /** How tall a unit's model stands, in world units: its head, or a turret's crystal. */
 export const modelHeight = (def: ChampionDef): number => {
   const kind = def.kind ?? 'champion';
-  return MODEL_HEIGHT[kind] * (def.radius / REFERENCE_RADIUS[kind]);
+  return CHAMPION_HEIGHT[def.id] ?? MODEL_HEIGHT[kind] * (def.radius / REFERENCE_RADIUS[kind]);
 };
 
 /** The same for a unit in the match, which some ultimates make bigger. */

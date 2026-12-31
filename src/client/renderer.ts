@@ -60,7 +60,7 @@ import { SpellSfx } from './spellSfx';
 import { COLORS, FONT, SUMMONER_COLORS, teamColor, teamLight, unitHeight } from './theme';
 
 /** Combat text starts this high above a unit's feet. */
-const FLOAT_HEIGHT = 220;
+const FLOAT_HEIGHT = 250;
 /** Space above a model's top before its health bar, in world units. */
 const BAR_LIFT = 20;
 const MARKER_SECONDS = 0.45;

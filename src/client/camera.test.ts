@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FOUNTAINS, LANE_Y, WORLD_SIZE } from '../sim/defs';
-import { Camera, MIN_ZOOM, SIDE_OFFSET } from './camera';
+import { Camera, MIN_ZOOM, SIDE_OFFSET, VIEW_HEIGHT_UNITS } from './camera';
 
 describe('Camera', () => {
   const camera = new Camera({ x: WORLD_SIZE.width / 2, y: LANE_Y });
@@ -16,8 +16,13 @@ describe('Camera', () => {
 
   it('looks at its target from LoL’s angle: the target sits at the center, and things farther up the screen are smaller', () => {
     expect(camera.worldToScreen({ x: camera.x, y: camera.y })).toEqual({ x: expect.closeTo(800, 6), y: expect.closeTo(450, 6) });
-    // A 1500-unit stretch across the screen at the center fills the screen height.
-    expect(camera.pixelsPerUnit).toBeCloseTo(900 / 1500, 6);
+    // From LoL's 2250 away, about 1640 units across the screen at the center fill the screen height.
+    expect(camera.distance).toBe(2250);
+    expect(Math.round(VIEW_HEIGHT_UNITS)).toBe(1638);
+    expect(camera.pixelsPerUnit).toBeCloseTo(900 / VIEW_HEIGHT_UNITS, 6);
+    const from = camera.screenToWorld({ x: 799, y: 450 });
+    const to = camera.screenToWorld({ x: 801, y: 450 });
+    expect(2 / Math.hypot(from.x - to.x, from.y - to.y)).toBeCloseTo(camera.pixelsPerUnit, 3);
     // Perspective: the same ground length looks shorter farther away.
     const width = (y: number) => {
       const a = camera.screenToWorld({ x: 700, y });
