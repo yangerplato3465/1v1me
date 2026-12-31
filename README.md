@@ -110,7 +110,8 @@ Every mode goes the same way, like LoL's blind pick:
 2. **Champion select**, 60 seconds (`src/net/champSelect.ts`). Both players pick at the
    same time, and neither sees the other's champion until the loading screen, only whether
    they have locked in. Click a champion to select it, set your summoner spells (D and F)
-   and press LOCK IN. When time runs out, whatever you selected locks in; if you selected
+   and press LOCK IN. The **Random** tile hovers another random champion each time you press it,
+   as in LoL; you still lock in yourself. When time runs out, whatever you selected locks in; if you selected
    nothing, you get a random champion. If someone leaves, the other goes back to waiting.
    In practice (offline or online) you also choose the bot's champion: its card shows it
    openly, with a **Practice opponent** row of portraits under it, until the loading screen.

@@ -1,4 +1,5 @@
 import './champSelect.css';
+import { randomChampion } from '../net/champSelect';
 import type { SeatView, SelectState } from '../net/protocol';
 import { PLAYABLE, SUMMONERS, SUMMONER_IDS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot } from '../sim/defs';
 import { t, tName } from './i18n';
@@ -12,6 +13,9 @@ import { Showcase, renderPortraits, type PortraitKind } from './three/showcase';
 
 /** Seconds between everyone locking in and the loading screen. */
 const LOCK_BEAT = 1.3;
+
+/** A die, for the Random tile. */
+const DIE = `<svg viewBox="0 0 48 48"><rect x="6" y="6" width="36" height="36" rx="7"/>${[[15, 15], [33, 15], [24, 24], [15, 33], [33, 33]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.6"/>`).join('')}</svg>`;
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
@@ -67,6 +71,7 @@ export class ChampSelectScreen {
   private readonly elapsed = el('div', 'cs-elapsed', '0:00');
   private readonly loading = el('div', 'cs-loading');
   private readonly tiles = new Map<string, HTMLButtonElement>();
+  private readonly randomTile = el('button', 'cs-tile cs-random');
   /** Practice: the bot's card, and the champions you can set it to play. */
   private readonly enemyCard = el('div', 'cs-card-slot');
   private readonly opponents = el('div', 'cs-opponents');
@@ -152,6 +157,8 @@ export class ChampSelectScreen {
     this.search.placeholder = t().cs.search;
     this.search.addEventListener('input', () => this.applyFilter());
     filters.append(this.search);
+    this.setupRandomTile();
+    this.grid.append(this.randomTile);
     for (const champ of PLAYABLE) {
       const tile = el('button', 'cs-tile');
       tile.type = 'button';
@@ -170,6 +177,25 @@ export class ChampSelectScreen {
     }
     panel.append(filters, this.grid);
     return panel;
+  }
+
+  /** LoL's Random: hovers another champion on every press. You still lock in yourself. */
+  private setupRandomTile(): void {
+    const tile = this.randomTile;
+    tile.type = 'button';
+    const face = el('div', 'cs-face');
+    face.innerHTML = DIE;
+    tile.append(face, el('div', 'cs-name', t().cs.random));
+    tile.addEventListener('mouseenter', () => sfx.hover());
+    tile.addEventListener('click', () => {
+      const you = this.state?.you;
+      if (!you || you.locked) return;
+      sfx.select();
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        face.firstElementChild!.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 350, easing: 'ease-out' });
+      }
+      this.lobby.pick({ champ: randomChampion(you.champ) });
+    });
   }
 
   /** Practice only: a row of champions to choose for the bot, under its card. */
@@ -222,6 +248,8 @@ export class ChampSelectScreen {
 
   private applyFilter(): void {
     const q = this.search.value.trim().toLowerCase();
+    // It picks from everyone, so it only shows with everyone.
+    this.randomTile.hidden = this.filter !== 'all' || q !== '';
     for (const [id, tile] of this.tiles) {
       const def = PLAYABLE.find((c) => c.id === id)!;
       const names = `${def.name} ${tName(def.name)}`.toLowerCase();

@@ -132,7 +132,7 @@
 
 /* The champion grid. */
 .cs-grid-panel {
-  position: absolute; top: 140px; left: 50%; transform: translateX(-50%); width: min(688px, calc(100vw - 700px));
+  position: absolute; top: 140px; left: 50%; transform: translateX(-50%); width: min(762px, calc(100vw - 672px));
   min-width: 300px; padding: 12px 14px 14px;
   background: linear-gradient(to bottom, rgba(1, 10, 19, 0.82), rgba(1, 10, 19, 0.55));
   border: 1px solid rgba(120, 90, 40, 0.55); backdrop-filter: blur(3px);
@@ -150,7 +150,7 @@
 }
 .cs-search:focus { border-color: var(--gold4); }
 .cs-search::placeholder { color: var(--grey2); }
-.cs-grid { display: flex; flex-wrap: wrap; gap: 14px; }
+.cs-grid { display: flex; flex-wrap: wrap; gap: 14px 10px; }
 .cs-tile { width: 96px; cursor: pointer; text-align: center; background: none; border: none; padding: 0; color: inherit; font: inherit; }
 .cs-tile .cs-face {
   position: relative; width: 96px; height: 96px; overflow: hidden;
@@ -166,6 +166,13 @@
 .cs.locked .cs-tile:not(.on) { pointer-events: none; }
 .cs.locked .cs-tile:not(.on) .cs-face { filter: grayscale(1) brightness(0.45); }
 .cs-face .cs-fallback { position: absolute; inset: 0; display: grid; place-items: center; font: 700 30px var(--title); color: var(--gold4); }
+
+/* Random: a die instead of a face. */
+.cs-random .cs-face { display: grid; place-items: center; }
+.cs-random svg { width: 50px; height: 50px; fill: none; stroke: var(--gold2); stroke-width: 2.5; }
+.cs-random circle { fill: var(--gold2); stroke: none; }
+.cs-random:hover svg { stroke: var(--gold1); }
+.cs-random:hover circle { fill: var(--gold1); }
 
 /* Bottom: spells, LOCK IN and the rule note. */
 .cs-bottom { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); display: grid; justify-items: center; gap: 10px; }

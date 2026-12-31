@@ -101,7 +101,7 @@ export interface Messages {
     startLevel: (n: number) => string; copyCode: string; copyLink: string; copied: string; copyFailed: string;
     matchFound: string;
     lockIn: string; lockedIn: string; picking: string; hidden: string;
-    bot: string; search: string; all: string;
+    bot: string; search: string; all: string; random: string;
     cancel: string; loading: string; randomNote: string; opponent: string; chooseSpell: string;
   };
   /** Champion, ability and summoner spell names, keyed by their English name. */
@@ -201,7 +201,7 @@ const en: Messages = {
     startLevel: (n) => `STARTING LEVEL ${n}`, copyCode: 'Copy code', copyLink: 'Copy link', copied: 'Copied!', copyFailed: 'Couldn\'t copy',
     matchFound: 'MATCH FOUND!',
     lockIn: 'LOCK IN', lockedIn: 'LOCKED IN', picking: 'Picking…', hidden: 'Hidden until the game loads',
-    bot: 'Bot', search: 'Search', all: 'All',
+    bot: 'Bot', search: 'Search', all: 'All', random: 'Random',
     cancel: 'Cancel', loading: 'LOADING', opponent: 'Practice opponent', randomNote: 'When time runs out, your selection locks in — or a random champion if you have none.',
     chooseSpell: 'Choose a summoner spell',
   },
@@ -301,7 +301,7 @@ const zhTW: Messages = {
     startLevel: (n) => `起始等級 ${n}`, copyCode: '複製代碼', copyLink: '複製連結', copied: '已複製！', copyFailed: '無法複製',
     matchFound: '已找到對戰！',
     lockIn: '鎖定', lockedIn: '已鎖定', picking: '選擇中…', hidden: '遊戲載入時揭曉',
-    bot: '電腦', search: '搜尋', all: '全部',
+    bot: '電腦', search: '搜尋', all: '全部', random: '隨機',
     cancel: '取消', loading: '載入中', opponent: '練習對手', randomNote: '時間到時會鎖定你選中的英雄；若尚未選擇則隨機分配。',
     chooseSpell: '選擇召喚師技能',
   },
@@ -408,7 +408,7 @@ const ja: Messages = {
     startLevel: (n) => `開始レベル ${n}`, copyCode: 'コードをコピー', copyLink: 'リンクをコピー', copied: 'コピーしました！', copyFailed: 'コピーできませんでした',
     matchFound: 'マッチが見つかりました！',
     lockIn: '決定', lockedIn: '決定済み', picking: '選択中…', hidden: 'ロード画面で公開',
-    bot: 'ボット', search: '検索', all: 'すべて',
+    bot: 'ボット', search: '検索', all: 'すべて', random: 'ランダム',
     cancel: 'キャンセル', loading: 'ロード中', opponent: '練習相手', randomNote: '時間切れになると選択中のチャンピオンで決定します。未選択ならランダムです。',
     chooseSpell: 'サモナースペルを選択',
   },
@@ -515,7 +515,7 @@ const ko: Messages = {
     startLevel: (n) => `시작 레벨 ${n}`, copyCode: '코드 복사', copyLink: '링크 복사', copied: '복사됨!', copyFailed: '복사하지 못했습니다',
     matchFound: '매치를 찾았습니다!',
     lockIn: '확정', lockedIn: '확정됨', picking: '선택 중…', hidden: '로딩 화면에서 공개',
-    bot: '봇', search: '검색', all: '전체',
+    bot: '봇', search: '검색', all: '전체', random: '무작위',
     cancel: '취소', loading: '로딩 중', opponent: '연습 상대', randomNote: '시간이 다 되면 선택한 챔피언으로 확정됩니다. 선택하지 않았다면 무작위입니다.',
     chooseSpell: '소환사 주문 선택',
   },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYABLE } from '../sim/defs';
-import { ChampSelect, SELECT_SECONDS } from './champSelect';
+import { ChampSelect, SELECT_SECONDS, randomChampion } from './champSelect';
 
 const run = (select: ChampSelect, seconds: number) => {
   let started = false;
@@ -41,6 +41,15 @@ describe('champion select', () => {
     expect(run(select, 3.5)).toBe(true);
     expect(select.seats[0].champ).toBe('wayfinder');
     expect(select.seats[1].champ).toBe(PLAYABLE.at(-1)!.id);
+  });
+
+  it('Random can land on every champion, but never on the one already hovered', () => {
+    const rolls = Array.from({ length: 200 }, (_, i) => i / 200);
+    const all = PLAYABLE.map((c) => c.id);
+    expect(new Set(rolls.map((r) => randomChampion(null, () => r)))).toEqual(new Set(all));
+    for (const hovered of all) {
+      expect(new Set(rolls.map((r) => randomChampion(hovered, () => r)))).toEqual(new Set(all.filter((id) => id !== hovered)));
+    }
   });
 
   it('keeps the enemy pick hidden until the loading screen', () => {

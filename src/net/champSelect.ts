@@ -22,6 +22,12 @@ export interface SelectTiming {
   finalizeSeconds?: number;
 }
 
+/** Any champion you can pick, except `not`: each press of Random should change something. */
+export function randomChampion(not: string | null = null, random: () => number = Math.random): string {
+  const pool = PLAYABLE.filter((c) => c.id !== not);
+  return pool[Math.floor(random() * pool.length) % pool.length].id;
+}
+
 const isPlayable = (id: unknown): id is string => PLAYABLE.some((c) => c.id === id);
 
 /**
@@ -99,7 +105,7 @@ export class ChampSelect {
   /** Time's up or everyone locked: the hovered champion locks in, or a random one if none. */
   private finalize(): void {
     for (const s of this.seats) {
-      if (!s.champ) s.champ = PLAYABLE[Math.floor(this.random() * PLAYABLE.length) % PLAYABLE.length].id;
+      if (!s.champ) s.champ = randomChampion(null, this.random);
       s.locked = true;
     }
     this.phase = 'final';
