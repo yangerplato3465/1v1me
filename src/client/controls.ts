@@ -1,9 +1,9 @@
 import type { AbilitySlot, SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import { chargingOf, recastOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
+import { AROUND_SELF, chargingOf, recastOf, riteOf, sizeOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
 import type { Camera } from './camera';
 import { castModeFor, type Settings } from './settings';
-import { bodyRadius, modelHeight } from './theme';
+import { bodyRadius, unitHeight } from './theme';
 
 export type MarkerKind = 'move' | 'attack';
 
@@ -244,6 +244,12 @@ export class Controls {
       this.chargeKey = slot;
       return;
     }
+    // Abilities that go off around the caster, or ready the next attack, have nothing to aim.
+    const kind = player?.def.abilities[slot]?.kind;
+    if (kind && AROUND_SELF.includes(kind)) {
+      this.cast(slot);
+      return;
+    }
     // A second part (Resonating Strike, Iron Will, Cripple) has nothing to aim: it goes at once.
     if (player && recastOf(player, slot)) {
       this.cast(slot);
@@ -313,8 +319,8 @@ export class Controls {
       if (u.team === player.team || !this.view.isAlive(u)) continue;
       if (this.championsOnly && u.def.kind && u.def.kind !== 'champion') continue;
       const feet = this.camera.worldToScreen(u.pos);
-      const head = this.camera.worldToScreen(u.pos, modelHeight(u.def));
-      const side = this.camera.worldToScreen({ x: u.pos.x + bodyRadius(u.def), y: u.pos.y });
+      const head = this.camera.worldToScreen(u.pos, unitHeight(u));
+      const side = this.camera.worldToScreen({ x: u.pos.x + bodyRadius(u.def) * sizeOf(u), y: u.pos.y });
       const r = Math.max(Math.hypot(side.x - feet.x, side.y - feet.y) * 1.25, 10);
       const d = distanceToSegment(this.mouse, feet, head);
       if (d > r) continue;

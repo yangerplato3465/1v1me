@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOT, PracticeBot, type BotOptions } from './bot';
-import { ARCANE_ASCENDANT, EXILED_BLADE, SHADEBLADE, VEILED_FIST, TICK_RATE, WAYFINDER, type ChampionDef } from './defs';
+import { ARCANE_ASCENDANT, CRESCENT_MAW, EMBER_WARDEN, EXILED_BLADE, SHADEBLADE, VEILED_FIST, TICK_RATE, WAYFINDER, type ChampionDef } from './defs';
 import { World, riteOf, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
@@ -164,6 +164,34 @@ describe('PracticeBot as Veiled Fist (melee)', () => {
     expect(used).toContain('R');
     expect(hitsBy(events, me, 'Q').length).toBeGreaterThanOrEqual(2);
     expect(hitsBy(events, me, 'attack').length).toBeGreaterThan(0);
+  });
+});
+
+describe('PracticeBot as Crescent Maw (melee)', () => {
+  it('rushes in and back out through the target, rends and reaps it, and transforms once it is hurt', () => {
+    const { me, foe, run, events } = setup(CRESCENT_MAW, { x: 1500, y: 800 }, { x: 900, y: 800 });
+    run(15, () => {
+      if (foe.hp < foe.def.maxHp * 0.6) foe.hp = foe.def.maxHp * 0.6;
+    });
+    const used = casts(events, me);
+    for (const slot of ['Q', 'W', 'E', 'R']) expect(used).toContain(slot);
+    expect(used.filter((s) => s === 'E').length).toBeGreaterThanOrEqual(2); // slice and dice
+    expect(hitsBy(events, me, 'W').length).toBeGreaterThanOrEqual(2);
+    expect(hitsBy(events, me, 'attack').length).toBeGreaterThan(3);
+  });
+});
+
+describe('PracticeBot as Ember Warden (melee)', () => {
+  it('leaps in with its guard up, empowers attacks, and lands its stun', () => {
+    const { me, foe, run, events } = setup(EMBER_WARDEN, { x: 1500, y: 800 }, { x: 900, y: 800 });
+    run(15, () => {
+      if (foe.hp < foe.def.maxHp * 0.6) foe.hp = foe.def.maxHp * 0.6;
+    });
+    const used = casts(events, me);
+    for (const slot of ['Q', 'W', 'E', 'R']) expect(used).toContain(slot);
+    expect(used.indexOf('E')).toBeLessThan(used.indexOf('Q'));
+    expect(hitsBy(events, me, 'E').length).toBeGreaterThan(0);
+    expect(hitsBy(events, me, 'W').length).toBeGreaterThan(1);
   });
 });
 

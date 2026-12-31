@@ -1,6 +1,6 @@
 import { ABILITY_SLOTS, DEFAULT_SUMMONERS, ITEMS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import { statsAt, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
+import { unitStats, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 
 // Messages shared by the Colyseus server and the browser client. The server is
 // authoritative: clients send numbered CommandMessages, the server sends a Snapshot every
@@ -186,7 +186,7 @@ export function fromUnitSnapshot(s: UnitSnapshot): Unit {
     xp: s.xp,
     skillPoints: s.skillPoints,
     ranks: s.ranks,
-    stats: statsAt(def, s.level, s.item ?? null),
+    stats: unitStats({ def, level: s.level, item: s.item ?? null, statuses: s.statuses }),
     item: s.item ?? null,
     spawn: s.spawn,
     pos: s.pos,

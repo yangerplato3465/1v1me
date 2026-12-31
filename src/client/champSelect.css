@@ -132,7 +132,7 @@
 
 /* The champion grid. */
 .cs-grid-panel {
-  position: absolute; top: 140px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 700px));
+  position: absolute; top: 140px; left: 50%; transform: translateX(-50%); width: min(688px, calc(100vw - 700px));
   min-width: 300px; padding: 12px 14px 14px;
   background: linear-gradient(to bottom, rgba(1, 10, 19, 0.82), rgba(1, 10, 19, 0.55));
   border: 1px solid rgba(120, 90, 40, 0.55); backdrop-filter: blur(3px);
@@ -292,7 +292,7 @@
 .cs-opponent-label { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #a09b8c; margin: 0 4px 8px 0; }
 .cs-opponent-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .cs-opponent {
-  width: 52px; height: 52px; padding: 0; border: 2px solid #463714; border-radius: 50%; overflow: hidden; cursor: pointer;
+  width: 42px; height: 42px; padding: 0; border: 2px solid #463714; border-radius: 50%; overflow: hidden; cursor: pointer;
   background: radial-gradient(circle at 50% 35%, #3a1a22, #0a0f16); color: #c8aa6e; font: 600 18px/1 inherit;
   transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s, filter 0.15s; filter: saturate(0.6) brightness(0.8);
 }

@@ -22,6 +22,7 @@ import {
   type Texture,
 } from 'three';
 import type { Vec } from '../../sim/math';
+import { BrawlFx } from './brawl';
 import { GaleFx } from './gale';
 import { UltFx } from './ults';
 import { RibbonLayer, makeLaneTexture, makeLineTexture, makeStreakTexture } from './ribbons';
@@ -649,6 +650,8 @@ export class Vfx {
   readonly ults = new UltFx(this);
   /** The Exiled Blade's ultimate. */
   readonly gales = new GaleFx(this);
+  /** The two bruisers' blade work and fire. */
+  readonly brawl = new BrawlFx(this);
 
   constructor() {
     const atlas = makeAtlas();

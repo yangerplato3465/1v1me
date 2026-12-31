@@ -10,6 +10,8 @@ import {
   SIEGE_MINION,
   TICK_RATE,
   VEILED_FIST,
+  CRESCENT_MAW,
+  EMBER_WARDEN,
   WAYFINDER,
   damageMultiplier,
   igniteDamage,
@@ -60,6 +62,8 @@ describe("LoL's armor and magic resist formula", () => {
     ['Exiled Blade (Yasuo)', EXILED_BLADE, [32, 32], [50.17, 40.0975], [110.2, 66.85]],
     ['Arcane Ascendant (Xerath)', ARCANE_ASCENDANT, [22, 30], [40.565, 35.135], [101.9, 52.1]],
     ['Veiled Fist (Lee Sin)', VEILED_FIST, [36, 32], [53.775, 40.0975], [112.5, 66.85]],
+    ['Crescent Maw (Renekton)', CRESCENT_MAW, [35, 28], [55.54, 36.0975], [123.4, 62.85]],
+    ['Ember Warden (Jax)', EMBER_WARDEN, [36, 32], [52.59, 40.0975], [107.4, 66.85]],
     ['Shadeblade (Zed)', SHADEBLADE, [32, 29], [50.565, 37.0975], [111.9, 63.85]],
   ])('%s grows on the stat curve', (_name, def, one, six, eighteen) => {
     for (const [level, [armor, mr]] of [[1, one], [6, six], [18, eighteen]] as const) {

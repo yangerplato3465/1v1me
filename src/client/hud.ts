@@ -1,9 +1,10 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics, GraphicsPath, Text } from 'pixi.js';
 import { clamp } from '../sim/math';
-import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, SUMMONERS, SUMMONER_SLOTS, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
-import { canRankUp, shieldOf, type Unit } from '../sim/world';
+import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, SUMMONERS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
+import { canRankUp, dominusOf, evasionOf, grandmasterOf, hasFury, readiedOf, resistsOf, shieldOf, type Unit } from '../sim/world';
 import { VERSION } from '../net/version';
-import { t } from './i18n';
+import { t, tName } from './i18n';
+import { GLYPH_SIZE, SPELL_GLYPHS } from './spellGlyphs';
 import { COLORS, FONT, MONO, SUMMONER_COLORS, resourceColor } from './theme';
 
 export interface HudInfo {
@@ -29,6 +30,8 @@ const SLOT_GAP = 10;
 const PANEL_W = 440;
 const SUMMONER = 48;
 const SUMMONER_GAP = 8;
+/** The icon inside a summoner spell's button. */
+const GLYPH = 32;
 /** Space between R and the summoner spells. */
 const GROUP_GAP = 16;
 const PANEL_H = 142;
@@ -49,6 +52,9 @@ function label(size: number, opts: { color?: number; bold?: boolean; mono?: bool
 }
 
 interface SummonerLabels {
+  /** The spell's icon, the same as in champion select; redrawn when the spell changes. */
+  icon: Graphics;
+  spell: SummonerId | null;
   key: Text;
   cooldown: Text;
   name: Text;
@@ -134,8 +140,11 @@ export class Hud {
       cooldown.anchor.set(0.5);
       const name = label(10, { color: COLORS.muted });
       name.anchor.set(0.5, 0);
-      this.root.addChild(key, cooldown, name);
-      summonerSlots[slot] = { key, cooldown, name };
+      const icon = new Graphics();
+      icon.pivot.set(GLYPH_SIZE / 2);
+      icon.scale.set(GLYPH / GLYPH_SIZE);
+      this.root.addChild(icon, key, cooldown, name);
+      summonerSlots[slot] = { icon, spell: null, key, cooldown, name };
     }
     this.summonerSlots = summonerSlots;
   }
@@ -162,7 +171,8 @@ export class Hud {
     }
     this.level.text = String(player.level);
     this.level.position.set(bx0, by0);
-    this.resists.text = `${t().hud.armor} ${Math.round(player.stats.armor)}\n${t().hud.magicResist} ${Math.round(player.stats.magicResist)}`;
+    const resists = resistsOf(player);
+    this.resists.text = `${t().hud.armor} ${Math.round(resists.armor)}\n${t().hud.magicResist} ${Math.round(resists.magicResist)}`;
     this.resists.position.set(bx0 - 40, by0);
 
     // Ability slots with a top-down cooldown shade; empty slots are dimmed.
@@ -170,7 +180,7 @@ export class Hud {
     const groupW = rowW + GROUP_GAP + SUMMONER_SLOTS.length * SUMMONER + (SUMMONER_SLOTS.length - 1) * SUMMONER_GAP;
     const rowX = px + (PANEL_W - groupW) / 2;
 
-    // Summoner spells right of R, like LoL: the spell's color, dark while on cooldown.
+    // Summoner spells right of R, like LoL: the spell's icon on its color, dark while on cooldown.
     SUMMONER_SLOTS.forEach((slot, i) => {
       const id = player.summoners[slot];
       const spell = SUMMONERS[id];
@@ -179,17 +189,25 @@ export class Hud {
       const cd = player.summonerCooldowns[slot];
       const color = SUMMONER_COLORS[id];
       g.roundRect(sx, sy, SUMMONER, SUMMONER, 8)
-        .fill({ color, alpha: cd > 0 ? 0.18 : 0.42 })
+        .fill({ color, alpha: cd > 0 ? 0.12 : 0.3 })
         .stroke({ width: 2, color: cd > 0 ? 0x44515c : color });
       if (cd > 0) g.rect(sx, sy, SUMMONER, (SUMMONER * cd) / spell.cooldown).fill({ color: 0x000000, alpha: 0.5 });
       const labels = this.summonerSlots[slot];
+      if (labels.spell !== id) {
+        labels.spell = id;
+        labels.icon.clear().path(new GraphicsPath(SPELL_GLYPHS[id])).fill(0xffffff).stroke({ width: 1, color: 0x0c1410, alpha: 0.6 });
+        labels.icon.tint = color;
+      }
+      labels.icon.position.set(sx + SUMMONER / 2, sy + SUMMONER / 2 + 2);
+      labels.icon.alpha = cd > 0 ? 0.3 : 1;
       labels.key.position.set(sx + 5, sy + 2);
       labels.cooldown.position.set(sx + SUMMONER / 2, sy + SUMMONER / 2 + 2);
       labels.cooldown.text = cd <= 0 ? '' : cd < 1 ? cd.toFixed(1) : String(Math.ceil(cd));
-      labels.name.text = spell.name;
+      labels.name.text = tName(spell.name);
       labels.name.position.set(sx + SUMMONER / 2, sy + SUMMONER + 3);
     });
 
+    const active = new Set([readiedOf(player), evasionOf(player), dominusOf(player), grandmasterOf(player)].map((s) => s?.slot));
     ABILITY_SLOTS.forEach((slot, i) => {
       const ability = player.def.abilities[slot];
       const sx = rowX + i * (SLOT + SLOT_GAP);
@@ -209,7 +227,8 @@ export class Hud {
       const cd = player.cooldowns[slot];
       const ready = cd <= 0;
       const affordable = player.mana >= atRank(ability.manaCost, rank);
-      const aimed = info.aiming === slot;
+      // Being aimed, readied for the next attack, or still running.
+      const lit = info.aiming === slot || active.has(slot);
       if (rank === 0) {
         // Not learned yet.
         g.roundRect(sx, sy, SLOT, SLOT, 8).fill({ color: 0x10171a, alpha: 0.95 }).stroke({ width: 2, color: 0x2c3833 });
@@ -218,7 +237,7 @@ export class Hud {
       } else {
         g.roundRect(sx, sy, SLOT, SLOT, 8)
           .fill(ready && affordable ? 0x1e4f7a : 0x1a2a36)
-          .stroke({ width: aimed ? 3 : 2, color: aimed ? COLORS.gold : ready ? 0x7fc4ff : 0x44515c });
+          .stroke({ width: lit ? 3 : 2, color: lit ? COLORS.gold : ready ? 0x7fc4ff : 0x44515c });
         if (!ready) g.rect(sx, sy, SLOT, (SLOT * cd) / atRank(ability.cooldown, rank)).fill({ color: 0x000000, alpha: 0.55 });
         labels.cooldown.text = ready ? '' : cd < 1 ? cd.toFixed(1) : String(Math.ceil(cd));
       }
@@ -261,8 +280,14 @@ export class Hud {
       g.rect(barX, manaY, barW * manaFrac, manaH).fill(resourceColor(player.def));
       this.manaText.text = `${alive ? Math.round(player.mana) : 0} / ${Math.round(maxMana)}`;
       this.manaText.position.set(barX + barW / 2, manaY + manaH / 2);
-      // Flow fills by walking, not over time.
-      this.manaRegen.text = player.def.resource === 'flow' ? (player.mana >= maxMana - 1e-6 ? t().hud.shieldReady : '') : `+${manaRegen.toFixed(1)}`;
+      // Flow fills by walking and Fury by fighting, not over time. Fury is marked where an ability can spend it.
+      const { resource, passive } = player.def;
+      if (passive?.kind === 'fury') {
+        const x = barX + (barW * passive.cost) / maxMana;
+        g.rect(x - 1, manaY, 2, manaH).fill(hasFury(player) ? 0xffd9a0 : 0x5c6a64);
+      }
+      this.manaRegen.text =
+        resource === 'fury' ? '' : resource === 'flow' ? (player.mana >= maxMana - 1e-6 ? t().hud.shieldReady : '') : `+${manaRegen.toFixed(1)}`;
       this.manaRegen.position.set(barX + barW - 4, manaY + manaH / 2);
     }
 

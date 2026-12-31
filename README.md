@@ -236,7 +236,7 @@ From the official LoL wiki (Experience, Champion ability and Champion statistic 
 
 - **Start.** On the lane, both champions start at **level 1** with **1 skill point** and
   nothing learned (`START_LEVEL`). Abilities can't be cast until they have a rank. The bot
-  opens with Q, then learns its other two basic abilities at levels 2 and 3.
+  opens with Q (Ember Warden with E), then learns its other two basic abilities at levels 2 and 3.
 - **Skill points.** One per level. A basic ability's next rank unlocks at every odd level
   (rank 2 at 3, rank 3 at 5, rank 4 at 7, rank 5 at 9; max 5). The ultimate can be
   learned at **6**, then ranked up at 11 and 16 (max 3). Points can be spent while dead.
@@ -288,13 +288,13 @@ starting gold.
 - **Health** is added to current health as well as max, as buying it in LoL would.
 - **Ability haste** shortens cooldowns, LoL's way: cooldown × 100 / (100 + haste).
 - **Life steal** heals for a share of basic attack damage.
-- **Recovery** is added to health or mana regeneration. Flow and energy aren't mana, so Exiled
-  Blade and Veiled Fist get the Orb's health instead.
+- **Recovery** is added to health or mana regeneration. Flow, energy and Fury aren't mana, so Exiled
+  Blade, Veiled Fist and Crescent Maw get the Orb's health instead.
 - **Undaunted** only blocks damage from enemy champions, not from minions or turrets.
 - **Bonus AD** (for "bonus AD" ratios) is level growth plus the item's AD. Ability power comes
   only from the item, so a mage without the Orb has 0 AP.
-- The practice bot buys its champion's suggested item: the Blade for Wayfinder, the Hammer for
-  Exiled Blade and Veiled Fist, and the Orb for Arcane Ascendant.
+- The practice bot buys its champion's suggested item: the Blade for Wayfinder and Crescent Maw,
+  the Hammer for Exiled Blade, Veiled Fist and Ember Warden, and the Orb for Arcane Ascendant.
 
 ## Armor and magic resist
 
@@ -310,6 +310,8 @@ effective health.
 | Exiled Blade (Yasuo) | 32 | +4.6 | 50 | 110 | 32 | +2.05 | 40 | 67 |
 | Arcane Ascendant (Xerath) | 22 | +4.7 | 41 | 102 | 30 | +1.3 | 35 | 52 |
 | Veiled Fist (Lee Sin) | 36 | +4.5 | 54 | 113 | 32 | +2.05 | 40 | 67 |
+| Crescent Maw (Renekton) | 35 | +5.2 | 56 | 123 | 28 | +2.05 | 36 | 63 |
+| Ember Warden (Jax) | 36 | +4.2 | 53 | 107 | 32 | +2.05 | 40 | 67 |
 | Shadeblade (Zed) | 32 | +4.7 | 51 | 112 | 29 | +2.05 | 37 | 64 |
 | Minions | 0 | | | | 0 | | | |
 | Outer turret | 60 | | | | 60 | | | |
@@ -317,16 +319,18 @@ effective health.
 - **Growth** follows the same curve as every other stat, so later levels give more.
 - **Damage types.** Basic attacks, minions and turrets: physical. Wayfinder: Q physical, the
   rest magic. Exiled Blade: E magic, the rest physical. Arcane Ascendant: all magic. Veiled
-  Fist: E magic, the rest physical. Shadeblade: his passive is magic, the rest physical.
+  Fist: E magic, the rest physical. Crescent Maw: R magic, the rest physical. Ember Warden: Q
+  physical, the rest magic. Shadeblade: his passive is magic, the rest physical.
 - **Order.** Exhaust, then Undaunted's block, then armor or magic resist. Life steal, omnivamp
   and shields work with what is left. Final Mark stores damage as it was before resistances, and
   its detonation is then reduced by armor.
 - **Turret.** Falling to 90%, 75%, 55% and 30% health each adds 30 armor and magic resist for
   20 s (Bulwark). From 11:00 it loses 15 of each per minute, down to 0 at 15:00.
-- **Where you see it.** Your armor and magic resist are left of your level. Damage numbers show
+- **Changing them mid-fight.** Tearing Rush with Fury strips 25–35% of the target's armor for 4 s;
+  Everburning adds armor and magic resist for 8 s.
+- **Where you see it.** Your armor and magic resist, as they are right now, are left of your level. Damage numbers show
   what is left after them. The damage numbers in this README are before them.
-- **Left out.** Armor and magic penetration for champions, armor reduction, and armor items: no
-  champion here has any. Final Gale's 60% bonus-armor penetration only affects critical strikes,
+- **Left out.** Armor and magic penetration for champions, and armor items: no champion here has any. Final Gale's 60% bonus-armor penetration only affects critical strikes,
   which don't exist here.
 
 ## Summoner spells
@@ -353,7 +357,12 @@ level, as in LoL:
   reduce Ignite. A shield soaks damage before health, and shows as a white stretch on
   health bars (the bar shrinks to fit it past full health, like LoL's). Burning,
   exhausted and shielded champions get a colored ring.
-- **HUD.** D and F sit right of R, in the spell's color, with their cooldowns.
+- **Sounds.** Each spell has a recorded sound in `public/sfx`, named after its id (`flash.m4a`, …), and
+  `src/client/spellSfx.ts` plays it once per cast, yours or the enemy's. Yours plays as you press the
+  key, also online. Casts further than 1000 from your champion get quieter, and past 2600 are silent.
+  The files are leveled alike (loudest 0.4 s at -14 LUFS) and saved as AAC, like the music.
+- **HUD.** D and F sit right of R, each with the spell's icon from champion select in the spell's
+  color; the icon dims under the seconds left while it's on cooldown.
 - **The bot** takes Flash + Heal (Ezreal's usual pair): it heals when low with you close,
   flashes away when about to die, and would Ignite a foe it can burn down or Exhaust a
   foe that is winning, if given those.
@@ -457,6 +466,54 @@ wooden prayer beads, bandaged forearms with gold knuckle bars, a gold-trimmed sa
 rope tassels, baggy trousers and soft wrapped boots. His Dash plays during the leaps, and his blindfold
 takes the team color.
 
+## Champion: Crescent Maw
+
+A crocodile warlord whose kit mirrors **Renekton's** (rank-1 numbers from LoL's live game data and wiki, patch 26.24; see
+`reports/Renekton stats and ability scaling.md`). Renekton's 69 base AD (+4.15); 660 HP (+111), 125 range, 345 move
+speed, and a bigger body than most (80 radius, not 65). His resource is **Fury** (0–100): it starts empty, his abilities
+cost nothing, and with 50 or more the next Q, W or second E spends 50 on a stronger version. The mark on the bar is at 50.
+
+| Key | Ability | What it does |
+|---|---|---|
+| Passive | Rising Wrath | Each attack gives 5 Fury (not on structures). All Fury gains are 50% higher below half health. After 12 s without fighting it drains 4 a second |
+| Q | Crescent Reap | At once, 60 (+100% bonus AD) to everyone within 400, healing 2 (+2%) per enemy or 12 (+17% bonus AD) per champion, up to 50. 2.5 Fury per enemy, 10 per champion, up to 30. **With Fury:** 90 (+140%), triple healing, cap 200. 7 s cooldown |
+| W | Savage Rend | His next attack within 7 s reaches 50 further and strikes twice for 5 (+75% AD) each, stunning 0.75 s. **With Fury:** three strikes, breaks shields first, stuns 1.5 s. He stands still for 0.525 s while striking. 16 s cooldown, from the strike |
+| E | Tearing Rush | Dash 450, cutting everyone on the way for 40 (+90% bonus AD). Hitting someone allows a **second dash** within 4 s. **With Fury** that one deals 70 (+135%) and takes 25% of their armor for 4 s. 16 s cooldown |
+| R | Sunken Tyrant | For 15 s: +300 health, +25 attack range, Q reaches 480, 20 Fury at once and 5 a second, and 30 (+5% bonus AD, +5% AP) magic damage every 0.5 s to enemies within 375. 120 s cooldown |
+
+Q and W can be used during a Tearing Rush. The dash speed is the game data's 750 (the wiki says 760), plus his move speed.
+
+The model is `art/crescentmaw.blend` (exported to `public/models/crescentmaw.glb`), built by
+`tools/blender/crescentmaw.py`: a scaled crocodile in a bronze crested helm, collar and pauldrons set with green
+stones, with a double-ended crescent blade and a tail that sways on its own. His sash and front cloth take the team color.
+
+## Champion: Ember Warden
+
+A hooded fighter with a burning brazier on a staff, whose kit mirrors **Jax's** (rank-1 numbers from LoL's live game data
+and wiki, patch 26.24; see `reports/Jax stats and ability scaling.md`). Jax's 68 base AD (+4.25); 650 HP (+103),
+339 mana (+52), 125 range, 350 move speed.
+
+| Key | Ability | What it does |
+|---|---|---|
+| Passive | Rising Tempo | Each attack: +5% attack speed (12.5% from level 16) for 2.5 s, up to 8 stacks, which then fall off one every 0.25 s |
+| Q | Brazier Leap | Leap to any minion or champion within 700, friend or enemy. An enemy takes 65 (+100% bonus AD), and he goes on attacking a champion. W, E and R work in mid-air. 50 mana, 8 s cooldown |
+| W | Kindled Strike | His next attack or Brazier Leap within 10 s deals 50 (+60% AP) more magic damage (half to structures). The attack comes at once, reaches 50 further and can't be cancelled. 30 mana, 7 s cooldown, from the hit |
+| E | Ashen Guard | For 2 s he dodges every basic attack (not turrets') and takes 25% less from champions' area abilities. Then, or **pressed again** after 1 s, everyone within 375 takes 40 (+70% AP, +4% of their max health) and is stunned 1 s; each attack dodged adds 20%, up to double. 50 mana, 17 s cooldown, from the strike |
+| R | Everburning | Passive: every third attack in a row deals 75 (+60% AP) more magic damage. Active: after 0.25 s, 100 (+100% AP) within 375. If it hits a champion he gains 45 (+40% bonus AD) armor and 60% of that as magic resist for 8 s, and meanwhile every second attack hits harder. 100 mana, 110 s cooldown |
+
+E also dodges Arcane Bolt, which acts like an attack, as Counter Strike dodges Ezreal's Q. The leap's speed isn't
+published; 1400 is an estimate. Jax's fishing joke in the river is left out.
+
+The model is `art/emberwarden.blend` (exported to `public/models/emberwarden.glb`), built by
+`tools/blender/emberwarden.py`: a wanderer in a deep hood with seven glowing eyes, a torn scarf and robe, one heavy
+pauldron, wrapped arms and boots, and a caged fire on a long staff, which burns upward however he swings it. His tattered
+cape takes the team color.
+
+**In both models**, extra clips cover what the others don't have: `Spin` (Crescent Reap, and the strike that ends
+Ashen Guard), `Rend` (Savage Rend's flurry) and `Guard` (the staff wheeling through Ashen Guard). Their
+effects are in `src/client/three/brawl.ts`. Prediction covers the dashes, leaps, stances and swings; damage, healing,
+Fury, dodges and stuns come from the server.
+
 ## Champion: Shadeblade
 
 A melee assassin whose kit mirrors **Zed's** (rank-1 numbers from the LoL wiki, which grow with rank and level;
@@ -497,6 +554,9 @@ commands a player sends:
   As Veiled Fist it throws Echo Strike and dashes in on the mark (when you're out of reach,
   hurt, or the mark is about to fade), stomps when you're close and cripples you as you run,
   shields itself in trades, and kicks you when the kick would kill or you're below 45%.
+  As Crescent Maw it builds Fury on the wave, cuts in when a fight is on, readies Savage Rend as it
+  gets in reach, and dashes back through you to stay close or strip your armor. As Ember Warden it
+  raises its guard before leaping in, and lets the strike go before you slip out of it.
 - **Dodging.** It sidesteps your skillshots (from your cast or the missile) after
   a 0.25 s reaction, but only tries 60% of the time, and blinks if walking is too slow.
 
@@ -510,7 +570,7 @@ champion you choose for it in champion select.
   attack and refunds it, except in the last game tick (LoL's grace period), when the
   attack is committed. Moving after it (the backswing) keeps the hit, which is how
   orb-walking works. The HUD bar shows which phase you're in.
-- **Range and hitboxes.** Champions have LoL's 65-unit gameplay radius, and attack range
+- **Range and hitboxes.** Champions have LoL's 65-unit gameplay radius (Crescent Maw 80), and attack range
   is edge to edge, so 550 range reaches 680 between centers. Skillshot range is measured
   from the caster's center.
 - **Skillshots in 3D.** Missiles fly at waist height (`MISSILE_HEIGHT`) and cast a shadow

@@ -178,6 +178,8 @@ export interface SkillshotAbility extends DamagingAbility {
   onHit?: OnAbilityHit;
   /** Extra damage as a fraction of the caster's ability power. */
   apRatio?: number;
+  /** Counts as a basic attack for dodging (LoL's Mystic Shot against Counter Strike). */
+  dodgeable?: boolean;
   /** Stuns the enemy hit, longer the further the missile flew (LoL's Shocking Orb). */
   stun?: { min: number; max: number; perUnit: number };
 }
@@ -454,6 +456,173 @@ export interface LastBreathAbility extends DamagingAbility {
   suspend: number;
 }
 
+/** An ability that readies the next basic attack. It resets the attack timer, and its cooldown starts once the attack lands (or the time runs out). */
+interface ReadiedAttack extends DamagingAbility {
+  /** Seconds the attack stays ready. */
+  duration: number;
+  /** Extra attack range while it is ready. */
+  rangeBonus: number;
+}
+
+/** The next basic attack, or the next Leap Strike, deals bonus magic damage (LoL's Empower). */
+export interface EmpowerAbility extends ReadiedAttack {
+  kind: 'empower';
+  damage: Ranked;
+  apRatio: number;
+  /** Share of the bonus damage that structures take. */
+  vsStructures: number;
+}
+
+/**
+ * The next basic attack becomes a flurry that stuns (LoL's Ruthless Predator): two strikes, or
+ * three with enough Fury, which also break the target's shields and stun for longer. The
+ * attacker stands still for `lockout` while striking. It doesn't go off on structures.
+ */
+export interface RendAbility extends ReadiedAttack {
+  kind: 'rend';
+  /** Wind-up of the readied attack, whatever the attack speed. */
+  windup: number;
+  strikes: number;
+  furyStrikes: number;
+  /** Seconds between strikes. */
+  strikeInterval: number;
+  /** Per strike, plus `adRatio` of total attack damage. */
+  damage: Ranked;
+  adRatio: number;
+  stun: number;
+  furyStun: number;
+  lockout: number;
+  /** Fury for striking a champion, on top of each strike's own. */
+  championFury: number;
+}
+
+/** A swing around the caster that heals for each enemy hit (LoL's Cull the Meek); more of both with enough Fury. */
+export interface CullAbility extends DamagingAbility {
+  kind: 'cull';
+  radius: number;
+  /** Radius while the champion's transformation (Dominus) is on. */
+  dominusRadius: number;
+  damage: Ranked;
+  bonusAdRatio: number;
+  furyDamage: Ranked;
+  furyBonusAdRatio: number;
+  /** Healing per enemy that isn't a champion, and per champion; `healCap` limits one cast. */
+  heal: Ranked;
+  healBonusAdRatio: number;
+  championHeal: Ranked;
+  championHealBonusAdRatio: number;
+  healCap: Ranked;
+  /** With Fury, healing is multiplied by this, and the cap by the next. */
+  furyHealMultiplier: number;
+  furyHealCapMultiplier: number;
+  /** Fury per enemy hit (none on the Fury version), up to `furyCap` per cast. */
+  fury: number;
+  championFury: number;
+  furyCap: number;
+  /** After it, no attacks, dash or ultimate for this long. */
+  lockout: number;
+}
+
+/**
+ * A dash of fixed length that cuts everything in its path (LoL's Slice and Dice). Hitting
+ * someone allows a second dash within `recastWindow`; with enough Fury that one hits harder
+ * and strips armor.
+ */
+export interface SliceAbility extends DamagingAbility {
+  kind: 'slice';
+  dashDistance: number;
+  dashSpeed: number;
+  dashSpeedMoveRatio: number;
+  recastWindow: number;
+  damage: Ranked;
+  bonusAdRatio: number;
+  furyDamage: Ranked;
+  furyBonusAdRatio: number;
+  /** Share of the target's armor the Fury version takes away, for `shredDuration`. */
+  armorShred: Ranked;
+  shredDuration: number;
+  fury: number;
+  championFury: number;
+  furyCap: number;
+}
+
+/** A transformation (LoL's Dominus): bonus health, reach and size, Fury over time, and damage to everyone near. */
+export interface DominusAbility extends DamagingAbility {
+  kind: 'dominus';
+  duration: number;
+  bonusHp: Ranked;
+  rangeBonus: number;
+  fury: number;
+  furyPerSecond: number;
+  radius: number;
+  tickInterval: number;
+  /** Per tick. */
+  damage: Ranked;
+  bonusAdRatio: number;
+  apRatio: number;
+  /** How much bigger the champion is drawn. */
+  size: number;
+}
+
+/** Leaps to any unit but a structure, hitting it if it is an enemy (LoL's Leap Strike). Self-cast abilities work in mid-air. */
+export interface LeapStrikeAbility extends DamagingAbility {
+  kind: 'leapStrike';
+  range: number;
+  dashSpeed: number;
+  damage: Ranked;
+  bonusAdRatio: number;
+}
+
+/**
+ * Dodges every basic attack (not turrets') and shrugs off part of champions' area damage for
+ * `duration`, then strikes everyone around, stunning them (LoL's Counter Strike). It can be
+ * ended early after `minTime`. Each attack dodged makes the strike hit harder.
+ */
+export interface CounterStrikeAbility extends DamagingAbility {
+  kind: 'counterStrike';
+  duration: number;
+  minTime: number;
+  /** Share of champions' area ability damage ignored. */
+  areaReduction: number;
+  radius: number;
+  damage: Ranked;
+  apRatio: number;
+  /** Plus this share of each target's max health. */
+  maxHpPct: number;
+  perDodge: number;
+  maxDodges: number;
+  stun: number;
+}
+
+/**
+ * Passive, once learned: every third basic attack in a row deals bonus magic damage. Active: a
+ * swing around the caster; if it hits a champion he gains armor and magic resist, and while it
+ * lasts every second attack carries the bonus (LoL's Grandmaster-at-Arms). He can walk during the cast.
+ */
+export interface GrandmasterAbility extends DamagingAbility {
+  kind: 'grandmaster';
+  /** Bonus damage of the empowered attack. */
+  attackDamage: Ranked;
+  attackApRatio: number;
+  vsStructures: number;
+  /** Plain attacks before each empowered one, normally and while active. */
+  attacks: number;
+  activeAttacks: number;
+  stackDuration: number;
+  radius: number;
+  damage: Ranked;
+  apRatio: number;
+  duration: number;
+  armor: Ranked;
+  armorBonusAdRatio: number;
+  /** For each champion hit after the first. */
+  armorPerExtra: Ranked;
+  armorPerExtraBonusAdRatio: number;
+  /** Magic resist gained, as a share of the armor. */
+  magicResistShare: number;
+  size: number;
+}
+
 /** Every ability kind. New kinds get added to this union. */
 export type AbilityDef =
   | SkillshotAbility
@@ -471,7 +640,19 @@ export type AbilityDef =
   | SonicWaveAbility
   | SafeguardAbility
   | TempestAbility
-  | DragonsRageAbility;
+  | DragonsRageAbility
+  | EmpowerAbility
+  | RendAbility
+  | CullAbility
+  | SliceAbility
+  | DominusAbility
+  | LeapStrikeAbility
+  | CounterStrikeAbility
+  | GrandmasterAbility;
+
+/** Abilities that hit an area rather than one target, for what weakens area damage. */
+export const isAreaAbility = (a: AbilityDef): boolean =>
+  a.kind === 'skillshot' ? !a.stopsAtFirstHit : ['area', 'arcanopulse', 'eye', 'rite', 'tempest', 'steelTempest', 'cull', 'slice', 'dominus', 'counterStrike', 'grandmaster'].includes(a.kind);
 
 /** What an ability's hits deal. */
 export const damageTypeOf = (ability: AbilityDef): DamageType =>
@@ -540,7 +721,43 @@ export interface FlurryPassive {
   energy: [number, number, number][];
 }
 
-export type PassiveDef = AbilityHitAttackSpeedPassive | ExecuteAttackPassive | FlowShieldPassive | ManaSurgePassive | FlurryPassive;
+/** Each basic attack adds a stack of bonus attack speed; they fall off one at a time once he stops (LoL's Relentless Assault). */
+export interface AttackStacksPassive {
+  kind: 'attackStacks';
+  name: string;
+  /** [from champion level, bonus attack speed per stack] */
+  perStack: [number, number][];
+  maxStacks: number;
+  duration: number;
+  /** Seconds between stacks falling off after that. */
+  falloff: number;
+}
+
+/**
+ * Fury: attacks and abilities fill the bar, faster while badly hurt, and it drains out of
+ * combat. With `cost` of it, the next basic ability spends that for a stronger version (LoL's Reign of Anger).
+ */
+export interface FuryPassive {
+  kind: 'fury';
+  name: string;
+  perAttack: number;
+  /** Below this share of health, all Fury gained is multiplied by 1 + `lowHpBonus`. */
+  lowHp: number;
+  lowHpBonus: number;
+  cost: number;
+  combatSeconds: number;
+  /** Fury lost per second out of combat. */
+  decayPerSecond: number;
+}
+
+export type PassiveDef =
+  | AbilityHitAttackSpeedPassive
+  | ExecuteAttackPassive
+  | FlowShieldPassive
+  | ManaSurgePassive
+  | FlurryPassive
+  | AttackStacksPassive
+  | FuryPassive;
 
 /** Champions are played; minions and turrets are run by the lane (see lane.ts). */
 export type UnitKind = 'champion' | 'minion' | 'turret';
@@ -592,7 +809,7 @@ export interface ChampionDef {
   maxHp: number;
   /** Mana or energy, per `resource`. Ability costs (`manaCost`) spend it. */
   maxMana: number;
-  resource?: 'mana' | 'energy' | 'flow';
+  resource?: 'mana' | 'energy' | 'flow' | 'fury';
   hpRegen: number;
   manaRegen: number;
   /** Edge to edge, as in LoL: 550 reaches 550 + both radii (680 between centers at radius 65). */
@@ -741,6 +958,7 @@ export const WAYFINDER: ChampionDef = {
       damage: [20, 45, 70, 95, 120],
       adRatio: 1.3,
       stopsAtFirstHit: true,
+      dodgeable: true, // Mystic Shot applies on-hit effects, so it can be dodged
       onHit: { reduceCooldowns: 1.5 },
     },
     W: {
@@ -1307,6 +1525,241 @@ export const VEILED_FIST: ChampionDef = {
   },
 };
 
+/**
+ * A crocodile warlord with a double-ended crescent blade, whose kit mirrors Renekton's (live
+ * patch 26.24 numbers from LoL's game data and wiki; see reports/Renekton stats and ability
+ * scaling.md). Names are original; Riot's are trademarks. He runs on Fury: it starts empty,
+ * fills by fighting, and at 50 the next basic ability spends it for a stronger version.
+ */
+export const CRESCENT_MAW: ChampionDef = {
+  id: 'crescentmaw',
+  starterItem: 'guardiansBlade',
+  name: 'Crescent Maw',
+  radius: 80, // Renekton's; most champions have 65
+  moveSpeed: 345,
+  turnRate: 25,
+  maxHp: 660,
+  maxMana: 100,
+  resource: 'fury',
+  hpRegen: 1.6, // 8 per 5 s
+  manaRegen: 0,
+  attackRange: 125,
+  attackSpeed: 0.665,
+  windupPct: 0.1773,
+  attackDamage: 69, // Renekton's
+  armor: 35,
+  magicResist: 28,
+  attackProjectileSpeed: 0,
+  growth: { maxHp: 111, maxMana: 0, hpRegen: 0.15, manaRegen: 0, attackDamage: 4.15, attackSpeed: 0.0275, armor: 5.2, magicResist: 2.05 },
+  passive: {
+    kind: 'fury',
+    name: 'Rising Wrath',
+    perAttack: 5,
+    lowHp: 0.5,
+    lowHpBonus: 0.5,
+    cost: 50,
+    combatSeconds: 12,
+    decayPerSecond: 4,
+  },
+  abilities: {
+    Q: {
+      kind: 'cull',
+      name: 'Crescent Reap',
+      damageType: 'physical',
+      cooldown: 7,
+      manaCost: 0,
+      castTime: 0,
+      radius: 400,
+      dominusRadius: 480,
+      damage: [60, 90, 120, 150, 180],
+      bonusAdRatio: 1,
+      furyDamage: [90, 135, 180, 225, 270],
+      furyBonusAdRatio: 1.4,
+      heal: [2, 3, 4, 5, 6],
+      healBonusAdRatio: 0.02,
+      championHeal: [12, 20, 28, 36, 44],
+      championHealBonusAdRatio: 0.17,
+      healCap: [50, 75, 100, 125, 150],
+      furyHealMultiplier: 3,
+      furyHealCapMultiplier: 4,
+      fury: 2.5,
+      championFury: 10,
+      furyCap: 30,
+      lockout: 0.25,
+    },
+    W: {
+      kind: 'rend',
+      name: 'Savage Rend',
+      damageType: 'physical',
+      cooldown: [16, 14, 12, 10, 8],
+      manaCost: 0,
+      castTime: 0,
+      duration: 7, // the wiki's; the data file's buff lasts 6
+      rangeBonus: 50,
+      windup: 0.2,
+      strikes: 2,
+      furyStrikes: 3,
+      strikeInterval: 0.15,
+      damage: [5, 20, 35, 50, 65],
+      adRatio: 0.75,
+      stun: 0.75,
+      furyStun: 1.5,
+      lockout: 0.525,
+      championFury: 10,
+    },
+    E: {
+      kind: 'slice',
+      name: 'Tearing Rush',
+      damageType: 'physical',
+      cooldown: [16, 14.5, 13, 11.5, 10],
+      manaCost: 0,
+      castTime: 0,
+      dashDistance: 450,
+      dashSpeed: 750, // the data file's; the wiki says 760
+      dashSpeedMoveRatio: 1,
+      recastWindow: 4,
+      damage: [40, 70, 100, 130, 160],
+      bonusAdRatio: 0.9,
+      furyDamage: [70, 115, 160, 205, 250],
+      furyBonusAdRatio: 1.35,
+      armorShred: [0.25, 0.275, 0.3, 0.325, 0.35],
+      shredDuration: 4,
+      fury: 2,
+      championFury: 10,
+      furyCap: 30,
+    },
+    R: {
+      kind: 'dominus',
+      name: 'Sunken Tyrant',
+      damageType: 'magic',
+      cooldown: [120, 100, 80],
+      manaCost: 0,
+      castTime: 0.25,
+      duration: 15,
+      bonusHp: [300, 500, 700],
+      rangeBonus: 25,
+      fury: 20,
+      furyPerSecond: 5,
+      radius: 375,
+      tickInterval: 0.5,
+      damage: [30, 75, 120],
+      bonusAdRatio: 0.05,
+      apRatio: 0.05,
+      size: 1.2,
+    },
+  },
+};
+
+/**
+ * A hooded wanderer who fights with a burning brazier on a staff, whose kit mirrors Jax's (live
+ * patch 26.24 numbers from LoL's game data and wiki; see reports/Jax stats and ability
+ * scaling.md). Names are original; Riot's are trademarks.
+ */
+export const EMBER_WARDEN: ChampionDef = {
+  id: 'emberwarden',
+  starterItem: 'guardiansHammer',
+  name: 'Ember Warden',
+  radius: 65,
+  moveSpeed: 350,
+  turnRate: 25,
+  maxHp: 650,
+  maxMana: 339,
+  hpRegen: 1.7, // 8.5 per 5 s
+  manaRegen: 1.64, // 8.2 per 5 s
+  attackRange: 125,
+  attackSpeed: 0.638,
+  windupPct: 0.2081,
+  attackDamage: 68, // Jax's
+  armor: 36,
+  magicResist: 32,
+  attackProjectileSpeed: 0,
+  growth: { maxHp: 103, maxMana: 52, hpRegen: 0.11, manaRegen: 0.14, attackDamage: 4.25, attackSpeed: 0.034, armor: 4.2, magicResist: 2.05 },
+  passive: {
+    kind: 'attackStacks',
+    name: 'Rising Tempo',
+    perStack: [
+      [1, 0.05],
+      [4, 0.065],
+      [7, 0.08],
+      [10, 0.095],
+      [13, 0.11],
+      [16, 0.125],
+    ],
+    maxStacks: 8,
+    duration: 2.5,
+    falloff: 0.25, // the wiki's; the data file says 0.35
+  },
+  abilities: {
+    Q: {
+      kind: 'leapStrike',
+      name: 'Brazier Leap',
+      damageType: 'physical',
+      cooldown: [8, 7.5, 7, 6.5, 6],
+      manaCost: 50,
+      castTime: 0,
+      range: 700,
+      dashSpeed: 1400, // not documented anywhere: an estimate
+      damage: [65, 105, 145, 185, 225],
+      bonusAdRatio: 1,
+    },
+    W: {
+      kind: 'empower',
+      name: 'Kindled Strike',
+      damageType: 'magic',
+      cooldown: [7, 6, 5, 4, 3],
+      manaCost: 30,
+      castTime: 0,
+      duration: 10,
+      rangeBonus: 50,
+      damage: [50, 85, 120, 155, 190],
+      apRatio: 0.6,
+      vsStructures: 0.5,
+    },
+    E: {
+      kind: 'counterStrike',
+      name: 'Ashen Guard',
+      damageType: 'magic',
+      cooldown: [17, 15, 13, 11, 9],
+      manaCost: [50, 60, 70, 80, 90],
+      castTime: 0,
+      duration: 2,
+      minTime: 1,
+      areaReduction: 0.25,
+      radius: 375,
+      damage: [40, 70, 100, 130, 160],
+      apRatio: 0.7,
+      maxHpPct: 0.04,
+      perDodge: 0.2,
+      maxDodges: 5,
+      stun: 1,
+    },
+    R: {
+      kind: 'grandmaster',
+      name: 'Everburning',
+      damageType: 'magic',
+      cooldown: [110, 100, 90],
+      manaCost: 100,
+      castTime: 0.25,
+      attackDamage: [75, 130, 185],
+      attackApRatio: 0.6,
+      vsStructures: 0.5,
+      attacks: 2,
+      activeAttacks: 1,
+      stackDuration: 2.5,
+      radius: 375,
+      damage: [100, 175, 250],
+      apRatio: 1,
+      duration: 8,
+      armor: [45, 60, 75],
+      armorBonusAdRatio: 0.4,
+      armorPerExtra: [20, 25, 30],
+      armorPerExtraBonusAdRatio: 0.1,
+      magicResistShare: 0.6,
+      size: 1.1,
+    },
+  },
+};
+
 export const CHAMPIONS: Record<string, ChampionDef> = {
   [MARKSMAN.id]: MARKSMAN,
   [WAYFINDER.id]: WAYFINDER,
@@ -1314,6 +1767,8 @@ export const CHAMPIONS: Record<string, ChampionDef> = {
   [EXILED_BLADE.id]: EXILED_BLADE,
   [ARCANE_ASCENDANT.id]: ARCANE_ASCENDANT,
   [VEILED_FIST.id]: VEILED_FIST,
+  [CRESCENT_MAW.id]: CRESCENT_MAW,
+  [EMBER_WARDEN.id]: EMBER_WARDEN,
 };
 
 /** Every unit definition by id, for rebuilding units from snapshots. */
@@ -1326,7 +1781,7 @@ export const UNIT_DEFS: Record<string, ChampionDef> = {
 };
 
 /** Champions offered in champion select. */
-export const PLAYABLE = [WAYFINDER, EXILED_BLADE, ARCANE_ASCENDANT, VEILED_FIST];
+export const PLAYABLE = [WAYFINDER, EXILED_BLADE, ARCANE_ASCENDANT, VEILED_FIST, CRESCENT_MAW, EMBER_WARDEN];
 
 // --- summoner spells ------------------------------------------------------------
 // Numbers from the LoL wiki pages for each spell (Summoner's Rift values). Unit-targeted

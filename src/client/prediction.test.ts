@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Authority } from '../net/authority';
 import type { CommandMessage, Snapshot } from '../net/protocol';
-import { TICK_RATE } from '../sim/defs';
+import { TICK_RATE, type AbilitySlot } from '../sim/defs';
 import { dist, type Vec } from '../sim/math';
 import type { PlayerCommand } from '../sim/world';
 import { Predictor } from './prediction';
@@ -183,5 +183,52 @@ describe('Predictor', () => {
       }
       expect(seen.filter((t) => t === 'lastBreath'), `latency ${latency}`).toHaveLength(1);
     }
+  });
+
+  /** Casts each slot in turn with everything learned, the target close by, and collects what the client shows. */
+  function playKit(champ: string, casts: [AbilitySlot, number][]) {
+    const h = harness(() => 4, champ);
+    const world = h.server.world;
+    const me = [...world.units.values()].find((u) => u.def.id === champ)!;
+    const foe = world.units.get(h.dummyId)!;
+    foe.pos = { x: me.pos.x + 300, y: me.pos.y };
+    me.ranks = { Q: 1, W: 1, E: 1, R: 1 };
+    h.run(TICK_RATE * 2);
+    h.predictor.drainEvents();
+    h.corrections.length = 0;
+    const shown: string[] = [];
+    const run = (ticks: number) => {
+      for (let i = 0; i < ticks; i++) {
+        h.run(1);
+        foe.hp = foe.stats.maxHp;
+        shown.push(...h.predictor.drainEvents().map((e) => ('slot' in e ? `${e.type}${e.slot}` : e.type)));
+      }
+    };
+    for (const [slot, wait] of casts) {
+      h.issue({ type: 'cast', slot, target: { ...foe.pos } });
+      run(wait);
+    }
+    run(TICK_RATE * 2);
+    return { h, me, count: (event: string) => shown.filter((x) => x === event).length };
+  }
+
+  it("predicts the crocodile's whirl and dash exactly, and shows each once", () => {
+    const { h, me, count } = playKit('crescentmaw', [['Q', 20], ['E', 30], ['R', 20]]);
+    expect(me.cooldowns.Q).toBeGreaterThan(0);
+    expect(me.cooldowns.E).toBeGreaterThan(0);
+    expect(me.statuses.some((s) => s.kind === 'dominus')).toBe(true);
+    for (const e of ['slashQ', 'castFiredQ', 'castFiredE', 'castFiredR']) expect(count(e), e).toBe(1);
+    expect(Math.max(...h.corrections)).toBeLessThan(1e-6);
+    expect(dist(h.predicted(), h.authoritative())).toBeLessThan(1e-6);
+  });
+
+  it("predicts the warden's leap, guard and answering strike, and shows each once", () => {
+    const { h, me, count } = playKit('emberwarden', [['Q', 25], ['E', 75], ['R', 20]]);
+    expect(me.cooldowns.Q).toBeGreaterThan(0);
+    expect(me.statuses.some((s) => s.kind === 'grandmaster')).toBe(true);
+    for (const e of ['castFiredQ', 'slashE', 'castFiredE', 'slashR', 'castFiredR']) expect(count(e), e).toBe(1);
+    // The leap chases a unit the client only knows from snapshots, so a small correction is fine.
+    expect(Math.max(...h.corrections)).toBeLessThan(50);
+    expect(dist(h.predicted(), h.authoritative())).toBeLessThan(1e-6);
   });
 });

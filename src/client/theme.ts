@@ -1,5 +1,5 @@
 import type { ChampionDef, SummonerId } from '../sim/defs';
-import type { Team } from '../sim/world';
+import { sizeOf, type Team, type Unit } from '../sim/world';
 
 export const COLORS = {
   blue: 0x3d8bff,
@@ -12,6 +12,7 @@ export const COLORS = {
   mana: 0x4aa3ff,
   energy: 0xf2d16b,
   flow: 0xdfe9ef,
+  fury: 0xd9482b,
   gold: 0xc8aa6e,
   text: 0xf4f1e8,
   muted: 0x9aa7a0,
@@ -19,9 +20,9 @@ export const COLORS = {
   attackMarker: 0xff5a5a,
 };
 
-/** The resource bar's color: mana, energy, or Flow. */
+/** The resource bar's color: mana, energy, Flow or Fury. */
 export const resourceColor = (def: ChampionDef): number =>
-  def.resource === 'energy' ? COLORS.energy : def.resource === 'flow' ? COLORS.flow : COLORS.mana;
+  def.resource === 'energy' ? COLORS.energy : def.resource === 'flow' ? COLORS.flow : def.resource === 'fury' ? COLORS.fury : COLORS.mana;
 
 /** Each summoner spell's color, after its LoL icon. */
 export const SUMMONER_COLORS: Record<SummonerId, number> = {
@@ -64,6 +65,9 @@ export const modelHeight = (def: ChampionDef): number => {
   const kind = def.kind ?? 'champion';
   return MODEL_HEIGHT[kind] * (def.radius / REFERENCE_RADIUS[kind]);
 };
+
+/** The same for a unit in the match, which some ultimates make bigger. */
+export const unitHeight = (u: Unit): number => modelHeight(u.def) * sizeOf(u);
 
 /** Health bar colors seen from the player's side. */
 export const hpColor = (allied: boolean, isPlayer: boolean): number =>

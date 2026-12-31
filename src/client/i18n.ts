@@ -29,7 +29,7 @@ export function detectLanguage(): Lang {
   return 'en';
 }
 
-type Resource = 'mana' | 'energy' | 'flow';
+type Resource = 'mana' | 'energy' | 'flow' | 'fury';
 
 export interface Messages {
   menu: {
@@ -72,7 +72,7 @@ export interface Messages {
     farm: (cs: number, max: number, enemy: number, gold: number) => string;
     you: string; enemy: string;
   };
-  floats: { marked: string; ignite: string; exhaust: string; airborne: string; shield: string; level: string; cancel: string; stunned: string };
+  floats: { marked: string; ignite: string; exhaust: string; airborne: string; shield: string; level: string; cancel: string; stunned: string; dodged: string };
   status: {
     offline: string; disconnected: string; practice: string; duel: string;
     room: (id: string) => string; waiting: string;
@@ -151,7 +151,7 @@ const en: Messages = {
     heal: 'heal by level + 30% move speed for 1 s',
     barrier: 'shield by level for 2.5 s',
   },
-  resources: { mana: 'mana', energy: 'energy', flow: 'Flow' },
+  resources: { mana: 'mana', energy: 'energy', flow: 'Flow', fury: 'Fury' },
   hud: {
     goal: (cs) => `Win: first blood · first turret · first to ${cs} CS`,
     skillPoints: (n) => `${n} skill point${n > 1 ? 's' : ''} to spend`,
@@ -161,7 +161,7 @@ const en: Messages = {
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (enemy ${enemy})  ·  ${gold} gold`,
     you: 'You', enemy: 'Enemy',
   },
-  floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel', stunned: 'STUNNED' },
+  floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel', stunned: 'STUNNED', dodged: 'dodged' },
   status: {
     offline: 'offline', disconnected: 'disconnected from server', practice: 'online practice', duel: 'online duel',
     room: (id) => `room ${id}`, waiting: 'waiting for opponent…',
@@ -252,7 +252,7 @@ const zhTW: Messages = {
     heal: '依等級回復生命，並提高 30% 跑速 1 秒',
     barrier: '依等級獲得護盾，持續 2.5 秒',
   },
-  resources: { mana: '魔力', energy: '能量', flow: '劍意' },
+  resources: { mana: '魔力', energy: '能量', flow: '劍意', fury: '怒氣' },
   hud: {
     goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀`,
     skillPoints: (n) => `${n} 點技能點可用`,
@@ -262,7 +262,7 @@ const zhTW: Messages = {
     farm: (cs, max, enemy, gold) => `補刀 ${cs}/${max}（敵方 ${enemy}）  ·  ${gold} 金幣`,
     you: '你', enemy: '敵人',
   },
-  floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消', stunned: '暈眩' },
+  floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消', stunned: '暈眩', dodged: '閃避' },
   status: {
     offline: '離線', disconnected: '已與伺服器斷線', practice: '線上練習', duel: '線上對決',
     room: (id) => `房間 ${id}`, waiting: '等待對手中…',
@@ -312,6 +312,7 @@ const zhTW: Messages = {
     'Spell Momentum': '法術動能', 'Arcane Bolt': '奧術飛彈', 'Rune Orb': '符文寶珠', 'Phase Step': '相位步', 'Skyline Barrage': '天際彈幕',
     'Prey on the Weak': '弱肉強食', 'Night Star': '夜星', 'Echo Shadow': '回聲之影', 'Umbral Slash': '冥影斬', 'Final Mark': '終結印記',
     "Wanderer's Resolve": '浪人之心', 'Gale Thrust': '疾風突刺', 'Squall Wall': '狂風之牆', 'Drifting Cut': '流風斬', 'Final Gale': '終焉之風', 'Arcane Ascendant': '奧術飛昇者', 'Veiled Fist': '蒙眼拳師', "Guardian's Blade": '守護者之刃', "Guardian's Hammer": '守護者之錘', "Guardian's Orb": '守護者之球', "Guardian's Horn": '守護者之角', 'Momentum': '連擊', 'Echo Strike': '回音擊', 'Guardian Leap': '守護之躍', 'Thunder Stomp': '雷霆踏', 'Serpent Kick': '蛟龍踢', 'Mana Torrent': '法力湧泉', 'Arc Lance': '奧術長槍', 'Eye of Ruin': '毀滅之眼', 'Static Orb': '靜電寶珠', 'Rite of Ascension': '飛昇儀式',
+    'Crescent Maw': '彎月巨顎', 'Ember Warden': '餘燼守衛', 'Rising Wrath': '怒意高漲', 'Crescent Reap': '彎月橫斬', 'Savage Rend': '蠻橫撕裂', 'Tearing Rush': '裂地突進', 'Sunken Tyrant': '沉淵暴君', 'Rising Tempo': '漸入佳境', 'Brazier Leap': '火盆躍擊', 'Kindled Strike': '燃火一擊', 'Ashen Guard': '灰燼守勢', 'Everburning': '長明不熄',
     Flash: '閃現', Ignite: '點燃', Exhaust: '虛弱', Heal: '治癒術', Barrier: '光盾',
   },
 };
@@ -359,7 +360,7 @@ const ja: Messages = {
     heal: 'レベルに応じて回復 + 1秒間移動速度 30%',
     barrier: 'レベルに応じたシールドを 2.5 秒',
   },
-  resources: { mana: 'マナ', energy: '気', flow: 'フロー' },
+  resources: { mana: 'マナ', energy: '気', flow: 'フロー', fury: 'フューリー' },
   hud: {
     goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS`,
     skillPoints: (n) => `スキルポイント ${n}`,
@@ -369,7 +370,7 @@ const ja: Messages = {
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max}（敵 ${enemy}）  ·  ${gold} ゴールド`,
     you: 'あなた', enemy: '敵',
   },
-  floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル', stunned: 'スタン' },
+  floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル', stunned: 'スタン', dodged: '回避' },
   status: {
     offline: 'オフライン', disconnected: 'サーバーから切断されました', practice: 'オンライン練習', duel: 'オンラインデュエル',
     room: (id) => `ルーム ${id}`, waiting: '対戦相手を待っています…',
@@ -419,6 +420,7 @@ const ja: Messages = {
     'Spell Momentum': '魔力の勢い', 'Arcane Bolt': '秘術の矢', 'Rune Orb': 'ルーンオーブ', 'Phase Step': 'フェイズステップ', 'Skyline Barrage': 'スカイライン・バラージ',
     'Prey on the Weak': '弱者狩り', 'Night Star': '夜星', 'Echo Shadow': '残響の影', 'Umbral Slash': '冥影斬', 'Final Mark': '終焉の刻印',
     "Wanderer's Resolve": '流浪者の決意', 'Gale Thrust': '疾風突き', 'Squall Wall': '突風の壁', 'Drifting Cut': '流れ斬り', 'Final Gale': '終の烈風', 'Arcane Ascendant': '秘術の昇華者', 'Veiled Fist': '覆面の拳士', "Guardian's Blade": 'ガーディアンブレード', "Guardian's Hammer": 'ガーディアンハンマー', "Guardian's Orb": 'ガーディアンオーブ', "Guardian's Horn": 'ガーディアンホーン', 'Momentum': '連撃', 'Echo Strike': '残響撃', 'Guardian Leap': '守護の跳躍', 'Thunder Stomp': '雷踏', 'Serpent Kick': '蛟龍蹴', 'Mana Torrent': 'マナの奔流', 'Arc Lance': 'アークランス', 'Eye of Ruin': '破滅の眼', 'Static Orb': 'スタティックオーブ', 'Rite of Ascension': '昇華の儀',
+    'Crescent Maw': '三日月の大顎', 'Ember Warden': '残り火の番人', 'Rising Wrath': '高まる怒り', 'Crescent Reap': '三日月薙ぎ', 'Savage Rend': '蛮裂', 'Tearing Rush': '切り裂く突進', 'Sunken Tyrant': '水底の暴君', 'Rising Tempo': '高まる調子', 'Brazier Leap': '火鉢の跳躍', 'Kindled Strike': '熾火の一撃', 'Ashen Guard': '灰の構え', 'Everburning': '不滅の炎',
     Flash: 'フラッシュ', Ignite: 'イグナイト', Exhaust: 'イグゾースト', Heal: 'ヒール', Barrier: 'バリア',
   },
 };
@@ -466,7 +468,7 @@ const ko: Messages = {
     heal: '레벨에 따라 회복 + 1초 동안 이동 속도 30%',
     barrier: '레벨에 따른 보호막 2.5초',
   },
-  resources: { mana: '마나', energy: '기력', flow: '기류' },
+  resources: { mana: '마나', energy: '기력', flow: '기류', fury: '분노' },
   hud: {
     goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}`,
     skillPoints: (n) => `스킬 포인트 ${n}`,
@@ -476,7 +478,7 @@ const ko: Messages = {
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (적 ${enemy})  ·  ${gold} 골드`,
     you: '나', enemy: '적',
   },
-  floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소', stunned: '기절' },
+  floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소', stunned: '기절', dodged: '회피' },
   status: {
     offline: '오프라인', disconnected: '서버와 연결이 끊겼습니다', practice: '온라인 연습', duel: '온라인 대결',
     room: (id) => `방 ${id}`, waiting: '상대를 기다리는 중…',
@@ -526,6 +528,7 @@ const ko: Messages = {
     'Spell Momentum': '주문 가속', 'Arcane Bolt': '비전 화살', 'Rune Orb': '룬 구체', 'Phase Step': '위상 걸음', 'Skyline Barrage': '하늘 포격',
     'Prey on the Weak': '약자 사냥', 'Night Star': '밤별', 'Echo Shadow': '메아리 그림자', 'Umbral Slash': '암영 베기', 'Final Mark': '최후의 표식',
     "Wanderer's Resolve": '방랑자의 결의', 'Gale Thrust': '질풍 찌르기', 'Squall Wall': '돌풍 장벽', 'Drifting Cut': '유랑 베기', 'Final Gale': '최후의 질풍', 'Arcane Ascendant': '비전 승천자', 'Veiled Fist': '눈가린 주먹', "Guardian's Blade": '수호자의 검', "Guardian's Hammer": '수호자의 망치', "Guardian's Orb": '수호자의 보주', "Guardian's Horn": '수호자의 뿔피리', 'Momentum': '연격', 'Echo Strike': '메아리 일격', 'Guardian Leap': '수호 도약', 'Thunder Stomp': '천둥 발구르기', 'Serpent Kick': '용사 발차기', 'Mana Torrent': '마나 격류', 'Arc Lance': '비전 창', 'Eye of Ruin': '파멸의 눈', 'Static Orb': '정전기 구체', 'Rite of Ascension': '승천 의식',
+    'Crescent Maw': '초승달 아귀', 'Ember Warden': '잿불 파수꾼', 'Rising Wrath': '차오르는 분노', 'Crescent Reap': '초승달 베기', 'Savage Rend': '야만의 난도질', 'Tearing Rush': '찢는 돌진', 'Sunken Tyrant': '가라앉은 폭군', 'Rising Tempo': '고조되는 박자', 'Brazier Leap': '화로 도약', 'Kindled Strike': '불붙은 일격', 'Ashen Guard': '잿빛 방어', 'Everburning': '꺼지지 않는 불',
     Flash: '점멸', Ignite: '점화', Exhaust: '탈진', Heal: '회복', Barrier: '방어막',
   },
 };

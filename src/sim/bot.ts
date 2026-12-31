@@ -10,7 +10,7 @@ import {
   type SummonerSlot,
 } from './defs';
 import { add, clamp, dist, len, lerpVec, normalize, scale, sub, type Vec } from './math';
-import { bonusAttackDamage, canRankUp, chargedRange, chargingOf, isAirborne, isChampion, isMinion, isStructure, mitigate, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
+import { bonusAttackDamage, canRankUp, chargedRange, chargingOf, evasionOf, hasFury, isAirborne, isChampion, isMinion, isStructure, isStunned, mitigate, readiedOf, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
 
 export interface BotOptions {
   /** Seconds before it reacts to a skillshot it can see coming (from the start of the cast). */
@@ -151,8 +151,11 @@ export class PracticeBot {
    */
   private spendSkillPoints(me: Unit): void {
     const order: AbilitySlot[] = me.def.shadowMimics ? ['Q', 'E', 'W'] : ['Q', 'W', 'E'];
+    // A dodging stance wins the first trade, so it comes first.
+    const stance = order.find((slot) => me.def.abilities[slot]?.kind === 'counterStrike');
+    const learn = stance ? [stance, ...order.filter((slot) => slot !== stance)] : order;
     while (me.skillPoints > 0) {
-      const unlearned = order.find((slot) => me.ranks[slot] === 0 && canRankUp(me, slot));
+      const unlearned = learn.find((slot) => me.ranks[slot] === 0 && canRankUp(me, slot));
       const slot = canRankUp(me, 'R') ? 'R' : (unlearned ?? order.find((s) => canRankUp(me, s)));
       if (!slot) return;
       this.issue({ type: 'levelUp', slot });
@@ -321,7 +324,10 @@ export class PracticeBot {
         continue;
       }
 
+      // Already waiting on its next attack, or mid-stance.
+      if (readiedOf(me)?.slot === slot || evasionOf(me)?.slot === slot) continue;
       if (me.cooldowns[slot] > 0 || me.mana < this.cost(me, slot, ability)) continue;
+      const reach = me.def.attackRange + me.def.radius + foe.def.radius;
       switch (ability.kind) {
         case 'skillshot': {
           if (!targetable) break;
@@ -343,10 +349,10 @@ export class PracticeBot {
             this.issue({ type: 'cast', slot, target: add(me.pos, scale(away, ability.range)) });
             return true;
           }
-          const reach = ability.range + me.def.attackRange + me.def.radius + foe.def.radius;
+          const blinkReach = ability.range + reach;
           const bolt = ability.bolt ? mitigate(atRank(ability.bolt.damage, me.ranks[slot]), ability.bolt.damageType, foe, me) : 0;
           const finish = bolt + mitigate(me.stats.attackDamage, 'physical', foe, me);
-          if (targetable && !foeSafe && foe.hp <= finish && d <= reach && myHp > 0.4) {
+          if (targetable && !foeSafe && foe.hp <= finish && d <= blinkReach && myHp > 0.4) {
             this.issue({ type: 'cast', slot, target: foe.pos });
             return true;
           }
@@ -361,9 +367,9 @@ export class PracticeBot {
           return true;
         }
         case 'area': {
-          const reach = ability.radius + foe.def.radius;
-          const fromShadow = me.def.shadowMimics?.includes(slot) && this.world.ownShadows(me).some((s) => dist(s.pos, foe.pos) <= reach);
-          if (targetable && (d <= reach || fromShadow)) {
+          const slashReach = ability.radius + foe.def.radius;
+          const fromShadow = me.def.shadowMimics?.includes(slot) && this.world.ownShadows(me).some((s) => dist(s.pos, foe.pos) <= slashReach);
+          if (targetable && (d <= slashReach || fromShadow)) {
             this.issue({ type: 'cast', slot, target: foe.pos });
             return true;
           }
@@ -436,6 +442,52 @@ export class PracticeBot {
           this.issue({ type: 'cast', slot, target: foe.pos });
           return true;
         }
+        case 'empower':
+        case 'rend': {
+          // Ready it as it gets into reach, right after an attack when it can: it resets the attack timer.
+          if (!targetable || d > reach + ability.rangeBonus + 80) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'cull': {
+          const near = (u: Unit) => u.team !== me.team && !isStructure(u) && this.world.isTargetable(u) && dist(me.pos, u.pos) <= ability.radius + u.def.radius * 0.8;
+          const crowd = [...this.world.units.values()].filter((u) => isMinion(u) && near(u)).length;
+          // On the foe, or on a wave to build Fury (never spending it there).
+          if (!(targetable && near(foe)) && (crowd < 3 || hasFury(me))) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'slice': {
+          if (myHp < 0.25 && d < 500) {
+            this.issue({ type: 'cast', slot, target: add(me.pos, scale(normalize(sub(me.pos, foe.pos)), ability.dashDistance)) });
+            return true;
+          }
+          if (!targetable || foeSafe || myHp < 0.35 || d > ability.dashDistance + 80 || (d < 200 && foeHp > 0.4)) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'dominus': {
+          if (!targetable || foeSafe || d > 500 || (foeHp > 0.75 && myHp > 0.6)) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'counterStrike': {
+          // Up as the fight starts: in reach, or about to leap in.
+          const leaping = d < 700 && !foeSafe && myHp > 0.35 && !!this.readySlot(me, (a) => a.kind === 'leapStrike');
+          if (!targetable || (d > ability.radius && !leaping)) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'leapStrike': {
+          if (!targetable || foeSafe || myHp < 0.35 || d > ability.range + foe.def.radius || (d < reach && foeHp > 0.4)) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
+        case 'grandmaster': {
+          if (!targetable || d > ability.radius || (foeHp > 0.75 && myHp > 0.6)) break;
+          this.issue({ type: 'cast', slot, target: foe.pos });
+          return true;
+        }
         case 'deathMark': {
           const comboReady = me.cooldowns.Q <= 0 || me.cooldowns.E <= 0;
           if (targetable && !foeSafe && d <= ability.range + foe.def.radius && (foeHp < 0.7 || comboReady) && myHp > 0.25) {
@@ -450,6 +502,25 @@ export class PracticeBot {
   }
 
   private useRecast(me: Unit, foe: Unit, slot: AbilitySlot, ability: AbilityDef, left: number, targetId: number | null, foeSafe: boolean): boolean {
+    if (ability.kind === 'counterStrike') {
+      // Strike before the foe slips out of it, or once it has dodged enough; otherwise it goes off by itself.
+      const gap = dist(me.pos, foe.pos);
+      const worth = gap < ability.radius && (gap > ability.radius - 120 || (evasionOf(me)?.dodged ?? 0) >= 3);
+      if (worth) this.issue({ type: 'cast', slot, target: foe.pos });
+      return worth;
+    }
+    if (ability.kind === 'slice') {
+      const gap = dist(me.pos, foe.pos);
+      const low = me.hp / me.stats.maxHp < 0.3;
+      if (low || foeSafe) {
+        this.issue({ type: 'cast', slot, target: me.spawn });
+        return true;
+      }
+      // Back through the foe to stay on it, to strip its armor, or before the window closes; not while it is stunned in reach.
+      if (gap > ability.dashDistance + 80 || (isStunned(foe) && gap < 250) || (gap < 250 && !hasFury(me) && left > 0.6)) return false;
+      this.issue({ type: 'cast', slot, target: foe.pos });
+      return true;
+    }
     if (me.mana < (ability.kind === 'sonicWave' || ability.kind === 'safeguard' || ability.kind === 'tempest' ? atRank(ability.recastCost, me.ranks[slot]) : Infinity)) return false;
     const d = dist(me.pos, foe.pos);
     const foeHp = foe.hp / foe.stats.maxHp;

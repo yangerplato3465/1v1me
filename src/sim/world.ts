@@ -22,6 +22,7 @@ import {
   ULTIMATE_MAX_RANK,
   XP_FOR_LEVEL,
   XP_SHARE,
+  isAreaAbility,
   atRank,
   damageMultiplier,
   damageTypeOf,
@@ -49,6 +50,13 @@ import {
   type SteelTempestAbility,
   type SweepingBladeAbility,
   type WindWallAbility,
+  type CullAbility,
+  type DominusAbility,
+  type EmpowerAbility,
+  type GrandmasterAbility,
+  type LeapStrikeAbility,
+  type RendAbility,
+  type SliceAbility,
   type SummonerId,
   type SummonerSlot,
   type UnitKind,
@@ -138,7 +146,25 @@ export type Status =
   /** Recent Sweeping Blade dashes, each making the next hit harder. */
   | { kind: 'sweepStacks'; stacks: number; remaining: number }
   /** Recently dashed through by `sourceId`'s Sweeping Blade, which can't target it again yet. */
-  | { kind: 'sweptBy'; sourceId: number; remaining: number };
+  | { kind: 'sweptBy'; sourceId: number; remaining: number }
+  /** The next basic attack carries this ability (Empower, Ruthless Predator); its cooldown starts when this ends. */
+  | { kind: 'readied'; slot: AbilitySlot; remaining: number }
+  /** Striking `targetId` several times in a row (Ruthless Predator). */
+  | { kind: 'rending'; slot: AbilitySlot; targetId: number; strikesLeft: number; nextIn: number; empowered: boolean; remaining: number }
+  /** No attacks and none of these abilities for a moment; `rooted`: no walking either. */
+  | { kind: 'lockout'; slots: AbilitySlot[]; rooted: boolean; remaining: number }
+  /** Fought recently: Fury doesn't drain. */
+  | { kind: 'combat'; remaining: number }
+  /** Transformed (Dominus): `bonusHp` is part of the unit's max health while it lasts. */
+  | { kind: 'dominus'; slot: AbilitySlot; bonusHp: number; nextTick: number; remaining: number }
+  /** This share of its armor is gone. */
+  | { kind: 'armorShred'; sourceId: number; amount: number; remaining: number }
+  /** Dodging basic attacks (Counter Strike), counting them for the strike that ends it. */
+  | { kind: 'evasion'; slot: AbilitySlot; elapsed: number; dodged: number; remaining: number }
+  /** Plain attacks landed toward the next empowered one (Grandmaster-at-Arms). */
+  | { kind: 'mastery'; stacks: number; remaining: number }
+  /** Grandmaster-at-Arms is active; the resistances are 0 when its swing missed every champion. */
+  | { kind: 'grandmaster'; slot: AbilitySlot; armor: number; magicResist: number; remaining: number };
 
 /** A unit's stats at its current level. */
 export interface UnitStats {
@@ -209,12 +235,13 @@ export interface Unit {
   pos: Vec;
   facing: number;
   hp: number;
-  /** Mana or energy, per def.resource. */
+  /** Mana, energy, Flow or Fury, per def.resource. */
   mana: number;
   order: Order;
   /** Seconds until the next auto-attack may start. */
   attackCooldown: number;
-  windup: { remaining: number; total: number; targetId: number } | null;
+  /** `sure`: an empowered attack, which orders can't cancel. */
+  windup: { remaining: number; total: number; targetId: number; sure?: boolean } | null;
   /** `range`: a charged beam's reach, fixed when it was released. */
   cast: { slot: AbilitySlot; remaining: number; total: number; dir: Vec; target: Vec; targetId: number | null; range?: number } | null;
   /**
@@ -232,6 +259,8 @@ export interface Unit {
     circleQ?: boolean;
     /** Chases a unit at `speed` instead of flying to a fixed point (Resonating Strike, Safeguard). */
     follow?: { targetId: number; speed: number; slot: AbilitySlot };
+    /** Cuts every enemy it passes once (Slice and Dice). `fury` is what it has generated so far. */
+    slice?: { slot: AbilitySlot; second: boolean; empowered: boolean; hitIds: number[]; fury: number };
   } | null;
   cooldowns: Record<AbilitySlot, number>;
   statuses: Status[];
@@ -400,7 +429,11 @@ export type SimEvent =
   /** A blink spell, or the Flash summoner spell (`flash`). */
   | { type: 'blink'; unitId: number; from: Vec; to: Vec; flash?: boolean }
   | { type: 'swap'; unitId: number; from: Vec; to: Vec }
-  | { type: 'slash'; unitId: number; pos: Vec; radius: number }
+  /** A cut or blast all around `pos`. `slot` and `empowered` (it spent Fury, or dodged attacks) tell the newer ones apart. */
+  | { type: 'slash'; unitId: number; pos: Vec; radius: number; slot?: AbilitySlot; empowered?: boolean }
+  /** A basic attack missed: its target was dodging. */
+  | { type: 'dodged'; unitId: number; attackerId: number; pos: Vec }
+  | { type: 'healed'; unitId: number; amount: number }
   | { type: 'marked'; unitId: number; sourceId: number }
   /** Resonating Strike arrived on the unit Sonic Wave marked. */
   | { type: 'resonate'; unitId: number; targetId: number; pos: Vec }
@@ -492,6 +525,64 @@ export function attackSpeedOf(u: Unit): number {
   return u.def.attackSpeed * (1 + bonus);
 }
 
+/** Stats including what lasting effects add to max health (Dominus). */
+export function unitStats(u: Pick<Unit, 'def' | 'level' | 'item' | 'statuses'>): UnitStats {
+  const stats = statsAt(u.def, u.level, u.item);
+  for (const s of u.statuses) if (s.kind === 'dominus') stats.maxHp += s.bonusHp;
+  return stats;
+}
+
+type ReadiedStatus = Extract<Status, { kind: 'readied' }>;
+type EvasionStatus = Extract<Status, { kind: 'evasion' }>;
+type DominusStatus = Extract<Status, { kind: 'dominus' }>;
+type GrandmasterStatus = Extract<Status, { kind: 'grandmaster' }>;
+/** The ability waiting on this unit's next basic attack, if any. */
+export const readiedOf = (u: Unit): ReadiedStatus | undefined => u.statuses.find((s): s is ReadiedStatus => s.kind === 'readied');
+export const evasionOf = (u: Unit): EvasionStatus | undefined => u.statuses.find((s): s is EvasionStatus => s.kind === 'evasion');
+export const dominusOf = (u: Unit): DominusStatus | undefined => u.statuses.find((s): s is DominusStatus => s.kind === 'dominus');
+export const grandmasterOf = (u: Unit): GrandmasterStatus | undefined => u.statuses.find((s): s is GrandmasterStatus => s.kind === 'grandmaster');
+
+/** Attack range (from the unit's edge) with what readied attacks and transformations add. */
+export function attackRangeOf(u: Unit): number {
+  let range = u.def.attackRange;
+  for (const s of u.statuses) {
+    if (s.kind !== 'readied' && s.kind !== 'dominus') continue;
+    const a = u.def.abilities[s.slot];
+    if (a?.kind === 'empower' || a?.kind === 'rend' || a?.kind === 'dominus') range += a.rangeBonus;
+  }
+  return range;
+}
+
+/** How big a unit is drawn, 1 being normal. */
+export function sizeOf(u: Unit): number {
+  for (const s of u.statuses) {
+    if (s.kind !== 'dominus' && !(s.kind === 'grandmaster' && s.armor > 0)) continue;
+    const a = u.def.abilities[s.slot];
+    if (a?.kind === 'dominus' || a?.kind === 'grandmaster') return a.size;
+  }
+  return 1;
+}
+
+/** Enough Fury for the next basic ability to spend it on a stronger version. */
+export const hasFury = (u: Unit): boolean => u.def.passive?.kind === 'fury' && u.mana >= u.def.passive.cost;
+
+/** Whether the next basic attack carries the every-third-hit bonus. */
+export function masteryReady(u: Unit): boolean {
+  const slot = ABILITY_SLOTS.find((k) => u.def.abilities[k]?.kind === 'grandmaster');
+  const a = slot && u.ranks[slot] > 0 ? u.def.abilities[slot] : undefined;
+  if (a?.kind !== 'grandmaster') return false;
+  const stacks = u.statuses.find((s) => s.kind === 'mastery');
+  return stacks?.kind === 'mastery' && stacks.stacks >= (grandmasterOf(u) ? a.activeAttacks : a.attacks);
+}
+
+/** Abilities that work around the caster and don't turn them toward the cursor. */
+export const AROUND_SELF: readonly AbilityDef['kind'][] = ['empower', 'rend', 'cull', 'dominus', 'counterStrike', 'grandmaster'];
+/** What can be cast in the middle of a dash, by the kind of dash. */
+const DURING_DASH: Partial<Record<AbilityDef['kind'], AbilityDef['kind'][]>> = {
+  leapStrike: ['empower', 'counterStrike', 'grandmaster'],
+  slice: ['cull', 'rend'],
+};
+
 /** Move speed with bonus speed (Heal), then the strongest slow (slows don't stack in LoL). */
 export function moveSpeedOf(u: Unit): number {
   let slow = 0;
@@ -527,14 +618,31 @@ export function shieldOf(u: Unit): number {
   return total;
 }
 
+/** Armor and magic resist with what lasting effects add and take away. */
+export function resistsOf(u: Unit): { armor: number; magicResist: number } {
+  let { armor, magicResist } = u.stats;
+  let shred = 0;
+  for (const s of u.statuses) {
+    if (s.kind === 'bulwark') {
+      armor += s.amount;
+      magicResist += s.amount;
+    } else if (s.kind === 'grandmaster') {
+      armor += s.armor;
+      magicResist += s.magicResist;
+    } else if (s.kind === 'armorShred') shred = Math.max(shred, s.amount);
+  }
+  if (armor > 0) armor *= 1 - shred;
+  return { armor, magicResist };
+}
+
 /**
  * What's left of `amount` after the target's armor (physical) or magic resist (magic). The
  * dealer's penetration ignores part of it first; only turrets have any, against armor.
  */
 export function mitigate(amount: number, type: DamageType, target: Unit, dealer?: Unit): number {
   if (type === 'true') return amount;
-  let resist = type === 'physical' ? target.stats.armor : target.stats.magicResist;
-  for (const s of target.statuses) if (s.kind === 'bulwark') resist += s.amount;
+  const { armor, magicResist } = resistsOf(target);
+  let resist = type === 'physical' ? armor : magicResist;
   // As in LoL, penetration never makes a resistance at or below 0 any lower.
   if (type === 'physical' && resist > 0) resist *= 1 - (dealer?.def.turret?.armorPenetration ?? 0);
   return amount * damageMultiplier(resist);
@@ -688,7 +796,7 @@ export class World {
       pos: { ...spawn },
       facing: team === 'blue' ? 0 : Math.PI,
       hp: stats.maxHp,
-      mana: stats.maxMana,
+      mana: def.resource === 'fury' ? 0 : stats.maxMana,
       order: IDLE,
       attackCooldown: 0,
       windup: null,
@@ -735,7 +843,7 @@ export class World {
 
   /** Edge to edge, like LoL. */
   inAttackRange(u: Unit, target: Unit): boolean {
-    return dist(u.pos, target.pos) <= u.def.attackRange + u.def.radius + target.def.radius;
+    return dist(u.pos, target.pos) <= attackRangeOf(u) + u.def.radius + target.def.radius;
   }
 
   ownShadows(u: Unit): Shadow[] {
@@ -805,7 +913,7 @@ export class World {
         const only = cmd.championsOnly ? isChampion : undefined;
         const target =
           (cmd.onCursor ? this.nearestEnemy(u, cmd.target, ATTACK_MOVE_SNAP, only) : null) ??
-          this.nearestEnemy(u, u.pos, u.def.attackRange + u.def.radius, only);
+          this.nearestEnemy(u, u.pos, attackRangeOf(u) + u.def.radius, only);
         this.setOrder(
           u,
           target
@@ -857,7 +965,7 @@ export class World {
     // Spam-clicking the target you are already winding up on must not restart the attack,
     // and in the grace tick at the end of a windup the attack is already committed.
     const sameTarget = order.kind === 'attack' && u.windup?.targetId === order.targetId;
-    const committed = !!u.windup && u.windup.remaining <= WINDUP_GRACE;
+    const committed = !!u.windup && (u.windup.remaining <= WINDUP_GRACE || !!u.windup.sure);
     if (!sameTarget && !committed) this.cancelWindup(u);
     u.order = order;
   }
@@ -897,7 +1005,15 @@ export class World {
       this.events.push({ type: 'castStart', unitId: u.id, slot });
       return true;
     }
-    const busy = !!u.cast || !!u.dash || isDisabled(u);
+    // Already readied, or dodging: nothing to cast until it is over (the cooldown starts then).
+    if (readiedOf(u)?.slot === slot) return false;
+    const evading = evasionOf(u);
+    if (evading?.slot === slot && !recastOf(u, slot)) {
+      if (!fromBuffer) u.postponed = { slot, target: { ...target }, remaining: SPELL_BUFFER_SECONDS };
+      return false;
+    }
+    const locked = u.statuses.some((s) => s.kind === 'lockout' && s.slots.includes(slot));
+    const busy = !!u.cast || (!!u.dash && !this.castableInDash(u, ability)) || isDisabled(u) || locked;
     const almostReady = u.cooldowns[slot] > 0 && u.cooldowns[slot] <= SPELL_BUFFER_SECONDS && !this.hasRecast(u, slot, ability);
     if (busy || almostReady) {
       if (!fromBuffer) u.postponed = { slot, target: { ...target }, remaining: SPELL_BUFFER_SECONDS };
@@ -906,7 +1022,7 @@ export class World {
     if (!fromBuffer) u.postponed = null;
     if (this.trySwapRecast(u, slot, ability)) return true;
     const recast = recastOf(u, slot);
-    if (recast) return this.secondCast(u, slot, ability, recast);
+    if (recast) return this.secondCast(u, slot, ability, recast, target);
     const cost = atRank(ability.manaCost, rank);
     if (u.cooldowns[slot] > 0 || u.mana < cost) return false;
 
@@ -944,15 +1060,35 @@ export class World {
         return true;
       }
       targetId = victim.id;
+    } else if (ability.kind === 'leapStrike') {
+      const other = (o: Unit) => o.id !== u.id && !isStructure(o);
+      const goal = this.pickNear(u, target, ability.range, other);
+      if (!goal) {
+        const outOfRange = this.pickNear(u, target, Infinity, (o) => other(o) && o.team !== u.team);
+        if (!outOfRange) return false;
+        this.setOrder(u, { kind: 'castMove', slot, targetId: outOfRange.id });
+        return true;
+      }
+      targetId = goal.id;
     } else if (ability.kind === 'safeguard') {
       // An ally (not a turret) under the cursor; otherwise it shields the caster in place.
       targetId = this.pickNear(u, target, ability.range, (o) => o.team === u.team && o.id !== u.id && !isStructure(o))?.id ?? null;
     }
 
-    this.cancelWindup(u);
+    // Empower joins an attack already winding up instead of restarting it.
+    if (ability.kind !== 'empower') this.cancelWindup(u);
     let dir = normalize(sub(target, u.pos));
     if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
     u.mana -= cost;
+    if (ability.kind === 'empower' || ability.kind === 'rend') {
+      this.readyAttack(u, slot, ability);
+      return true;
+    }
+    if (ability.kind === 'counterStrike') {
+      u.statuses.push({ kind: 'evasion', slot, elapsed: 0, dodged: 0, remaining: ability.duration });
+      this.events.push({ type: 'castStart', unitId: u.id, slot });
+      return true;
+    }
     if (ability.kind === 'arcanopulse') {
       // Starts charging; the cooldown starts when it is let go (or fizzles).
       u.statuses.push({ kind: 'charging', slot, elapsed: 0, remaining: ability.maxHold, cost });
@@ -979,7 +1115,8 @@ export class World {
     const haste = ability.kind === 'steelTempest' ? tempestHaste(u, ability) : 0;
     const castTime = ability.kind === 'steelTempest' ? tempestCastTime(u, ability) : ability.castTime;
     u.cooldowns[slot] = cooldownOf(u, ability.cooldown, rank) * (1 - haste);
-    u.facing = angleOf(dir);
+    if (AROUND_SELF.includes(ability.kind)) dir = fromAngle(u.facing);
+    else u.facing = angleOf(dir);
     u.cast = { slot, remaining: castTime, total: castTime, dir, target: { ...target }, targetId };
     this.events.push({ type: 'castStart', unitId: u.id, slot });
     this.grantFlurry(u);
@@ -1164,19 +1301,39 @@ export class World {
 
   /**
    * The second part of a two-part ability, while its window is open: Resonating Strike dashes
-   * to the mark, Iron Will grants omnivamp, Cripple slows everything Tempest marked.
+   * to the mark, Iron Will grants omnivamp, Cripple slows everything Tempest marked, Counter
+   * Strike lands early, and Dice dashes again.
    */
-  private secondCast(u: Unit, slot: AbilitySlot, ability: AbilityDef, recast: Extract<Status, { kind: 'recast' }>): boolean {
+  private secondCast(u: Unit, slot: AbilitySlot, ability: AbilityDef, recast: Extract<Status, { kind: 'recast' }>, target: Vec): boolean {
+    if (ability.kind === 'counterStrike') {
+      const evasion = evasionOf(u);
+      if (!evasion) return false;
+      this.cancelWindup(u);
+      u.postponed = null;
+      this.strikeBack(u, evasion);
+      return true;
+    }
+    if (ability.kind === 'slice') {
+      this.cancelWindup(u);
+      let dir = normalize(sub(target, u.pos));
+      if (dir.x === 0 && dir.y === 0) dir = fromAngle(u.facing);
+      u.statuses = u.statuses.filter((s) => s !== recast);
+      u.postponed = null;
+      this.events.push({ type: 'castStart', unitId: u.id, slot });
+      this.slice(u, slot, ability, dir, true);
+      this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir, target: { ...target } });
+      return true;
+    }
     if (ability.kind !== 'sonicWave' && ability.kind !== 'safeguard' && ability.kind !== 'tempest') return false;
     const cost = atRank(ability.recastCost, u.ranks[slot]);
     if (u.mana < cost) return false;
     if (ability.kind === 'sonicWave') {
-      const target = recast.targetId === null ? undefined : this.units.get(recast.targetId);
-      if (!target || !this.isTargetable(target) || dist(u.pos, target.pos) > ability.recastRange + target.def.radius) return false;
+      const marked = recast.targetId === null ? undefined : this.units.get(recast.targetId);
+      if (!marked || !this.isTargetable(marked) || dist(u.pos, marked.pos) > ability.recastRange + marked.def.radius) return false;
       this.cancelWindup(u);
       const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
-      u.dash = { from: { ...u.pos }, to: { ...target.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: target.id, speed, slot } };
-      u.facing = angleOf(sub(target.pos, u.pos));
+      u.dash = { from: { ...u.pos }, to: { ...marked.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: marked.id, speed, slot } };
+      u.facing = angleOf(sub(marked.pos, u.pos));
     } else if (ability.kind === 'safeguard') {
       const rank = u.ranks[slot];
       u.statuses.push({ kind: 'omnivamp', amount: atRank(ability.vamp, rank), remaining: ability.vampDuration });
@@ -1386,7 +1543,8 @@ export class World {
     // Base regeneration lands every half second; the fountain heals smoothly on top.
     const regen = this.regenTick ? REGEN_TICK_SECONDS : 0;
     u.hp = Math.min(maxHp, u.hp + (hpRegen * regen + healing * maxHp * dt) * healingFactor(u));
-    u.mana = Math.min(maxMana, u.mana + manaRegen * regen + healing * maxMana * dt);
+    if (u.def.passive?.kind === 'fury') this.drainFury(u, dt);
+    else u.mana = Math.min(maxMana, u.mana + manaRegen * regen + healing * maxMana * dt);
     for (const slot of ABILITY_SLOTS) u.cooldowns[slot] = Math.max(0, u.cooldowns[slot] - dt);
     for (const slot of SUMMONER_SLOTS) u.summonerCooldowns[slot] = Math.max(0, u.summonerCooldowns[slot] - dt);
     u.attackCooldown = Math.max(0, u.attackCooldown - dt);
@@ -1400,6 +1558,7 @@ export class World {
       this.cancelWindup(u);
       u.cast = null;
       if (isAirborne(u)) u.dash = null;
+      u.statuses = u.statuses.filter((s) => s.kind !== 'rending');
       // Stuns and knock-ups break a charge (half the mana back) and end a channel.
       this.fizzleCharge(u);
       this.endRite(u);
@@ -1418,11 +1577,14 @@ export class World {
       return;
     }
 
+    this.stepRend(u, dt);
     // Rooted while casting. The order is kept, so a move resumes after the cast, like in LoL.
     if (u.cast) {
+      // Grandmaster-at-Arms lets him keep moving (but not attack) through its cast time.
+      const mobile = u.def.abilities[u.cast.slot]?.kind === 'grandmaster';
       u.cast.remaining -= dt;
       if (u.cast.remaining <= 0) this.finishCast(u);
-      return;
+      if (!mobile) return;
     }
 
     if (u.dash) {
@@ -1434,8 +1596,10 @@ export class World {
     if (u.postponed) {
       const { slot, target } = u.postponed;
       if (this.cast(u, slot, target, true)) u.postponed = null;
-      if (u.cast || u.dash) return;
+      if (u.dash || (u.cast && u.def.abilities[u.cast.slot]?.kind !== 'grandmaster')) return;
     }
+    const lockedOut = u.statuses.some((s) => s.kind === 'lockout');
+    if (u.statuses.some((s) => s.kind === 'lockout' && s.rooted)) return;
 
     if (u.windup) {
       const target = this.units.get(u.windup.targetId);
@@ -1456,7 +1620,7 @@ export class World {
       case 'idle':
         // LoL's auto-attack: an idle champion attacks the nearest enemy that comes into range.
         if (u.autoAttack && !u.holdPosition && !charge) {
-          const target = this.nearestEnemy(u, u.pos, u.def.attackRange + u.def.radius);
+          const target = this.nearestEnemy(u, u.pos, attackRangeOf(u) + u.def.radius);
           if (target) u.order = { kind: 'attack', targetId: target.id, auto: true };
         }
         break;
@@ -1472,7 +1636,7 @@ export class World {
         } else if (this.inAttackRange(u, target)) {
           u.facing = angleOf(sub(target.pos, u.pos));
           // No attacks while charging a beam.
-          if (u.attackCooldown <= 0 && !charge) this.startWindup(u, target);
+          if (u.attackCooldown <= 0 && !charge && !u.cast && !lockedOut) this.startWindup(u, target);
         } else if (u.order.auto) {
           u.order = IDLE; // auto-attack doesn't chase
         } else {
@@ -1481,7 +1645,7 @@ export class World {
         break;
       }
       case 'attackMove': {
-        const target = this.nearestEnemy(u, u.pos, u.def.attackRange + u.def.radius, u.order.championsOnly ? isChampion : undefined);
+        const target = this.nearestEnemy(u, u.pos, attackRangeOf(u) + u.def.radius, u.order.championsOnly ? isChampion : undefined);
         if (target) u.order = { kind: 'attack', targetId: target.id };
         else if (this.moveToward(u, u.order.target, dt)) u.order = IDLE;
         break;
@@ -1490,7 +1654,7 @@ export class World {
         const { slot, targetId } = u.order;
         const target = this.units.get(targetId);
         const ability = u.def.abilities[slot];
-        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage')) {
+        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage' && ability?.kind !== 'leapStrike')) {
           u.order = IDLE;
         } else if (dist(u.pos, target.pos) <= ability.range + target.def.radius) {
           u.order = IDLE;
@@ -1530,6 +1694,16 @@ export class World {
       if (!this.isAlive(u)) return;
     }
     for (const s of u.statuses) if (s.kind !== 'burn') s.remaining -= dt;
+    const evasion = evasionOf(u);
+    if (evasion) {
+      const ability = u.def.abilities[evasion.slot];
+      evasion.elapsed += dt;
+      if (ability?.kind === 'counterStrike' && evasion.elapsed >= ability.minTime - 1e-9 && evasion.remaining > 0 && !recastOf(u, evasion.slot)) {
+        this.openRecast(u, evasion.slot, evasion.remaining, null);
+      }
+      if (evasion.remaining <= 0) this.strikeBack(u, evasion);
+    }
+    this.burnAround(u, dt);
     // A charge held too long fizzles; a channel that runs out ends (both handle their own refunds).
     for (const s of u.statuses) {
       if (s.remaining > 0) continue;
@@ -1548,6 +1722,16 @@ export class World {
         if (!this.isAlive(u)) return;
       }
       if (s.kind === 'lastBreath' && this.authoritative) this.landLastBreath(u, s.slot, this.units.get(s.targetId)!);
+      if (s.kind === 'readied') this.startCooldown(u, s.slot);
+      // Attack stacks fall off one at a time.
+      if (s.kind === 'attackSpeed' && u.def.passive?.kind === 'attackStacks' && s.stacks > 1) {
+        u.statuses.push({ ...s, stacks: s.stacks - 1, remaining: u.def.passive.falloff });
+      }
+      if (s.kind === 'dominus') {
+        // The bonus health stays as long as it fits under his normal maximum.
+        u.stats = unitStats(u);
+        u.hp = Math.min(u.hp, u.stats.maxHp);
+      }
     }
   }
 
@@ -1559,7 +1743,9 @@ export class World {
     }
     dash.remaining -= dt;
     const t = clamp(1 - dash.remaining / dash.total, 0, 1);
+    const from = u.pos;
     u.pos = lerpVec(dash.from, dash.to, t);
+    if (dash.slice) this.sliceThrough(u, from, dash.slice);
     if (dash.remaining > 0) return;
     u.pos = { ...dash.to };
     u.dash = null;
@@ -1598,7 +1784,9 @@ export class World {
     if (d > contact) u.pos = clampToWorld(add(u.pos, scale(to, (d - contact) / d)));
     u.dash = null;
     const ability = u.def.abilities[follow.slot];
-    if (ability?.kind === 'safeguard') {
+    if (ability?.kind === 'leapStrike') {
+      this.landLeap(u, target, follow.slot, ability);
+    } else if (ability?.kind === 'safeguard') {
       this.shieldFromSafeguard(u, target, follow.slot, ability);
     } else if (ability?.kind === 'sonicWave') {
       // Resonating Strike: up to double damage against a target missing all its health.
@@ -1645,18 +1833,29 @@ export class World {
 
   private startWindup(u: Unit, target: Unit): void {
     const period = this.attackPeriod(u);
-    const windup = period * u.def.windupPct;
-    u.windup = { remaining: windup, total: windup, targetId: target.id };
+    const readied = this.readiedAgainst(u, target);
+    const windup = readied?.ability.kind === 'rend' ? readied.ability.windup : period * u.def.windupPct;
+    u.windup = { remaining: windup, total: windup, targetId: target.id, ...(readied || masteryReady(u) ? { sure: true } : {}) };
     u.attackCooldown = period;
     this.events.push({ type: 'attackStart', unitId: u.id });
   }
 
   private fireAttack(u: Unit, target: Unit): void {
     this.events.push({ type: 'attackFired', unitId: u.id, targetId: target.id });
+    this.addTempo(u);
+    this.enterCombat(u);
+    const readied = this.readiedAgainst(u, target);
+    if (readied) this.endReadied(u);
+    if (readied?.ability.kind === 'rend') {
+      this.startRend(u, target, readied.slot, readied.ability);
+      return;
+    }
     if (!this.authoritative) return;
     const damage = this.attackDamage(u, target);
     if (u.def.attackProjectileSpeed <= 0) {
-      this.hit(target, u.id, damage, 'attack');
+      if (!this.hit(target, u.id, damage, 'attack')) return;
+      if (readied?.ability.kind === 'empower') this.empoweredHit(u, target, readied.slot, readied.ability);
+      this.masteryHit(u, target);
       return;
     }
     this.fireHoming(u, target, 'attack', u.def.attackProjectileSpeed, damage);
@@ -1750,6 +1949,21 @@ export class World {
         break;
       case 'dragonsRage':
         this.dragonsRage(u, slot, ability, targetId);
+        break;
+      case 'cull':
+        this.cull(u, slot, ability);
+        break;
+      case 'slice':
+        this.slice(u, slot, ability, dir, false);
+        break;
+      case 'dominus':
+        this.dominus(u, slot, ability);
+        break;
+      case 'leapStrike':
+        this.leap(u, slot, ability, targetId);
+        break;
+      case 'grandmaster':
+        this.grandmaster(u, slot, ability);
         break;
       case 'eye': {
         const rank = u.ranks[slot];
@@ -2199,6 +2413,301 @@ export class World {
     this.hit(victim, u.id, atRank(ability.damage, u.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(u), slot);
   }
 
+  // --- attacks readied by an ability ---
+
+  /** The readied ability this attack would carry, if it works on this target. */
+  private readiedAgainst(u: Unit, target: Unit): { slot: AbilitySlot; ability: EmpowerAbility | RendAbility } | null {
+    const status = readiedOf(u);
+    const ability = status && u.def.abilities[status.slot];
+    if (ability?.kind === 'empower') return { slot: status!.slot, ability };
+    if (ability?.kind === 'rend' && !isStructure(target)) return { slot: status!.slot, ability };
+    return null;
+  }
+
+  private readyAttack(u: Unit, slot: AbilitySlot, ability: EmpowerAbility | RendAbility): void {
+    // The attack timer resets, unless this joins an attack already on its way.
+    if (!u.windup) u.attackCooldown = 0;
+    else u.windup.sure = true;
+    u.statuses.push({ kind: 'readied', slot, remaining: ability.duration });
+    this.events.push({ type: 'castStart', unitId: u.id, slot });
+    this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos } });
+  }
+
+  /** The readied attack went off (or never will): its ability starts cooling down. */
+  private endReadied(u: Unit): void {
+    const status = readiedOf(u);
+    if (!status) return;
+    u.statuses = u.statuses.filter((s) => s !== status);
+    this.startCooldown(u, status.slot);
+  }
+
+  private startCooldown(u: Unit, slot: AbilitySlot): void {
+    const ability = u.def.abilities[slot];
+    if (ability) u.cooldowns[slot] = cooldownOf(u, ability.cooldown, u.ranks[slot]);
+  }
+
+  private castableInDash(u: Unit, ability: AbilityDef): boolean {
+    const slot = u.dash?.follow?.slot ?? u.dash?.slice?.slot;
+    const dashing = slot && u.def.abilities[slot];
+    return !!dashing && !!DURING_DASH[dashing.kind]?.includes(ability.kind);
+  }
+
+  /** Every living enemy but structures whose edge is within `radius` of the unit. */
+  private enemiesAround(u: Unit, radius: number): Unit[] {
+    return [...this.units.values()].filter(
+      (o) => o.team !== u.team && !isStructure(o) && this.isTargetable(o) && dist(u.pos, o.pos) <= radius + o.def.radius,
+    );
+  }
+
+  // --- the crocodile (Cull the Meek, Ruthless Predator, Slice and Dice, Dominus) and his Fury ---
+
+  private gainFury(u: Unit, amount: number): void {
+    const passive = u.def.passive;
+    if (passive?.kind !== 'fury' || amount <= 0 || !this.isAlive(u)) return;
+    const bonus = u.hp < u.stats.maxHp * passive.lowHp ? 1 + passive.lowHpBonus : 1;
+    u.mana = Math.min(u.stats.maxMana, u.mana + amount * bonus);
+  }
+
+  /** Spends Fury on the ability being cast if there is enough. Returns whether it is empowered. */
+  private spendFury(u: Unit): boolean {
+    if (!hasFury(u) || u.def.passive?.kind !== 'fury') return false;
+    u.mana -= u.def.passive.cost;
+    return true;
+  }
+
+  /** Dealing or taking damage, or attacking, keeps Fury from draining for a while. */
+  private enterCombat(u: Unit): void {
+    const passive = u.def.passive;
+    if (passive?.kind !== 'fury') return;
+    const status = u.statuses.find((s) => s.kind === 'combat');
+    if (status) status.remaining = passive.combatSeconds;
+    else u.statuses.push({ kind: 'combat', remaining: passive.combatSeconds });
+  }
+
+  private drainFury(u: Unit, dt: number): void {
+    const passive = u.def.passive;
+    if (passive?.kind !== 'fury') return;
+    if (dominusOf(u)) this.enterCombat(u);
+    if (!u.statuses.some((s) => s.kind === 'combat')) u.mana = Math.max(0, u.mana - passive.decayPerSecond * dt);
+  }
+
+  /** The swing around him. It heals for each enemy hit, up to a cap. */
+  private cull(u: Unit, slot: AbilitySlot, a: CullAbility): void {
+    const empowered = this.spendFury(u);
+    const radius = dominusOf(u) ? a.dominusRadius : a.radius;
+    this.events.push({ type: 'slash', unitId: u.id, pos: { ...u.pos }, radius, slot, empowered });
+    u.statuses.push({ kind: 'lockout', slots: ['E', 'R'], rooted: false, remaining: a.lockout });
+    if (!this.authoritative) return;
+    const rank = u.ranks[slot];
+    const bonusAd = bonusAttackDamage(u);
+    const damage = empowered ? atRank(a.furyDamage, rank) + a.furyBonusAdRatio * bonusAd : atRank(a.damage, rank) + a.bonusAdRatio * bonusAd;
+    let heal = 0;
+    let fury = 0;
+    for (const enemy of this.enemiesAround(u, radius)) {
+      const champion = isChampion(enemy);
+      if (!this.hit(enemy, u.id, damage, slot)) continue;
+      heal += champion ? atRank(a.championHeal, rank) + a.championHealBonusAdRatio * bonusAd : atRank(a.heal, rank) + a.healBonusAdRatio * bonusAd;
+      fury += champion ? a.championFury : a.fury;
+    }
+    if (!empowered) this.gainFury(u, Math.min(a.furyCap, fury));
+    const cap = atRank(a.healCap, rank) * (empowered ? a.furyHealCapMultiplier : 1);
+    heal = Math.min(cap, heal * (empowered ? a.furyHealMultiplier : 1)) * healingFactor(u);
+    const healed = Math.min(u.stats.maxHp - u.hp, heal);
+    if (healed <= 0) return;
+    u.hp += healed;
+    this.events.push({ type: 'healed', unitId: u.id, amount: healed });
+  }
+
+  /** The readied attack lands its first strike; the rest follow while he stands still. */
+  private startRend(u: Unit, target: Unit, slot: AbilitySlot, a: RendAbility): void {
+    const empowered = this.spendFury(u);
+    const strikes = empowered ? a.furyStrikes : a.strikes;
+    u.statuses.push({ kind: 'lockout', slots: ['Q', 'E'], rooted: true, remaining: a.lockout });
+    u.statuses.push({ kind: 'rending', slot, targetId: target.id, strikesLeft: strikes - 1, nextIn: a.strikeInterval, empowered, remaining: a.strikeInterval * strikes + 1 });
+    if (!this.authoritative) return;
+    // With Fury, the first strike breaks every shield before it lands.
+    if (empowered) target.statuses = target.statuses.filter((s) => s.kind !== 'shield');
+    const champion = isChampion(target);
+    if (!this.rendStrike(u, target, slot, a, empowered)) return;
+    if (champion && !empowered) this.gainFury(u, a.championFury);
+    this.stun(target, empowered ? a.furyStun : a.stun);
+  }
+
+  private rendStrike(u: Unit, target: Unit, slot: AbilitySlot, a: RendAbility, empowered: boolean): boolean {
+    const landed = this.hit(target, u.id, atRank(a.damage, u.ranks[slot]) + a.adRatio * u.stats.attackDamage, slot);
+    if (landed && !empowered && u.def.passive?.kind === 'fury') this.gainFury(u, u.def.passive.perAttack);
+    return landed;
+  }
+
+  private stepRend(u: Unit, dt: number): void {
+    const rend = u.statuses.find((s): s is Extract<Status, { kind: 'rending' }> => s.kind === 'rending');
+    if (!rend) return;
+    const target = this.units.get(rend.targetId);
+    const ability = u.def.abilities[rend.slot];
+    rend.nextIn -= dt;
+    if (rend.nextIn <= 1e-9 && rend.strikesLeft > 0 && target && ability?.kind === 'rend') {
+      rend.nextIn += ability.strikeInterval;
+      rend.strikesLeft--;
+      if (this.authoritative) this.rendStrike(u, target, rend.slot, ability, rend.empowered);
+    }
+    if (rend.strikesLeft <= 0 || !target || !this.isAlive(target)) u.statuses = u.statuses.filter((s) => s !== rend);
+  }
+
+  private slice(u: Unit, slot: AbilitySlot, a: SliceAbility, dir: Vec, second: boolean): void {
+    // Only the second dash (Dice) spends Fury.
+    const empowered = second && this.spendFury(u);
+    const to = clampToWorld(add(u.pos, scale(dir, a.dashDistance)));
+    const speed = a.dashSpeed + a.dashSpeedMoveRatio * moveSpeedOf(u);
+    const time = Math.max(1e-3, dist(u.pos, to) / speed);
+    u.facing = angleOf(dir);
+    u.dash = { from: { ...u.pos }, to, remaining: time, total: time, markTargetId: null, slice: { slot, second, empowered, hitIds: [], fury: 0 } };
+  }
+
+  /** Cuts whoever he passed this tick. Hitting anyone on the first dash opens the second. */
+  private sliceThrough(u: Unit, from: Vec, slice: NonNullable<NonNullable<Unit['dash']>['slice']>): void {
+    const a = u.def.abilities[slice.slot];
+    if (a?.kind !== 'slice' || !this.authoritative) return;
+    const rank = u.ranks[slice.slot];
+    const bonusAd = bonusAttackDamage(u);
+    const damage = slice.empowered ? atRank(a.furyDamage, rank) + a.furyBonusAdRatio * bonusAd : atRank(a.damage, rank) + a.bonusAdRatio * bonusAd;
+    for (const enemy of [...this.units.values()]) {
+      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy) || slice.hitIds.includes(enemy.id)) continue;
+      if (segmentCircleHit(from, u.pos, enemy.pos, u.def.radius + enemy.def.radius) === null) continue;
+      const first = slice.hitIds.length === 0;
+      slice.hitIds.push(enemy.id);
+      const champion = isChampion(enemy);
+      this.hit(enemy, u.id, damage, slice.slot);
+      if (!slice.empowered) {
+        const fury = Math.min(a.furyCap - slice.fury, champion ? a.championFury : a.fury);
+        slice.fury += fury;
+        this.gainFury(u, fury);
+      } else if (this.isAlive(enemy)) {
+        enemy.statuses = enemy.statuses.filter((s) => !(s.kind === 'armorShred' && s.sourceId === u.id));
+        enemy.statuses.push({ kind: 'armorShred', sourceId: u.id, amount: atRank(a.armorShred, rank), remaining: a.shredDuration });
+      }
+      if (first && !slice.second) this.openRecast(u, slice.slot, a.recastWindow, null);
+    }
+  }
+
+  private dominus(u: Unit, slot: AbilitySlot, a: DominusAbility): void {
+    const bonusHp = atRank(a.bonusHp, u.ranks[slot]);
+    // Going into it ends Ruthless Predator's lockout early.
+    u.statuses = u.statuses.filter((s) => s.kind !== 'lockout');
+    u.statuses.push({ kind: 'dominus', slot, bonusHp, nextTick: a.tickInterval, remaining: a.duration });
+    u.stats = unitStats(u);
+    u.hp += bonusHp;
+    this.gainFury(u, a.fury);
+  }
+
+  /** Dominus: Fury all the time, and damage to everyone near twice a second. */
+  private burnAround(u: Unit, dt: number): void {
+    const status = dominusOf(u);
+    const a = status && u.def.abilities[status.slot];
+    if (!status || a?.kind !== 'dominus') return;
+    this.gainFury(u, a.furyPerSecond * dt);
+    status.nextTick -= dt;
+    if (status.nextTick > 1e-9) return;
+    status.nextTick += a.tickInterval;
+    if (!this.authoritative) return;
+    const damage = atRank(a.damage, u.ranks[status.slot]) + a.bonusAdRatio * bonusAttackDamage(u) + a.apRatio * abilityPowerOf(u);
+    for (const enemy of this.enemiesAround(u, a.radius)) this.hit(enemy, u.id, damage, status.slot);
+  }
+
+  // --- the lantern bearer (Leap Strike, Empower, Counter Strike, Grandmaster-at-Arms) ---
+
+  /** Each basic attack adds a stack of attack speed, whether or not it lands. */
+  private addTempo(u: Unit): void {
+    const passive = u.def.passive;
+    if (passive?.kind !== 'attackStacks') return;
+    let perStack = passive.perStack[0][1];
+    for (const [from, amount] of passive.perStack) if (u.level >= from) perStack = amount;
+    const status = u.statuses.find((s) => s.kind === 'attackSpeed');
+    if (status?.kind === 'attackSpeed') {
+      status.stacks = Math.min(passive.maxStacks, status.stacks + 1);
+      status.perStack = perStack;
+      status.remaining = passive.duration;
+    } else {
+      u.statuses.push({ kind: 'attackSpeed', stacks: 1, perStack, remaining: passive.duration });
+    }
+  }
+
+  private empoweredHit(u: Unit, target: Unit, slot: AbilitySlot, a: EmpowerAbility): void {
+    const share = isStructure(target) ? a.vsStructures : 1;
+    this.damage(target, u.id, (atRank(a.damage, u.ranks[slot]) + a.apRatio * abilityPowerOf(u)) * share, a.damageType, slot, false);
+  }
+
+  /** Counts basic attacks that land; every third one (second, while the ultimate is active) hits harder. */
+  private masteryHit(u: Unit, target: Unit): void {
+    const slot = ABILITY_SLOTS.find((k) => u.def.abilities[k]?.kind === 'grandmaster');
+    const a = slot && u.def.abilities[slot];
+    if (!slot || a?.kind !== 'grandmaster' || u.ranks[slot] <= 0) return;
+    if (masteryReady(u)) {
+      u.statuses = u.statuses.filter((s) => s.kind !== 'mastery');
+      const share = isStructure(target) ? a.vsStructures : 1;
+      this.damage(target, u.id, (atRank(a.attackDamage, u.ranks[slot]) + a.attackApRatio * abilityPowerOf(u)) * share, a.damageType, slot, false);
+      return;
+    }
+    const status = u.statuses.find((s) => s.kind === 'mastery');
+    if (status?.kind === 'mastery') {
+      status.stacks++;
+      status.remaining = a.stackDuration;
+    } else {
+      u.statuses.push({ kind: 'mastery', stacks: 1, remaining: a.stackDuration });
+    }
+  }
+
+  private leap(u: Unit, slot: AbilitySlot, a: LeapStrikeAbility, targetId: number | null): void {
+    const goal = targetId === null ? undefined : this.units.get(targetId);
+    if (!goal) return;
+    u.facing = angleOf(sub(goal.pos, u.pos));
+    u.dash = { from: { ...u.pos }, to: { ...goal.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: goal.id, speed: a.dashSpeed, slot } };
+  }
+
+  /** Arrives: hits an enemy, with Empower's bonus if it is ready, and goes on attacking a champion. */
+  private landLeap(u: Unit, target: Unit, slot: AbilitySlot, a: LeapStrikeAbility): void {
+    if (target.team === u.team) return;
+    const readied = this.readiedAgainst(u, target);
+    if (readied) this.endReadied(u);
+    if (isChampion(target)) this.setOrder(u, { kind: 'attack', targetId: target.id });
+    if (!this.authoritative) return;
+    if (!this.hit(target, u.id, atRank(a.damage, u.ranks[slot]) + a.bonusAdRatio * bonusAttackDamage(u), slot)) return;
+    if (readied?.ability.kind === 'empower') this.empoweredHit(u, target, readied.slot, readied.ability);
+  }
+
+  /** The end of Counter Strike: everyone around takes a hit, harder for each attack dodged, and is stunned. */
+  private strikeBack(u: Unit, evasion: EvasionStatus): void {
+    const { slot, dodged } = evasion;
+    const a = u.def.abilities[slot];
+    u.statuses = u.statuses.filter((s) => s !== evasion && !(s.kind === 'recast' && s.slot === slot));
+    if (a?.kind !== 'counterStrike') return;
+    this.startCooldown(u, slot);
+    this.events.push({ type: 'slash', unitId: u.id, pos: { ...u.pos }, radius: a.radius, slot, empowered: dodged > 0 });
+    this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos } });
+    if (!this.authoritative) return;
+    const base = atRank(a.damage, u.ranks[slot]) + a.apRatio * abilityPowerOf(u);
+    const bonus = 1 + a.perDodge * Math.min(a.maxDodges, dodged);
+    for (const enemy of this.enemiesAround(u, a.radius)) {
+      if (this.hit(enemy, u.id, (base + a.maxHpPct * enemy.stats.maxHp) * bonus, slot)) this.stun(enemy, a.stun);
+    }
+  }
+
+  private grandmaster(u: Unit, slot: AbilitySlot, a: GrandmasterAbility): void {
+    this.events.push({ type: 'slash', unitId: u.id, pos: { ...u.pos }, radius: a.radius, slot });
+    let armor = 0;
+    if (this.authoritative) {
+      const rank = u.ranks[slot];
+      const damage = atRank(a.damage, rank) + a.apRatio * abilityPowerOf(u);
+      let champions = 0;
+      for (const enemy of this.enemiesAround(u, a.radius)) if (this.hit(enemy, u.id, damage, slot) && isChampion(enemy)) champions++;
+      const bonusAd = bonusAttackDamage(u);
+      if (champions) {
+        armor = atRank(a.armor, rank) + a.armorBonusAdRatio * bonusAd + (champions - 1) * (atRank(a.armorPerExtra, rank) + a.armorPerExtraBonusAdRatio * bonusAd);
+      }
+    }
+    u.statuses = u.statuses.filter((s) => s.kind !== 'grandmaster');
+    u.statuses.push({ kind: 'grandmaster', slot, armor, magicResist: armor * a.magicResistShare, remaining: a.duration });
+  }
+
   /** Flow fills as the champion moves (dashes included). */
   private gainFlow(u: Unit, moved: number): void {
     const passive = u.def.passive;
@@ -2223,8 +2732,9 @@ export class World {
   private respawn(u: Unit): void {
     u.respawnIn = 0;
     u.pos = { ...u.spawn };
+    if (isChampion(u)) u.stats = unitStats({ ...u, statuses: [] });
     u.hp = u.stats.maxHp;
-    u.mana = u.stats.maxMana;
+    u.mana = u.def.resource === 'fury' ? 0 : u.stats.maxMana;
     u.order = IDLE;
     u.attackCooldown = 0;
     u.cooldowns = noCooldowns();
@@ -2383,15 +2893,30 @@ export class World {
 
   // --- hits ---------------------------------------------------------------
 
-  /** Resolves one landed attack or ability: damage, passives, marks, then on-hit effects. */
-  private hit(target: Unit, sourceId: number, amount: number, source: HitBy, ctx: HitContext = {}): void {
-    if (!this.isTargetable(target)) return;
-    if (source !== 'attack' && isStructure(target)) return;
+  /** Resolves one attack or ability reaching its target: damage, passives, marks, then on-hit effects. False if it did nothing or was dodged. */
+  private hit(target: Unit, sourceId: number, amount: number, source: HitBy, ctx: HitContext = {}): boolean {
+    if (!this.isTargetable(target)) return false;
+    if (source !== 'attack' && isStructure(target)) return false;
     const attacker = this.units.get(sourceId);
     const ability = attacker && source !== 'attack' ? attacker.def.abilities[source] : undefined;
     const appliesMark = ability?.kind === 'skillshot' ? ability.onHit?.mark : undefined;
-    const drawsMinions = source === 'attack' || ability?.kind === 'deathMark' || ability?.kind === 'sweepingBlade' || ability?.kind === 'lastBreath';
+    const drawsMinions = source === 'attack' || ability?.kind === 'deathMark' || ability?.kind === 'sweepingBlade' || ability?.kind === 'lastBreath' || ability?.kind === 'leapStrike' || ability?.kind === 'rend';
     this.calls.push({ attackerId: sourceId, victimId: target.id, time: this.time, drawsMinions });
+
+    const evasion = evasionOf(target);
+    if (evasion && attacker) {
+      // Dodging: basic attacks (not turrets') and abilities that count as one do nothing.
+      const dodgeable = source === 'attack' ? !isStructure(attacker) : ability?.kind === 'rend' || (ability?.kind === 'skillshot' && !!ability.dodgeable);
+      if (dodgeable) {
+        evasion.dodged++;
+        this.enterCombat(target);
+        this.events.push({ type: 'dodged', unitId: target.id, attackerId: sourceId, pos: { ...target.pos } });
+        return false;
+      }
+      const stance = target.def.abilities[evasion.slot];
+      if (stance?.kind === 'counterStrike' && ability && isAreaAbility(ability) && isChampion(attacker)) amount *= 1 - stance.areaReduction;
+    }
+    if (source === 'attack' && attacker?.def.passive?.kind === 'fury' && !isStructure(target)) this.gainFury(attacker, attacker.def.passive.perAttack);
 
     if (source === 'attack' && attacker && !isStructure(target)) this.applyExecutePassive(attacker, target);
     if (source === 'attack' && attacker) this.manaSurge(attacker, target);
@@ -2411,7 +2936,7 @@ export class World {
       }
     }
 
-    if (!attacker || !ability) return;
+    if (!attacker || !ability) return true;
     const onHit = ability.kind === 'skillshot' ? ability.onHit : undefined;
     if (onHit?.reduceCooldowns) {
       for (const slot of ABILITY_SLOTS) attacker.cooldowns[slot] = Math.max(0, attacker.cooldowns[slot] - onHit.reduceCooldowns);
@@ -2430,6 +2955,7 @@ export class World {
       this.events.push({ type: 'marked', unitId: target.id, sourceId });
     }
     this.grantPassiveStack(attacker);
+    return true;
   }
 
   /** Bonus damage on attacks against low-health targets, once per target per cooldown. */
@@ -2481,6 +3007,8 @@ export class World {
     if (!this.isAlive(target)) return;
     // Exhaust: an exhausted unit deals less damage, except true damage (Ignite).
     const dealer = this.units.get(sourceId);
+    this.enterCombat(target);
+    if (dealer) this.enterCombat(dealer);
     if (dealer && type !== 'true') {
       for (const s of dealer.statuses) if (s.kind === 'exhausted') amount *= 1 - s.amount;
     }
@@ -2545,6 +3073,7 @@ export class World {
     const air = held && this.units.get(held.targetId)?.statuses.find((s) => s.kind === 'airborne');
     if (air) air.remaining = Math.min(air.remaining, LAST_BREATH_DROP);
     target.statuses = [];
+    if (kind === 'champion') target.stats = unitStats(target); // without a transformation's health
     this.shadows = this.shadows.filter((s) => s.ownerId !== target.id);
     // Mana Surge: each kill takes time off its cooldown.
     if (dealer?.def.passive?.kind === 'manaSurge') {
@@ -2618,7 +3147,7 @@ export class World {
     if (u.item || !ITEMS[itemId] || !isChampion(u) || !u.def.growth) return;
     const before = u.stats;
     u.item = itemId;
-    u.stats = statsAt(u.def, u.level, u.item);
+    u.stats = unitStats(u);
     if (this.isAlive(u)) u.hp += u.stats.maxHp - before.maxHp;
     this.events.push({ type: 'itemBought', unitId: u.id, item: itemId });
   }
@@ -2632,7 +3161,7 @@ export class World {
       const before = u.stats;
       u.level++;
       u.skillPoints++;
-      u.stats = statsAt(u.def, u.level, u.item);
+      u.stats = unitStats(u);
       // Like LoL, the health and mana a level adds are added to the current amounts too.
       if (this.isAlive(u)) {
         u.hp += u.stats.maxHp - before.maxHp;

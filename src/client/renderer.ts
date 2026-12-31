@@ -17,10 +17,17 @@ import {
 import { MISSILE_HEIGHT, atRank } from '../sim/defs';
 import { add, angleOf, dist, lerpVec, normalize, scale, segmentCircleHit, sub, type Vec } from '../sim/math';
 import {
+  attackRangeOf,
   chargedRange,
   chargingOf,
   isAirborne,
+  dominusOf,
+  evasionOf,
+  grandmasterOf,
+  hasFury,
   lastBreathOf,
+  masteryReady,
+  readiedOf,
   isChampion,
   isStunned,
   recastOf,
@@ -45,9 +52,11 @@ import { ARCANE_COLOR, FLUX_GOLD, MARK_COLOR, ULT_COLOR, MissileView, type Missi
 import { ChampionModel, MinionModel, TurretModel, championLook, shadowLook, type UnitModel } from './three/models';
 import { GLTF_CHAMPIONS, GltfChampionModel, loadChampionModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
+import type { BrawlState } from './three/brawl';
 import { RITE_CHEST } from './three/ults';
 import { Vfx, type UnitFxState } from './three/vfx';
-import { COLORS, FONT, SUMMONER_COLORS, modelHeight, teamColor, teamLight } from './theme';
+import { SpellSfx } from './spellSfx';
+import { COLORS, FONT, SUMMONER_COLORS, teamColor, teamLight, unitHeight } from './theme';
 
 /** Combat text starts this high above a unit's feet. */
 const FLOAT_HEIGHT = 220;
@@ -81,6 +90,12 @@ const BACKGROUND = 0x0d1a12;
 const STUN_COLOR = 0xffe066;
 /** The monk's golden ki: Echo Strike's mark and Thunder Stomp. */
 const KI_COLOR = 0xffb347;
+/** The crocodile's blade, his Fury, and the warden's fire. */
+const BRONZE_COLOR = 0xffc46b;
+const FURY_COLOR = 0xff4a2e;
+const EMBER_COLOR = 0xff8a2f;
+/** Highest a leap rises, in world units. */
+const LEAP_LIFT = 130;
 /** What color a missile comes apart in when it ends without hitting anyone. */
 const FIZZLE_COLORS: Partial<Record<MissileLook, number>> = {
   arcane: 0xffbf3f,
@@ -99,7 +114,7 @@ const MUZZLES: Record<string, Partial<Record<string, { color: number; scale: num
 };
 
 /** Each champion's spell color, for its hits and bursts. */
-const FX_COLORS: Record<string, number> = { wayfinder: 0x6fe3ff, exiledblade: WIND_COLOR, ascendant: ARCANE_COLOR, veiledfist: KI_COLOR };
+const FX_COLORS: Record<string, number> = { wayfinder: 0x6fe3ff, exiledblade: WIND_COLOR, ascendant: ARCANE_COLOR, veiledfist: KI_COLOR, crescentmaw: BRONZE_COLOR, emberwarden: EMBER_COLOR };
 
 interface ClickMarker {
   pos: Vec;
@@ -196,8 +211,12 @@ export class Renderer {
   private blinks: BlinkTrail[] = [];
   private slashes: SlashRing[] = [];
   private floats: FloatingText[] = [];
+  /** How far each leaping unit had to go when it took off. */
+  private readonly leaps = new Map<number, number>();
   /** Seconds each channeling unit has been at it, smoothed between sim ticks. */
   private readonly channeling = new Map<number, number>();
+
+  private readonly spellSfx = new SpellSfx();
 
   constructor(
     private readonly gl: WebGLRenderer,
@@ -259,7 +278,7 @@ export class Renderer {
         }
         const attacker = this.world.units.get(ev.sourceId);
         const victim = this.world.units.get(ev.targetId);
-        const chest = victim ? modelHeight(victim.def) * 0.55 : ATTACK_HEIGHT;
+        const chest = victim ? unitHeight(victim) * 0.55 : ATTACK_HEIGHT;
         const shown = this.hitFx(ev, attacker, chest);
         // Like LoL, only show numbers for damage you deal or take; the minion war stays quiet.
         if (ev.sourceId !== this.playerId && ev.targetId !== this.playerId) {
@@ -282,39 +301,40 @@ export class Renderer {
         if (!u) break;
         const sonic = u.statuses.some((st) => st.kind === 'sonicMark' && st.sourceId === ev.sourceId);
         if (sonic) {
-          this.vfx.sonicHit(u.pos, modelHeight(u.def) * 0.55, u.def.radius);
+          this.vfx.sonicHit(u.pos, unitHeight(u) * 0.55, u.def.radius);
           this.float(t().floats.marked, u.pos, KI_COLOR, 18);
         } else {
-          this.vfx.fluxHit(u.pos, modelHeight(u.def) * 0.6, u.def.radius);
+          this.vfx.fluxHit(u.pos, unitHeight(u) * 0.6, u.def.radius);
           this.float(t().floats.marked, u.pos, FLUX_GOLD, 18);
         }
         break;
       }
       case 'resonate': {
         const target = this.world.units.get(ev.targetId);
-        const h = target ? modelHeight(target.def) * 0.55 : ATTACK_HEIGHT;
+        const h = target ? unitHeight(target) * 0.55 : ATTACK_HEIGHT;
         this.vfx.resonate(target?.pos ?? ev.pos, h, target?.def.radius ?? 60);
         break;
       }
       case 'blink': {
         const u = this.world.units.get(ev.unitId);
-        this.vfx.blink(ev.from, ev.to, u ? modelHeight(u.def) * 0.55 : ATTACK_HEIGHT, !!ev.flash);
+        this.vfx.blink(ev.from, ev.to, u ? unitHeight(u) * 0.55 : ATTACK_HEIGHT, !!ev.flash);
         break;
       }
       case 'summoner': {
         const u = this.world.units.get(ev.unitId);
         const target = ev.targetId === null ? undefined : this.world.units.get(ev.targetId);
         const color = SUMMONER_COLORS[ev.spell];
+        if (u) this.spellSfx.cast(u.id, ev.spell, u.pos, this.world.units.get(this.playerId)?.pos ?? u.pos);
         if (u && target) {
-          const h = modelHeight(target.def);
+          const h = unitHeight(target);
           if (ev.spell === 'ignite') this.vfx.ignite(u.pos, target.pos, h * 0.55);
           else this.vfx.exhaust(u.pos, target.pos, h * 0.55, h, target.def.radius);
           this.float(ev.spell === 'ignite' ? t().floats.ignite : t().floats.exhaust, target.pos, color, 20);
         } else if (u && ev.spell === 'heal') {
           this.float(`+${Math.round(ev.amount)}`, u.pos, color, 24);
-          this.vfx.heal(u.pos, modelHeight(u.def));
+          this.vfx.heal(u.pos, unitHeight(u));
         } else if (u && ev.spell === 'barrier') {
-          this.vfx.barrier(u.pos, modelHeight(u.def));
+          this.vfx.barrier(u.pos, unitHeight(u));
         }
         break;
       }
@@ -326,12 +346,29 @@ export class Renderer {
       case 'slash': {
         const u = this.world.units.get(ev.unitId);
         this.slashes.push({ pos: ev.pos, radius: ev.radius, color: u ? teamLight(u.team) : COLORS.text, age: 0 });
-        this.vfx.burst(ev.pos, ev.radius, this.fxColor(u));
+        const kind = u && ev.slot && u.def.abilities[ev.slot]?.kind;
+        if (u && kind === 'cull') this.vfx.brawl.reap(ev.pos, ev.radius, u.facing, unitHeight(u), !!ev.empowered);
+        else if (u && (kind === 'counterStrike' || kind === 'grandmaster')) this.vfx.brawl.fireWheel(ev.pos, ev.radius, u.facing, unitHeight(u), kind === 'grandmaster' || !!ev.empowered);
+        else this.vfx.burst(ev.pos, ev.radius, this.fxColor(u));
+        break;
+      }
+      case 'dodged': {
+        const u = this.world.units.get(ev.unitId);
+        if (!u) break;
+        this.vfx.brawl.dodge(ev.pos, unitHeight(u) * 0.55, this.world.units.get(ev.attackerId)?.pos ?? null);
+        if (ev.unitId === this.playerId || ev.attackerId === this.playerId) this.float(t().floats.dodged, ev.pos, COLORS.muted, 20);
+        break;
+      }
+      case 'healed': {
+        const u = this.world.units.get(ev.unitId);
+        if (!u) break;
+        this.vfx.brawl.heal(u.pos, unitHeight(u));
+        if (ev.unitId === this.playerId && ev.amount >= 1) this.float(`+${Math.round(ev.amount)}`, u.pos, SUMMONER_COLORS.heal, 22);
         break;
       }
       case 'beam': {
         const u = this.world.units.get(ev.unitId);
-        this.vfx.beam(ev.pos, ev.dir, ev.range, ev.width, u ? modelHeight(u.def) * 0.62 : ATTACK_HEIGHT);
+        this.vfx.beam(ev.pos, ev.dir, ev.range, ev.width, u ? unitHeight(u) * 0.62 : ATTACK_HEIGHT);
         break;
       }
       case 'zoneBurst':
@@ -342,7 +379,7 @@ export class Renderer {
       case 'stunned': {
         const u = this.world.units.get(ev.unitId);
         if (!u) break;
-        this.vfx.stunBurst(u.pos, modelHeight(u.def) + 20);
+        this.vfx.stunBurst(u.pos, unitHeight(u) + 20);
         if (isChampion(u)) this.float(t().floats.stunned, u.pos, STUN_COLOR, 22);
         break;
       }
@@ -353,7 +390,7 @@ export class Renderer {
       }
       case 'thrust': {
         const u = this.world.units.get(ev.unitId);
-        this.vfx.thrust(ev.pos, ev.dir, ev.range, ev.width, u ? modelHeight(u.def) * 0.5 : ATTACK_HEIGHT);
+        this.vfx.thrust(ev.pos, ev.dir, ev.range, ev.width, u ? unitHeight(u) * 0.5 : ATTACK_HEIGHT);
         break;
       }
       case 'knockup': {
@@ -376,7 +413,7 @@ export class Renderer {
       case 'lastBreath': {
         const u = this.world.units.get(ev.unitId);
         const foe = this.world.units.get(ev.targetId);
-        if (u && foe) this.vfx.gales.start(u.id, foe.id, ev.from, ev.to, { ...foe.pos }, modelHeight(u.def), modelHeight(foe.def), this.lifts.get(foe.id) ?? 0, ev.seconds);
+        if (u && foe) this.vfx.gales.start(u.id, foe.id, ev.from, ev.to, { ...foe.pos }, unitHeight(u), unitHeight(foe), this.lifts.get(foe.id) ?? 0, ev.seconds);
         break;
       }
       case 'levelUp': {
@@ -407,10 +444,13 @@ export class Renderer {
         if (model) model.pop = Math.max(model.pop, 0.5);
         const u = this.world.units.get(ev.unitId);
         const muzzle = u && MUZZLES[u.def.id]?.[ev.slot];
-        if (u && isBarrage(u, ev.slot)) this.vfx.ults.barrageRelease(u.id, ev.pos, ev.dir, modelHeight(u.def) * 0.55);
+        if (u && isBarrage(u, ev.slot)) this.vfx.ults.barrageRelease(u.id, ev.pos, ev.dir, unitHeight(u) * 0.55);
         // Each artillery shot leaves his chest.
-        if (u && u.def.abilities[ev.slot]?.kind === 'rite') this.vfx.ults.riteLaunch(ev.pos, modelHeight(u.def) * RITE_CHEST, ev.dir);
-        if (u && muzzle) this.vfx.muzzle(ev.pos, ev.dir, modelHeight(u.def) * 0.55, muzzle.color, muzzle.scale);
+        if (u && u.def.abilities[ev.slot]?.kind === 'rite') this.vfx.ults.riteLaunch(ev.pos, unitHeight(u) * RITE_CHEST, ev.dir);
+        const kind = u?.def.abilities[ev.slot]?.kind;
+        if (model instanceof GltfChampionModel && (kind === 'cull' || kind === 'counterStrike')) model.spin();
+        if (u && kind === 'dominus') this.vfx.brawl.awaken(ev.pos, unitHeight(u), 375);
+        if (u && muzzle) this.vfx.muzzle(ev.pos, ev.dir, unitHeight(u) * 0.55, muzzle.color, muzzle.scale);
         break;
       }
       case 'attackCanceled':
@@ -483,6 +523,17 @@ export class Renderer {
         // Tightens as the detonation approaches.
         g.ring(p, u.def.radius + 10 + deathMark.remaining * 18, 7, DEATH_MARK_COLOR, 0.6 + 0.4 * pulse);
       }
+      // The edge of what Sunken Tyrant scours, and of what Ashen Guard is about to strike.
+      const tyrant = dominusOf(u);
+      const scour = tyrant && u.def.abilities[tyrant.slot];
+      if (scour?.kind === 'dominus') g.disc(p, scour.radius, 0xc9862f, 0.07).ring(p, scour.radius, 6, 0xe3a24a, 0.4 + 0.15 * pulse);
+      const guard = evasionOf(u);
+      const answer = guard && u.def.abilities[guard.slot];
+      if (guard && answer?.kind === 'counterStrike') {
+        const k = Math.min(1, guard.elapsed / answer.duration);
+        g.disc(p, answer.radius * k, EMBER_COLOR, 0.08).ring(p, answer.radius, 5 + 3 * k, EMBER_COLOR, 0.3 + 0.5 * k);
+      }
+      if (u.statuses.some((st) => st.kind === 'armorShred')) g.ring(p, u.def.radius + 16, 5, FURY_COLOR, 0.35 + 0.35 * pulse);
       if (shieldOf(u) > 0) g.disc(p, u.def.radius + 4, SUMMONER_COLORS.barrier, 0.15).ring(p, u.def.radius + 4, 6, SUMMONER_COLORS.barrier, 0.85);
       if (u.statuses.some((st) => st.kind === 'tempestMark')) g.ring(p, u.def.radius + 8, 5, KI_COLOR, 0.45);
       if (u.statuses.some((st) => st.kind === 'omnivamp')) g.ring(p, u.def.radius + 10 + pulse * 3, 6, 0xff5a5a, 0.7);
@@ -518,7 +569,7 @@ export class Renderer {
         .filter((z) => z.kind === 'rite')
         .map((z) => {
           const owner = this.world.units.get(z.ownerId);
-          return { id: z.id, from: z.from, pos: z.pos, h: owner ? modelHeight(owner.def) * RITE_CHEST : ATTACK_HEIGHT, k: 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total), total: z.total };
+          return { id: z.id, from: z.from, pos: z.pos, h: owner ? unitHeight(owner) * RITE_CHEST : ATTACK_HEIGHT, k: 1 - Math.max(0, z.remaining) / Math.max(1e-6, z.total), total: z.total };
         }),
       dt,
     );
@@ -546,7 +597,7 @@ export class Renderer {
       // The whirlwind is ready: a faint ring at its reach, as LoL shows it.
       const tempest = Object.values(player.def.abilities).find((a) => a?.kind === 'steelTempest');
       if (tempest?.kind === 'steelTempest' && stormStacks(player) >= tempest.stacksForTornado) g.ring(pp, tempest.tornado.range, 4, WIND_COLOR, 0.22 + 0.08 * pulse);
-      if (this.controls.attackMoveArmed) g.ring(pp, player.def.attackRange + player.def.radius, 5, 0xffffff, 0.45);
+      if (this.controls.attackMoveArmed) g.ring(pp, attackRangeOf(player) + player.def.radius, 5, 0xffffff, 0.45);
       const slot = this.controls.aiming;
       const myShadows = this.world.shadows.filter((sh) => sh.ownerId === player.id);
       const mimicking = slot && player.def.shadowMimics?.includes(slot) ? myShadows : [];
@@ -665,6 +716,17 @@ export class Renderer {
             g.line(pp, add(pp, scale(d, aimed.dashDistance)), 6, color, 0.6);
           }
         }
+      } else if (aimed?.kind === 'slice' && (dir.x !== 0 || dir.y !== 0)) {
+        drawLane(g, pp, dir, aimed.dashDistance, player.def.radius * 2, hasFury(player) && recastOf(player, slot!) ? FURY_COLOR : color, 0.22, 0.9);
+      } else if (aimed?.kind === 'leapStrike') {
+        g.ring(pp, aimed.range, 5, color, 0.6);
+        const target = [...this.world.units.values()]
+          .filter((u) => u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range + u.def.radius)
+          .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
+        if (target && dist(mouse, target.pos) <= 250 + target.def.radius) {
+          const tp = renderPos(target);
+          g.line(pp, tp, 6, color, 0.6).ring(tp, target.def.radius + 12, 8, color, 0.9);
+        }
       } else if (aimed?.kind === 'blink') {
         const dest = add(pp, scale(dir, Math.min(aimed.range, dist(pp, mouse))));
         g.ring(pp, aimed.range, 5, color, 0.6);
@@ -723,6 +785,8 @@ export class Renderer {
       model.dispose();
       this.models.delete(id);
       this.lifts.delete(id);
+      this.leaps.delete(id);
+      this.vfx.brawl.forget(id);
       this.unitBars.get(id)?.root.destroy({ children: true });
       this.unitBars.delete(id);
     }
@@ -769,10 +833,10 @@ export class Renderer {
       model.ult = gales.pose(u.id)?.k ?? null;
       model.root.rotation.x = model.root.rotation.z = 0;
       model.update(u, p, alive, dt);
-      const lift = gales.lift(u.id) ?? (waiting.has(u.id) ? (this.lifts.get(u.id) ?? 0) : alive ? knockLift(u) : 0);
+      const lift = gales.lift(u.id) ?? (waiting.has(u.id) ? (this.lifts.get(u.id) ?? 0) : alive ? knockLift(u) + this.leapLift(u, p, renderPos) : 0);
       this.lifts.set(u.id, lift);
       model.root.position.y = lift;
-      const height = modelHeight(u.def);
+      const height = unitHeight(u);
       if (gales.slump(u.id, SLUMP)) {
         // Turned about the middle of the body, not the feet.
         model.root.quaternion.premultiply(SLUMP);
@@ -784,11 +848,29 @@ export class Renderer {
       this.vfx.ults.channel(u.id, p, lift, height, (alive && riteOf(u)?.elapsed) || null, dt);
       const state = alive ? fxState(u) : null;
       if (state && gales.lift(u.id) !== null) state.airborne = false; // it has its own wind
+      if (alive && (u.def.id === 'crescentmaw' || u.def.id === 'emberwarden')) {
+        this.vfx.brawl.unit(u.id, p, lift, height, u.def.radius, brawlState(u, model), dt);
+      }
       this.vfx.unit(u.id, p, lift, height, u.def.radius, state, dt);
-      const head = this.camera.worldToScreen(p, modelHeight(u.def) + BAR_LIFT + lift);
+      const head = this.camera.worldToScreen(p, unitHeight(u) + BAR_LIFT + lift);
       this.unitBars.get(u.id)!.update(u, alive, head, this.camera.worldToScreen(p));
     }
     this.vfx.sweep();
+  }
+
+  /** How high a unit is on a Brazier Leap: up and over in an arc, higher for a longer one. */
+  private leapLift(u: Unit, at: Vec, renderPos: RenderPos): number {
+    const follow = u.dash?.follow;
+    const goal = follow && u.def.abilities[follow.slot]?.kind === 'leapStrike' ? this.world.units.get(follow.targetId) : undefined;
+    if (!goal) {
+      this.leaps.delete(u.id);
+      return 0;
+    }
+    const left = Math.max(0, dist(at, renderPos(goal)) - goal.def.radius);
+    const whole = Math.max(this.leaps.get(u.id) ?? 1, left);
+    this.leaps.set(u.id, whole);
+    const k = 1 - left / whole;
+    return Math.min(LEAP_LIFT, 40 + whole * 0.25) * 4 * k * (1 - k);
   }
 
   /** A spell or auto-attack landing, drawn in 3D; false when it is left to the flat spark. */
@@ -810,6 +892,33 @@ export class Renderer {
     // Sonic Wave and Resonating Strike have their own, bigger moments.
     if (ability?.kind === 'sonicWave') return true;
     const radius = this.world.units.get(ev.targetId)?.def.radius ?? 60;
+    const { brawl } = this.vfx;
+    switch (ability?.kind) {
+      case 'rend': {
+        const flurry = attacker.statuses.find((st) => st.kind === 'rending');
+        brawl.rend(ev.pos, chest, flurry?.kind === 'rending' && flurry.empowered);
+        return true;
+      }
+      case 'cull':
+        brawl.cut(ev.pos, chest, false);
+        return true;
+      case 'slice':
+        brawl.cut(ev.pos, chest, !!attacker.dash?.slice?.empowered);
+        return true;
+      case 'dominus':
+        brawl.scour(ev.pos, chest);
+        return true;
+      case 'leapStrike':
+        brawl.leapHit(ev.pos, chest);
+        return true;
+      case 'empower':
+        brawl.kindle(ev.pos, chest, false);
+        return true;
+      case 'counterStrike':
+      case 'grandmaster':
+        brawl.kindle(ev.pos, chest, ability.kind === 'grandmaster');
+        return true;
+    }
     if (ability && isBarrage(attacker, ev.source)) {
       const flight = this.world.projectiles.find((p) => p.kind === 'skillshot' && p.ownerId === attacker.id && p.slot === ev.source);
       const dir = flight?.kind === 'skillshot' ? flight.dir : normalize(sub(ev.pos, attacker.pos));
@@ -884,7 +993,7 @@ export class Renderer {
         view = new MissileView(missileLook(p, owner), p, { main: teamColor(p.team), light: teamLight(p.team) });
         this.missiles.set(p.id, view);
         this.scene.add(view.root);
-        if (view.look === 'tornado') this.vfx.gust(owner ? renderPos(owner) : p.pos, owner ? modelHeight(owner.def) : 170);
+        if (view.look === 'tornado') this.vfx.gust(owner ? renderPos(owner) : p.pos, owner ? unitHeight(owner) : 170);
       }
       const at = projectilePos(p);
       let height = MISSILE_HEIGHT;
@@ -897,7 +1006,7 @@ export class Renderer {
         const target = this.world.units.get(p.targetId);
         const goal = target ? renderPos(target) : at;
         heading = angleOf(sub(goal, at));
-        const chest = target ? modelHeight(target.def) * 0.55 : ATTACK_HEIGHT;
+        const chest = target ? unitHeight(target) * 0.55 : ATTACK_HEIGHT;
         height = chest;
         // Turret shots drop from the crystal onto their target.
         if (owner && isStructure(owner)) {
@@ -930,7 +1039,7 @@ export class Renderer {
     if (p.kind === 'homing') {
       const target = this.world.units.get(p.targetId);
       if (!target) return null;
-      return finish(renderPos(target), modelHeight(target.def) * 0.55, true);
+      return finish(renderPos(target), unitHeight(target) * 0.55, true);
     }
     const dir = p.dir;
     const left = Math.max(0, p.range - p.travelled) + dist(at, p.pos);
@@ -950,7 +1059,7 @@ export class Renderer {
         const along = Math.max(hitAt * reach, (c.x - at.x) * dir.x + (c.y - at.y) * dir.y);
         if (!best || along < best.along) best = { u, along };
       }
-      if (best) return finish(add(at, scale(dir, best.along)), modelHeight(best.u.def) * 0.55, true);
+      if (best) return finish(add(at, scale(dir, best.along)), unitHeight(best.u) * 0.55, true);
     }
     let length = left;
     for (const w of this.world.walls) {
@@ -974,7 +1083,7 @@ export class Renderer {
       if (!target || !this.world.isAlive(target)) continue;
       const crystal = (this.models.get(t.id) as TurretModel | undefined)?.crystalHeight ?? 380;
       const from = this.camera.worldToScreen(t.pos, crystal);
-      const to = this.camera.worldToScreen(renderPos(target), modelHeight(target.def) * 0.55);
+      const to = this.camera.worldToScreen(renderPos(target), unitHeight(target) * 0.55);
       const onMe = target.id === this.playerId;
       g.moveTo(from.x, from.y)
         .lineTo(to.x, to.y)
@@ -1027,6 +1136,25 @@ function isBarrage(u: Unit, slot: string): boolean {
 function knockLift(u: Unit): number {
   const air = u.statuses.find((st) => st.kind === 'airborne');
   return air?.kind === 'airborne' ? AIRBORNE_LIFT * Math.sin(Math.PI * Math.min(1, 1 - air.remaining / air.total)) : 0;
+}
+
+/** What the bruisers' effects need to know about one of them. */
+function brawlState(u: Unit, model: UnitModel): BrawlState {
+  const readied = readiedOf(u);
+  const kind = readied && u.def.abilities[readied.slot]?.kind;
+  const slice = u.dash?.slice;
+  const follow = u.dash?.follow;
+  return {
+    weapon: model instanceof GltfChampionModel ? model.weaponPos() : null,
+    readied: kind === 'rend' || kind === 'empower' ? kind : null,
+    enraged: hasFury(u),
+    dominus: !!dominusOf(u),
+    burning: (grandmasterOf(u)?.armor ?? 0) > 0,
+    evasion: evasionOf(u)?.remaining ?? 0,
+    mastery: masteryReady(u),
+    rush: slice && u.dash ? { dir: normalize(sub(u.dash.to, u.dash.from)), empowered: slice.empowered } : null,
+    leaping: !!follow && u.def.abilities[follow.slot]?.kind === 'leapStrike',
+  };
 }
 
 /** What lasting effects a unit is showing. */
