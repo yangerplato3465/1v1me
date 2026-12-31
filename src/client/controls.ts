@@ -1,8 +1,9 @@
-import type { AbilitySlot, SummonerSlot } from '../sim/defs';
+import type { AbilitySlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
 import { AROUND_SELF, chargingOf, isChampion, isUntargetable, recastOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
 import type { Camera } from './camera';
 import { cursorCss, type CursorKind } from './cursors';
+import { actionFor, isAbility, isSummoner, type Action } from './keys';
 import { pickUnit, type Drawn } from './picking';
 import { castModeFor, type Settings } from './settings';
 
@@ -11,9 +12,6 @@ export type MarkerKind = 'move' | 'attack';
 /** Holding right-click re-issues the move toward the cursor at this interval, like LoL. */
 const MOVE_REPEAT_SECONDS = 0.1;
 
-const SLOT_KEYS: Record<string, AbilitySlot> = { KeyQ: 'Q', KeyW: 'W', KeyE: 'E', KeyR: 'R' };
-const SUMMONER_KEYS: Record<string, SummonerSlot> = { KeyD: 'D', KeyF: 'F' };
-
 /** Turns mouse/keyboard input into player commands, which go to the local sim or the server. */
 export class Controls {
   mouse: Vec = { x: 0, y: 0 };
@@ -21,15 +19,11 @@ export class Controls {
   /** The ability slot whose indicator is showing, if any. */
   aiming: AbilitySlot | null = null;
   attackMoveArmed = false;
-  /** Space or F1 held: the camera follows your champion until released, like LoL. */
-  spaceHeld = false;
-  private selfHeld = false;
-  private backquoteHeld = false;
+  /** The keys held down for something that lasts as long as they are. */
+  private readonly held = new Map<string, Action>();
   hoverId: number | null = null;
   /** The mouse cursor showing. */
   cursor: CursorKind | null = null;
-  /** Tab held: the scoreboard is up. */
-  scoreHeld = false;
   /** Escape pressed with nothing to cancel. */
   onMenu: () => void = () => {};
   private rightHeld = false;
@@ -87,10 +81,7 @@ export class Controls {
   letGo(): void {
     this.rightHeld = false;
     this.aiming = null;
-    this.spaceHeld = false;
-    this.selfHeld = false;
-    this.backquoteHeld = false;
-    this.scoreHeld = false;
+    this.held.clear();
     this.arrows.clear();
     this.dragFrom = null;
   }
@@ -99,14 +90,23 @@ export class Controls {
     return this.camera.screenToWorld(this.mouse);
   }
 
-  /** LoL's "target champions only" key (default `) held: clicks and attack-moves ignore minions and turrets. */
-  get championsOnly(): boolean {
-    return this.backquoteHeld;
+  private holding(action: Action): boolean {
+    return [...this.held.values()].includes(action);
   }
 
-  /** Space or F1 held: follow your champion. */
+  /** LoL's "target champions only" key held: clicks and attack-moves ignore minions and turrets. */
+  get championsOnly(): boolean {
+    return this.holding('championsOnly');
+  }
+
+  /** The camera follows your champion until the key is let go, like LoL. */
   get followHeld(): boolean {
-    return this.spaceHeld || this.selfHeld;
+    return this.holding('follow');
+  }
+
+  /** The scoreboard is up. */
+  get scoreHeld(): boolean {
+    return this.holding('scoreboard');
   }
 
   /** Arrow keys held, as a screen direction. */
@@ -200,66 +200,58 @@ export class Controls {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
-    if (e.code === 'Space' || e.code === 'F1' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
+    // While you pick your starting item, 1 to 4 do only that.
+    if (this.player && !this.player.item && /^(Digit|Numpad)[1-4]$/.test(e.code)) return;
+    const action = actionFor(this.settings.keys, e.code);
+    // What the browser would do with the game's keys; Ctrl and Cmd shortcuts stay the browser's.
+    if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow') || (action && !e.ctrlKey && !e.metaKey)) e.preventDefault();
     if (e.code.startsWith('Arrow')) this.arrows.add(e.code);
     if (e.repeat) return;
-    const slot = SLOT_KEYS[e.code];
-    // LoL levels abilities up with Ctrl + key. Browsers keep Ctrl+W (close tab), so Alt + key works too.
-    if (slot && (e.ctrlKey || e.altKey)) {
-      e.preventDefault();
-      this.send({ type: 'levelUp', slot });
-      return;
-    }
-    if (slot) {
-      if (this.player?.def.abilities[slot]) this.pressSlot(slot);
+    if (isAbility(action)) {
+      // LoL levels abilities up with Ctrl + key. Browsers keep Ctrl+W (close tab), so Alt + key works too.
+      if (e.ctrlKey || e.altKey) {
+        e.preventDefault();
+        this.send({ type: 'levelUp', slot: action });
+      } else if (this.player?.def.abilities[action]) this.pressSlot(action);
       return;
     }
     // Summoner spells always quick cast at the cursor, like LoL's default for them.
-    const summoner = SUMMONER_KEYS[e.code];
-    if (summoner) {
+    if (isSummoner(action)) {
       // Ignite and Exhaust over an enemy champion's body (often its head, above its feet) aim at
       // that champion. Flash always goes to the cursor itself.
-      const id = this.player?.summoners[summoner];
+      const id = this.player?.summoners[action];
       const hovered = id === 'ignite' || id === 'exhaust' ? this.pickEnemy(true) : null;
-      this.send({ type: 'summoner', slot: summoner, target: hovered ? { ...hovered.pos } : this.mouseWorld });
+      this.send({ type: 'summoner', slot: action, target: hovered ? { ...hovered.pos } : this.mouseWorld });
       return;
     }
-    switch (e.code) {
-      case 'KeyA':
+    if (e.code === 'Escape') {
+      // By default this same press would close the menu it opens.
+      e.preventDefault();
+      // Puts away an indicator first; with none up, it opens the menu.
+      if (!this.aiming && !this.attackMoveArmed) this.onMenu();
+      this.aiming = null;
+      this.attackMoveArmed = false;
+      return;
+    }
+    switch (action) {
+      case 'attackMove':
         this.attackMoveArmed = true;
         this.aiming = null;
         break;
-      case 'KeyS':
+      case 'stop':
         this.send({ type: 'stop' });
         this.rightHeld = false;
         break;
-      case 'Space':
-        this.spaceHeld = true;
+      case 'follow':
+      case 'championsOnly':
+      case 'scoreboard':
+        this.held.set(e.code, action);
         break;
-      case 'F1':
-        this.selfHeld = true;
+      case 'potion':
+        this.send({ type: 'potion' });
         break;
-      case 'Backquote':
-        this.backquoteHeld = true;
-        break;
-      case 'Tab':
-        this.scoreHeld = true;
-        break;
-      case 'Digit1':
-      case 'Numpad1':
-        // At the start of the match, 1 picks an item instead.
-        if (!e.defaultPrevented && this.player?.item) this.send({ type: 'potion' });
-        break;
-      case 'KeyY':
+      case 'cameraLock':
         this.camera.locked = !this.camera.locked;
-        break;
-      case 'Escape':
-        // By default this same press would close the menu it opens.
-        e.preventDefault();
-        // Puts away an indicator first; with none up, it opens the menu.
-        if (!this.aiming && !this.attackMoveArmed) this.onMenu();
-        this.aiming = null;
-        this.attackMoveArmed = false;
         break;
     }
   }
@@ -307,17 +299,15 @@ export class Controls {
 
   private onKeyUp(e: KeyboardEvent): void {
     // "Quick cast with indicator": aim while held, fire on release.
-    const slot = SLOT_KEYS[e.code];
+    const action = actionFor(this.settings.keys, e.code);
+    const slot = isAbility(action) ? action : null;
     if (slot && this.chargeKey === slot) {
       this.chargeKey = null;
       // Normal cast keeps charging until a click or a second press.
       if (castModeFor(this.settings, slot) !== 'normal') this.release(slot);
     }
     if (slot && this.aiming === slot && castModeFor(this.settings, slot) === 'quickIndicator') this.cast(slot);
-    if (e.code === 'Space') this.spaceHeld = false;
-    if (e.code === 'F1') this.selfHeld = false;
-    if (e.code === 'Backquote') this.backquoteHeld = false;
-    if (e.code === 'Tab') this.scoreHeld = false;
+    this.held.delete(e.code);
     this.arrows.delete(e.code);
   }
 

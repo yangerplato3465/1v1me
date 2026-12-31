@@ -105,12 +105,12 @@ export const GLTF_CHAMPIONS: Record<string, GltfChampionSpec> = {
 };
 
 const assets = new Map<string, Promise<GLTF>>();
-/** Loads each file once; every champion of that kind on the field clones it. */
-export function loadChampionModel(spec: GltfChampionSpec): Promise<GLTF> {
-  let asset = assets.get(spec.file);
+/** Loads each file under public/models once; everything drawn from it is a clone. */
+export function loadModel(file: string): Promise<GLTF> {
+  let asset = assets.get(file);
   if (!asset) {
-    asset = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${spec.file}`);
-    assets.set(spec.file, asset);
+    asset = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${file}`);
+    assets.set(file, asset);
   }
   return asset;
 }
@@ -164,7 +164,7 @@ export class GltfChampionModel extends ModelBase {
     holder.scale.setScalar(this.baseScale);
     holder.rotation.y = Math.PI / 2; // the file faces +Z; champions face +X
     this.body.add(holder);
-    loadChampionModel(spec)
+    loadModel(spec.file)
       .then((gltf) => {
         if (!this.disposed) this.attach(gltf, holder, look);
       })

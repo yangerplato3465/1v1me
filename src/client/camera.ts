@@ -1,6 +1,7 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { WORLD_SIZE } from '../sim/defs';
 import { clamp, type Vec } from '../sim/math';
+import { MAP_BOTTOM } from '../sim/terrain';
 
 /**
  * How the map is turned on screen, the same for both players. The sim's lane runs along +x;
@@ -194,7 +195,7 @@ export class Camera {
 
   private moveTo(x: number, y: number): void {
     this.x = clamp(x, 0, WORLD_SIZE.width);
-    this.y = clamp(y, 0, WORLD_SIZE.height);
+    this.y = clamp(y, 0, MAP_BOTTOM);
     this.sync();
   }
 

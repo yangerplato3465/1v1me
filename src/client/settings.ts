@@ -1,5 +1,6 @@
 import { parseStartLevel, parseSummoners } from '../net/protocol';
 import { detectLanguage, isLang, type Lang } from './i18n';
+import { DEFAULT_KEYS, parseKeys, type KeyBindings } from './keys';
 import { ABILITY_SLOTS, DEFAULT_SUMMONERS, PLAYABLE, START_LEVEL, WAYFINDER, type AbilitySlot, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 
 /**
@@ -23,6 +24,8 @@ export interface Settings {
   castMode: CastMode;
   /** Per-key overrides; null means "use the default". */
   slotCastModes: Record<AbilitySlot, CastMode | null>;
+  /** Which key does what in a match. */
+  keys: KeyBindings;
   /** LoL's "Default Camera Mode": whether the camera starts locked to your champion. */
   cameraLocked: boolean;
   /** LoL's "Camera Lock Mode": offset toward the enemy side, or your champion dead center. */
@@ -53,6 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: detectLanguage(),
   castMode: 'quick',
   slotCastModes: { Q: null, W: null, E: null, R: null },
+  keys: { ...DEFAULT_KEYS },
   cameraLocked: false,
   cameraLockMode: 'perSide',
   autoAttack: true,
@@ -102,6 +106,7 @@ export function loadSettings(): Settings {
     language: isLang(saved.language) ? saved.language : DEFAULT_SETTINGS.language,
     castMode: isCastMode(saved.castMode) ? saved.castMode : DEFAULT_SETTINGS.castMode,
     slotCastModes,
+    keys: parseKeys(saved.keys),
     cameraLocked,
     cameraLockMode,
     autoAttack: flag('autoAttack'),

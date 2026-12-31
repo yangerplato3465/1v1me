@@ -6,6 +6,7 @@ import { VERSION } from '../net/version';
 import { POTION_ICON, abilityIcon, showsSecond } from './abilityIcons';
 import { iconTexture } from './iconTexture';
 import { t, tName } from './i18n';
+import { keyLabel, type KeyBindings } from './keys';
 import { GLYPH_SIZE, SPELL_GLYPHS } from './spellGlyphs';
 import { COLORS, FONT, MONO, SUMMONER_COLORS, resourceColor } from './theme';
 
@@ -46,6 +47,18 @@ function label(size: number, opts: { color?: number; bold?: boolean; mono?: bool
       lineHeight: size * 1.45,
     },
   });
+}
+
+/** Writes a key's name in the corner of its slot, small if it is long ("Space"). */
+function writeKey(text: Text, code: string, size: number): void {
+  text.text = keyLabel(code);
+  text.style.fontSize = text.text.length > 2 ? 9 : size;
+}
+
+function keyText(code: string, size: number): Text {
+  const text = label(size, { bold: true });
+  writeKey(text, code, size);
+  return text;
 }
 
 /** Whole seconds, then tenths in the last one, never reading 0 while there's still some left. */
@@ -108,7 +121,7 @@ export class Hud {
   private readonly manaText = label(11, { bold: true });
   private readonly manaRegen = label(11, { bold: true, color: 0xc6dcff });
 
-  constructor(onLevelUp: (slot: AbilitySlot) => void, onPotion: () => void) {
+  constructor(onLevelUp: (slot: AbilitySlot) => void, onPotion: () => void, keys: KeyBindings) {
     this.info.anchor.set(1, 0);
     this.banner.anchor.set(0.5, 0);
     this.bannerNote.anchor.set(0.5, 0);
@@ -128,8 +141,7 @@ export class Hud {
     this.root.addChildAt(this.over, 1);
     for (const icon of [...Object.values(icons), this.potion.icon]) this.root.addChildAt(icon, 1);
     for (const slot of ABILITY_SLOTS) {
-      const key = label(14, { bold: true });
-      key.text = slot;
+      const key = keyText(keys[slot], 14);
       const cooldown = label(24, { bold: true });
       cooldown.anchor.set(0.5);
       const plus = new Container();
@@ -153,8 +165,7 @@ export class Hud {
     this.slots = slots;
     const summonerSlots = {} as Record<SummonerSlot, SummonerLabels>;
     for (const slot of SUMMONER_SLOTS) {
-      const key = label(12, { bold: true });
-      key.text = slot;
+      const key = keyText(keys[slot], 12);
       const cooldown = label(18, { bold: true });
       cooldown.anchor.set(0.5);
       const name = label(10, { color: COLORS.muted });
@@ -167,7 +178,7 @@ export class Hud {
     }
     this.summonerSlots = summonerSlots;
     const { icon, key, count, left, name } = this.potion;
-    key.text = '1';
+    writeKey(key, keys.potion, 12);
     count.anchor.set(1);
     left.anchor.set(0.5);
     name.anchor.set(0.5, 0);

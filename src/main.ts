@@ -18,6 +18,7 @@ import { readRoomLink } from './client/roomLink';
 import { VERSION } from './net/version';
 import { Renderer } from './client/renderer';
 import type { Lobby, Session } from './client/session';
+import { KeyBinder } from './client/keyBinder';
 import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastMode, type Settings } from './client/settings';
 import { LANE_Y, WORLD_SIZE } from './sim/defs';
 import { isChampion, riteOf } from './sim/world';
@@ -101,6 +102,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   const hud = new Hud(
     (slot) => session.send({ type: 'levelUp', slot }),
     () => session.send({ type: 'potion' }),
+    settings.keys,
   );
   app.stage.addChild(hud.root);
   // The match opens with the starting-item pick; the game runs behind it.
@@ -213,6 +215,7 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   const hint = document.getElementById('cast-hint')!;
   const perSlot = [...form.querySelectorAll<HTMLSelectElement>('select[data-slot]')];
   const option = (value: string, label: string) => new Option(label, value);
+  const keys = new KeyBinder(document.getElementById('hotkeys')!);
 
   const castLabel = (mode: CastMode) => t().castModes[mode].label;
   for (const l of LANGUAGES) language.add(option(l.value, l.label));
@@ -232,6 +235,7 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
     musicVolume.value = String(settings.musicVolume);
     sfxVolume.value = String(settings.sfxVolume);
     for (const select of perSlot) select.value = settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] ?? '';
+    keys.fill(settings.keys);
     showHint();
   };
 
@@ -265,6 +269,7 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
     for (const select of perSlot) {
       settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] = (select.value || null) as CastMode | null;
     }
+    settings.keys = keys.value;
     saveSettings(settings);
     // Reload so every label on the page comes up in the new language.
     if (languageChanged) location.reload();

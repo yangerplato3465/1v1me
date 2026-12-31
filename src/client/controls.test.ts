@@ -4,6 +4,7 @@ import { EXILED_BLADE, MELEE_MINION, WAYFINDER } from '../sim/defs';
 import { World, type PlayerCommand } from '../sim/world';
 import { Camera } from './camera';
 import { Controls } from './controls';
+import { DEFAULT_KEYS } from './keys';
 import { DEFAULT_SETTINGS, castModeFor, loadSettings, saveSettings, type CastMode, type Settings } from './settings';
 
 function setup(castMode: CastMode, overrides: Partial<Settings['slotCastModes']> = {}) {
@@ -165,8 +166,9 @@ describe('Escape', () => {
 describe('settings storage', () => {
   it('round-trips and falls back to defaults for junk', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
-    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant', roomLevel: 6, musicVolume: 35, musicMuted: true, sfxVolume: 15 });
+    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, keys: { ...DEFAULT_KEYS, Q: 'KeyT' }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant', roomLevel: 6, musicVolume: 35, musicMuted: true, sfxVolume: 15 });
     const loaded = loadSettings();
+    expect(loaded.keys).toEqual({ ...DEFAULT_KEYS, Q: 'KeyT' });
     expect(loaded.cameraLocked).toBe(true);
     expect(loaded.cameraLockMode).toBe('fixed');
     expect(loaded.autoAttack).toBe(false);
@@ -182,6 +184,44 @@ describe('settings storage', () => {
 
     localStorage.setItem('1v1me.settings', '{"champion":"shadeblade","castMode":"turbo","slotCastModes":{"Q":42}}');
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('reassigned keys', () => {
+  it('do their action, with everything that hangs on it, and the old keys do nothing', () => {
+    const { me, settings, controls, sent, key, casts } = setup('quickIndicator');
+    settings.keys = { ...DEFAULT_KEYS, Q: 'KeyT', D: 'Slash', championsOnly: 'KeyC', follow: 'KeyV', scoreboard: 'KeyB', potion: 'KeyG', stop: 'KeyX', attackMove: 'KeyZ' };
+    for (const code of ['KeyQ', 'KeyD', 'Backquote', 'Space', 'Tab', 'Digit1', 'KeyS', 'KeyA']) key('keydown', code);
+    expect([sent, controls.aiming, controls.championsOnly, controls.followHeld, controls.scoreHeld, controls.attackMoveArmed]).toEqual([[], null, false, false, false, false]);
+
+    key('keydown', 'KeyT');
+    expect(controls.aiming).toBe('Q');
+    key('keyup', 'KeyT');
+    expect(casts().map((c) => c.type === 'cast' && c.slot)).toEqual(['Q']);
+    for (const code of ['KeyC', 'KeyV', 'KeyB']) key('keydown', code);
+    expect([controls.championsOnly, controls.followHeld, controls.scoreHeld]).toEqual([true, true, true]);
+    for (const code of ['KeyC', 'KeyV', 'KeyB']) key('keyup', code);
+    expect([controls.championsOnly, controls.followHeld, controls.scoreHeld]).toEqual([false, false, false]);
+    sent.length = 0;
+    for (const code of ['Slash', 'KeyG', 'KeyX', 'KeyZ']) key('keydown', code);
+    expect(sent.map((c) => c.type)).toEqual(['summoner', 'potion', 'stop']);
+    expect(controls.attackMoveArmed).toBe(true);
+    sent.length = 0;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', altKey: true }));
+    expect(sent).toEqual([{ type: 'levelUp', slot: 'Q' }]);
+    expect(me.item).toBeFalsy();
+  });
+
+  it('1 to 4 only pick the starting item until you own one', () => {
+    const { me, settings, sent, key } = setup('quick');
+    settings.keys = { ...DEFAULT_KEYS, Q: 'Digit2' };
+    key('keydown', 'Digit2');
+    key('keydown', 'Digit1');
+    expect(sent).toEqual([]);
+    me.item = 'dorans-blade';
+    key('keydown', 'Digit2');
+    key('keydown', 'Digit1');
+    expect(sent.map((c) => c.type)).toEqual(['cast', 'potion']);
   });
 });
 

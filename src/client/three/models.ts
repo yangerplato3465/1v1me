@@ -30,8 +30,6 @@ function geo<T extends BufferGeometry>(key: string, make: () => T): T {
 
 const SKIN = 0xe9c9a8;
 const DARK = 0x23262b;
-const STONE = 0x7d838b;
-const STONE_DARK = 0x50565e;
 const METAL = 0xb8c0c8;
 const SHADOW_BODY = 0x2a1740;
 const SHADOW_LIGHT = 0x4a2a6e;
@@ -362,54 +360,6 @@ export class MinionModel extends ModelBase {
     this.body.rotation.z = unit.windup ? -0.25 * (1 - unit.windup.remaining / unit.windup.total) : this.pop * 0.3;
     if (this.orb) this.orb.position.y = this.r * (1.05 + 0.1 * Math.sin(this.t * 3));
     this.tick(dt, 1, 0.08);
-  }
-}
-
-/** A turret: stone pedestal and tower with a team band, under a crystal that charges before each shot. */
-export class TurretModel extends ModelBase {
-  private readonly crystal: Mesh;
-  private readonly crystalMat: MeshStandardMaterial;
-  private readonly tower = new Group();
-  private t = 0;
-  /** Height of the crystal's center, where shots and the aggro beam come from. */
-  readonly crystalHeight: number;
-
-  constructor(def: ChampionDef, team: Team) {
-    super();
-    const r = bodyRadius(def);
-    const k = r.toFixed(2);
-    const stone = this.mat(STONE);
-    const stoneDark = this.mat(STONE_DARK);
-    const band = this.mat(teamColor(team), { emissive: teamColor(team), emissiveIntensity: 0.25 });
-    this.mesh(geo(`tbase${k}`, () => new CylinderGeometry(r * 1.35, r * 1.5, r * 0.45, 10).translate(0, r * 0.22, 0)), stoneDark);
-    this.body.add(this.tower);
-    this.mesh(geo(`tshaft${k}`, () => new CylinderGeometry(r * 0.62, r * 0.92, r * 3.2, 8).translate(0, r * 2.05, 0)), stone, this.tower);
-    this.mesh(geo(`tband${k}`, () => new CylinderGeometry(r * 0.78, r * 0.8, r * 0.28, 8).translate(0, r * 2.2, 0)), band, this.tower);
-    this.mesh(geo(`tcap${k}`, () => new CylinderGeometry(r * 0.95, r * 0.6, r * 0.45, 8).translate(0, r * 3.85, 0)), stoneDark, this.tower);
-    // Prongs that cradle the crystal.
-    for (let i = 0; i < 4; i++) {
-      const prong = this.mesh(geo(`tprong${k}`, () => new BoxGeometry(r * 0.16, r * 0.9, r * 0.16)), stone, this.tower);
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      prong.position.set(Math.cos(a) * r * 0.62, r * 4.4, Math.sin(a) * r * 0.62);
-      prong.rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35);
-    }
-    this.crystalHeight = modelHeight(def) - r * 0.6;
-    this.crystalMat = this.mat(teamLight(team), { emissive: teamColor(team), emissiveIntensity: 0.6, rough: 0.2 });
-    this.crystal = this.mesh(geo(`tcrystal${k}`, () => new OctahedronGeometry(r * 0.45).scale(1, 1.6, 1)), this.crystalMat, this.tower);
-    this.crystal.position.y = this.crystalHeight;
-  }
-
-  update(unit: Unit, pos: Vec, alive: boolean, dt: number): void {
-    this.t += dt;
-    this.root.position.set(pos.x, 0, pos.y);
-    // Destroyed: only the pedestal is left.
-    this.tower.visible = alive;
-    const charge = unit.windup ? 1 - unit.windup.remaining / unit.windup.total : 0;
-    this.crystal.rotation.y += dt * (0.8 + charge * 6);
-    this.crystal.position.y = this.crystalHeight + Math.sin(this.t * 1.5) * 6;
-    this.crystal.scale.setScalar(1 + charge * 0.3);
-    this.crystalMat.emissiveIntensity = 0.6 + charge * 2.4;
-    this.tick(dt, 1, 0.02);
   }
 }
 

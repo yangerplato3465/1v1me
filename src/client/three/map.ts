@@ -15,14 +15,20 @@ import {
   SRGBColorSpace,
   Vector3,
   BoxGeometry,
+  ExtrudeGeometry,
+  Shape,
   MeshBasicMaterial,
   AdditiveBlending,
   DoubleSide,
   OctahedronGeometry,
+  Vector2,
 } from 'three';
 import { FOUNTAINS, FOUNTAIN_RADIUS, LANE_Y, TURRET_POSITIONS, WORLD_SIZE } from '../../sim/defs';
+import type { Vec } from '../../sim/math';
+import { ALCOVE_FLOOR, ALCOVE_WALL } from '../../sim/terrain';
 import type { Team } from '../../sim/world';
 import { teamColor, teamLight } from '../theme';
+import { RIVER_BOX, Water, buildRiverPlants, shoreDistance, type Walker } from './river';
 
 /** Small deterministic noise, so the scenery looks scattered but never changes. */
 function hash(n: number): number {
@@ -31,19 +37,23 @@ function hash(n: number): number {
 }
 
 const WALL_HEIGHT = 110;
+/** The outer wall is between the lane and the camera: only a bank, so it hides nobody's feet. */
+const BANK_HEIGHT = 34;
 /** The fountain crystal floats this high over the spawn point. */
 const CRYSTAL_HEIGHT = 300;
 /** How far the jungle and the outer ground reach past the lane. */
 const MARGIN = 6000;
+/** The painted floor reaches past the back of the alcove. */
+const FLOOR_HEIGHT = 2000;
 const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
 
 export interface MapScene {
   readonly root: Group;
-  /** Fountain crystals, spun each frame. */
-  update(dt: number): void;
+  /** Turns the fountain crystals and runs the river, which `walkers` stir. */
+  update(dt: number, walkers: readonly Walker[]): void;
 }
 
-/** The mid lane: grass between jungle walls, a dirt path, the river across the middle, bases and turret platforms. */
+/** The mid lane: grass between jungle walls, a dirt path, the river across the middle into the alcove, bases and turret platforms. */
 export function buildMap(maxAnisotropy: number): MapScene {
   const { width: W, height: H } = WORLD_SIZE;
   const root = new Group();
@@ -58,12 +68,13 @@ export function buildMap(maxAnisotropy: number): MapScene {
   const texture = new CanvasTexture(paintLane());
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = maxAnisotropy;
-  const lane = new Mesh(new PlaneGeometry(W, H).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: texture, roughness: 0.95 }));
-  lane.position.set(W / 2, 0, H / 2);
+  const lane = new Mesh(new PlaneGeometry(W, FLOOR_HEIGHT).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: texture, roughness: 0.95 }));
+  lane.position.set(W / 2, 0, FLOOR_HEIGHT / 2);
   lane.receiveShadow = true;
   root.add(lane);
 
-  root.add(buildWalls(), buildRocks(), buildTrees());
+  const water = new Water();
+  root.add(water.mesh, buildRiverPlants(hash), buildWalls(), buildRocks(), buildTrees());
   const crystals: Mesh[] = [];
   for (const team of ['blue', 'red'] as Team[]) {
     const base = buildBase(team);
@@ -81,8 +92,9 @@ export function buildMap(maxAnisotropy: number): MapScene {
   let time = 0;
   return {
     root,
-    update(dt) {
+    update(dt, walkers) {
       time += dt;
+      water.update(dt, walkers);
       for (const c of crystals) {
         c.rotation.y += dt * 0.6;
         c.position.y = CRYSTAL_HEIGHT + Math.sin(time * 1.2) * 10;
@@ -93,7 +105,8 @@ export function buildMap(maxAnisotropy: number): MapScene {
 
 /** Paints the lane floor: grass with variation, the worn path, the river, and stone around the bases. */
 function paintLane(): HTMLCanvasElement {
-  const { width: W, height: H } = WORLD_SIZE;
+  const W = WORLD_SIZE.width;
+  const H = FLOOR_HEIGHT;
   const canvas = document.createElement('canvas');
   canvas.width = 4096;
   canvas.height = Math.round((4096 * H) / W);
@@ -146,30 +159,8 @@ function paintLane(): HTMLCanvasElement {
     ctx.fill();
   }
 
-  // The river crossing mid: muddy banks, then water with light streaks.
-  const river = [W * 0.46, -200, W * 0.52, -200, W * 0.54, H + 200, W * 0.48, H + 200];
-  ctx.save();
-  ctx.filter = `blur(${Math.round(40 * s)}px)`;
-  ctx.fillStyle = 'rgba(70, 64, 44, 0.8)';
-  const banks = [W * 0.46 - 90, -200, W * 0.52 + 90, -200, W * 0.54 + 90, H + 200, W * 0.48 - 90, H + 200];
-  poly(ctx, banks);
-  ctx.fill();
-  ctx.filter = `blur(${Math.round(16 * s)}px)`;
-  ctx.fillStyle = '#2b6a80';
-  poly(ctx, river);
-  ctx.fill();
-  ctx.restore();
-  for (let i = 0; i < 60; i++) {
-    const t = hash(i * 1.7);
-    const y = -100 + t * (H + 200);
-    const x = W * (0.47 + 0.02 * (y / H)) + hash(i * 2.9) * W * 0.05;
-    ctx.strokeStyle = 'rgba(180, 230, 245, 0.18)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + 30, y + 90 + hash(i) * 80);
-    ctx.stroke();
-  }
+  paintAlcove(ctx, s);
+  paintRiverbed(ctx);
 
   // Stone plazas around the fountains, and team tints.
   for (const team of ['blue', 'red'] as Team[]) {
@@ -208,14 +199,94 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.roundRect(x, y, w, h, r);
 }
 
-function poly(ctx: CanvasRenderingContext2D, pts: number[]): void {
+function poly(ctx: CanvasRenderingContext2D, pts: readonly Vec[]): void {
   ctx.beginPath();
-  ctx.moveTo(pts[0], pts[1]);
-  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
-  ctx.closePath();
+  for (const p of pts) ctx.lineTo(p.x, p.y);
 }
 
-/** Jungle walls: raised ground along both sides of the lane and behind each base. */
+/** The alcove's floor: trodden earth on both sides of the pool, and shade along its wall. */
+function paintAlcove(ctx: CanvasRenderingContext2D, s: number): void {
+  const { width: W, height: H } = WORLD_SIZE;
+  ctx.save();
+  ctx.filter = `blur(${Math.round(45 * s)}px)`;
+  ctx.fillStyle = 'rgba(150, 126, 86, 0.5)';
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(W / 2 + side * 350, H + 60, 90, 260, side * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.filter = `blur(${Math.round(26 * s)}px)`;
+  ctx.strokeStyle = 'rgba(8, 22, 14, 0.75)';
+  ctx.lineWidth = 90;
+  poly(ctx, ALCOVE_WALL);
+  ctx.stroke();
+  ctx.restore();
+  // Fallen leaves and small flowers in the grass.
+  const colors = ['#d9c45a', '#e6e2d2', '#c98a4a', '#7fae58'];
+  for (let i = 0; i < 260; i++) {
+    const x = W / 2 + (hash(i * 1.9 + 7) - 0.5) * 960;
+    const y = H - 120 + hash(i * 3.3 + 2) * 560;
+    if (shoreDistance(x, y) > -30) continue;
+    ctx.fillStyle = `${colors[i % colors.length]}aa`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 5, 3, hash(i) * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** What shows through the water and around it: sand and mud on the banks, a dark bed with stones on it. */
+function paintRiverbed(ctx: CanvasRenderingContext2D): void {
+  const { x0, x1, y0, y1 } = RIVER_BOX;
+  const step = 2;
+  const bed = document.createElement('canvas');
+  bed.width = (x1 - x0) / step;
+  bed.height = (y1 - y0) / step;
+  const paint = bed.getContext('2d')!;
+  const image = paint.createImageData(bed.width, bed.height);
+  // [shore distance, r, g, b, opacity]
+  const stops = [
+    [-95, 74, 66, 44, 0],
+    [-45, 92, 80, 54, 0.6],
+    [-12, 140, 122, 84, 0.95],
+    [2, 98, 88, 62, 1],
+    [40, 62, 78, 62, 1],
+    [160, 22, 48, 52, 1],
+  ];
+  for (let j = 0; j < bed.height; j++) {
+    for (let i = 0; i < bed.width; i++) {
+      const grain = hash(i * 0.7 + j * 131.3);
+      const d = shoreDistance(x0 + i * step, y0 + j * step) + (grain - 0.5) * 14;
+      let k = 1;
+      while (k < stops.length - 1 && d > stops[k][0]) k++;
+      const [a, b] = [stops[k - 1], stops[k]];
+      const t = Math.min(1, Math.max(0, (d - a[0]) / (b[0] - a[0])));
+      const at = (j * bed.width + i) * 4;
+      for (let c = 0; c < 3; c++) image.data[at + c] = (a[c + 1] + (b[c + 1] - a[c + 1]) * t) * (0.94 + grain * 0.12);
+      image.data[at + 3] = (a[4] + (b[4] - a[4]) * t) * 255;
+    }
+  }
+  paint.putImageData(image, 0, 0);
+  ctx.drawImage(bed, x0, y0, x1 - x0, y1 - y0);
+  // Stones: pale ones on the banks, mossy ones under water.
+  for (let i = 0; i < 520; i++) {
+    const x = x0 + hash(i * 2.7 + 1) * (x1 - x0);
+    const y = y0 + hash(i * 5.9 + 4) * (y1 - y0);
+    const d = shoreDistance(x, y);
+    if (d < -50 || d > 130) continue;
+    const r = 5 + hash(i * 1.1) * (d > 0 ? 17 : 9);
+    const tone = hash(i * 8.3);
+    ctx.fillStyle = 'rgba(14, 26, 24, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(x + 3, y + 4, r, r * 0.75, tone * 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = d > 0 ? `rgb(${78 + tone * 40}, ${98 + tone * 36}, ${84 + tone * 30})` : `rgb(${128 + tone * 46}, ${120 + tone * 40}, ${98 + tone * 34})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.75, tone * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Jungle walls: raised ground along both sides of the lane, with the alcove cut into one, and behind each base. */
 function buildWalls(): Group {
   const { width: W, height: H } = WORLD_SIZE;
   const group = new Group();
@@ -223,7 +294,6 @@ function buildWalls(): Group {
   const slabs: [number, number, number, number][] = [
     // x, z, width, depth
     [W / 2, -MARGIN / 2, W + MARGIN * 2, MARGIN],
-    [W / 2, H + MARGIN / 2, W + MARGIN * 2, MARGIN],
     [-MARGIN / 2, H / 2, MARGIN, H],
     [W + MARGIN / 2, H / 2, MARGIN, H],
   ];
@@ -233,7 +303,28 @@ function buildWalls(): Group {
     wall.receiveShadow = true;
     group.add(wall);
   }
+  const corners = [{ x: -MARGIN, y: H }, ...ALCOVE_WALL, { x: W + MARGIN, y: H }, { x: W + MARGIN, y: H + MARGIN }, { x: -MARGIN, y: H + MARGIN }];
+  const outline = new Shape(corners.map((p) => new Vector2(p.x, p.y)));
+  // Drawn on the floor (x, z) and pulled up from it.
+  const outer = new Mesh(new ExtrudeGeometry(outline, { depth: BANK_HEIGHT, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, BANK_HEIGHT, 0), material);
+  outer.receiveShadow = true;
+  group.add(outer);
   return group;
+}
+
+/** Whether something this tall, seen from the camera, would hide part of the alcove's floor. */
+function hidesAlcove(x: number, z: number, height: number): boolean {
+  // The camera looks up the map's diagonal at 56 degrees, so it hides this much ground behind it.
+  const reach = height / Math.tan((56 * Math.PI) / 180) / Math.SQRT2;
+  for (let k = 0; k <= 1; k += 0.1) {
+    const p = { x: x + reach * k, y: z - reach * k };
+    const inside = ALCOVE_FLOOR.every((a, i) => {
+      const b = ALCOVE_FLOOR[(i + 1) % ALCOVE_FLOOR.length];
+      return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) <= 0;
+    });
+    if (inside) return true;
+  }
+  return false;
 }
 
 /** Boulders along the foot of the walls, to break up their straight edges. */
@@ -241,11 +332,26 @@ function buildRocks(): InstancedMesh {
   const { width: W, height: H } = WORLD_SIZE;
   const spots: { x: number; z: number; s: number }[] = [];
   for (let x = -400; x < W + 400; x += 85) {
-    for (const top of [true, false]) {
-      const i = x * 0.013 + (top ? 0.5 : 0);
-      spots.push({ x: x + (hash(i) - 0.5) * 60, z: top ? -10 + hash(i + 0.3) * 40 : H + 10 - hash(i + 0.3) * 40, s: 45 + hash(i + 0.7) * 55 });
-    }
+    const i = x * 0.013 + 0.5;
+    spots.push({ x: x + (hash(i) - 0.5) * 60, z: -10 + hash(i + 0.3) * 40, s: 45 + hash(i + 0.7) * 55 });
   }
+  // Small ones on the sides toward the camera, where big ones would hide who stands behind them.
+  for (let x = -400; x < W + 400; x += 50) {
+    if (x > ALCOVE_WALL[0].x - 20 && x < ALCOVE_WALL[ALCOVE_WALL.length - 1].x + 20) continue;
+    const i = x * 0.013;
+    spots.push({ x: x + (hash(i) - 0.5) * 36, z: H + 8 + hash(i + 0.3) * 22, s: 26 + hash(i + 0.7) * 24 });
+  }
+  // Around the alcove.
+  ALCOVE_WALL.slice(1).forEach((b, n) => {
+    const a = ALCOVE_WALL[n];
+    const near = n < 3;
+    const count = Math.round(Math.hypot(b.x - a.x, b.y - a.y) / (near ? 44 : 68));
+    for (let k = 0; k < count; k++) {
+      const i = n * 31 + k * 1.7;
+      const t = (k + 0.5) / count;
+      spots.push({ x: a.x + (b.x - a.x) * t + (hash(i) - 0.5) * 30, z: a.y + (b.y - a.y) * t + 8 + hash(i + 0.3) * 18, s: (near ? 24 : 46) + hash(i + 0.7) * (near ? 18 : 44) });
+    }
+  });
   for (let z = -100; z < H + 100; z += 85) {
     for (const left of [true, false]) {
       const i = z * 0.017 + (left ? 0.2 : 0.9);
@@ -273,7 +379,9 @@ function buildTrees(): Group {
     const top = i % 2 === 0;
     const x = -900 + hash(i) * (W + 1800);
     const depth = 60 + hash(i + 0.5) * 900;
-    spots.push({ x, z: top ? -depth : H + depth, s: 0.8 + hash(i + 0.25) * 0.7 });
+    const s = 0.8 + hash(i + 0.25) * 0.7;
+    if (!top && hidesAlcove(x, H + depth, BANK_HEIGHT + 310 * s)) continue;
+    spots.push({ x, z: top ? -depth : H + depth, s });
   }
   for (let i = 0; i < 80; i++) {
     const left = i % 2 === 0;
@@ -290,7 +398,7 @@ function buildTrees(): Group {
   const q = new Quaternion();
   spots.forEach((sp, i) => {
     q.setFromAxisAngle(new Vector3(0, 1, 0), hash(i + 9) * Math.PI * 2);
-    m.compose(new Vector3(sp.x, WALL_HEIGHT, sp.z), q, new Vector3(sp.s, sp.s, sp.s));
+    m.compose(new Vector3(sp.x, sp.z > H ? BANK_HEIGHT : WALL_HEIGHT, sp.z), q, new Vector3(sp.s, sp.s, sp.s));
     trunk.setMatrixAt(i, m);
     lower.setMatrixAt(i, m);
     upper.setMatrixAt(i, m);

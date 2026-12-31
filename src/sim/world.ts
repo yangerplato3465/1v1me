@@ -33,7 +33,6 @@ import {
   POTION,
   RESPAWN_SECONDS,
   TICK_RATE,
-  WORLD_SIZE,
   type AbilityDef,
   type AbilitySlot,
   type ArcanopulseAbility,
@@ -82,6 +81,7 @@ import {
   turnToward,
   type Vec,
 } from './math';
+import { clampToWorld, nextStop } from './terrain';
 
 // Pure game rules: no DOM, no rendering. The authoritative server runs this module; the
 // client runs it directly in offline practice and reuses it for prediction.
@@ -501,7 +501,6 @@ export const REGEN_TICK_SECONDS = 0.5;
 const TARGET_PICK_RADIUS = 250;
 /** Cooldown left on a death mark whose target died before the dash. */
 const DEATH_MARK_FIZZLE_COOLDOWN = 0.5;
-const WORLD_MARGIN = 40;
 const CAST_TRACKING_SECONDS = 5;
 /**
  * How long a hit counts as a call for help (see lane.ts). LoL minions keep a champion that
@@ -517,13 +516,6 @@ const noCooldowns = (): Record<AbilitySlot, number> => ({ Q: 0, W: 0, E: 0, R: 0
 export interface Progression {
   level: number;
   summoners?: Record<SummonerSlot, SummonerId>;
-}
-
-function clampToWorld(p: Vec): Vec {
-  return {
-    x: clamp(p.x, WORLD_MARGIN, WORLD_SIZE.width - WORLD_MARGIN),
-    y: clamp(p.y, WORLD_MARGIN, WORLD_SIZE.height - WORLD_MARGIN),
-  };
 }
 
 /** Attacks per second including bonus attack speed from levels and statuses. */
@@ -1894,8 +1886,14 @@ export class World {
     }
   }
 
-  /** Returns true once the unit has arrived. */
+  /** Walks toward `target`, around the alcove's corners; true once the unit has arrived. */
   private moveToward(u: Unit, target: Vec, dt: number): boolean {
+    const stop = nextStop(u.pos, target);
+    return this.walkStraight(u, stop, dt) && stop === target;
+  }
+
+  /** Returns true once the unit has arrived. */
+  private walkStraight(u: Unit, target: Vec, dt: number): boolean {
     const to = sub(target, u.pos);
     const d = len(to);
     if (d < 1e-6) return true;

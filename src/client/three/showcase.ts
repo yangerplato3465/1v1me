@@ -18,7 +18,7 @@ import {
   type MeshStandardMaterial,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { GLTF_CHAMPIONS, loadChampionModel, type GltfChampionSpec } from './gltfChampion';
+import { GLTF_CHAMPIONS, loadModel, type GltfChampionSpec } from './gltfChampion';
 
 /**
  * Champion select's art, made from the champions' own 3D models since there are no splash
@@ -48,7 +48,7 @@ function stage(): Scene {
 
 /** A posed copy of the champion's model, in the file's own units (metres, facing +Z). */
 async function figure(spec: GltfChampionSpec, team: number): Promise<{ group: Group; mixer: AnimationMixer }> {
-  const gltf = await loadChampionModel(spec);
+  const gltf = await loadModel(spec.file);
   const group = cloneSkinned(gltf.scene) as Group;
   group.traverse((o) => {
     const mesh = o as ThreeMesh;

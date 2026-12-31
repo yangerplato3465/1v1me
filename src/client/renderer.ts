@@ -50,8 +50,9 @@ import type { Controls, MarkerKind } from './controls';
 import { barOrder, makeBar, type UnitBar } from './overlay';
 import { buildMap, type MapScene } from './three/map';
 import { ARCANE_COLOR, FLUX_GOLD, MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
-import { ChampionModel, MinionModel, TurretModel, championLook, shadowLook, type UnitModel } from './three/models';
-import { GLTF_CHAMPIONS, GltfChampionModel, loadChampionModel } from './three/gltfChampion';
+import { ChampionModel, MinionModel, championLook, shadowLook, type UnitModel } from './three/models';
+import { TURRET_FILE, TurretModel } from './three/turretModel';
+import { GLTF_CHAMPIONS, GltfChampionModel, loadModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
 import type { BrawlState } from './three/brawl';
 import { Lunge } from './three/lunge';
@@ -242,7 +243,7 @@ export class Renderer {
     this.spellSfx = new SpellSfx(bank);
     this.combatSfx = new CombatSfx(bank, world, playerId);
     // Start fetching the models before anyone spawns.
-    for (const spec of Object.values(GLTF_CHAMPIONS)) void loadChampionModel(spec).catch(() => {});
+    for (const file of [TURRET_FILE, ...Object.values(GLTF_CHAMPIONS).map((spec) => spec.file)]) void loadModel(file).catch(() => {});
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = PCFShadowMap;
     gl.toneMapping = ACESFilmicToneMapping;
@@ -501,7 +502,7 @@ export class Renderer {
     const target = { x: this.camera.x, y: this.camera.y };
     this.sun.target.position.set(target.x, 0, target.y);
     this.sun.position.set(target.x - 700, 2600, target.y - 1500);
-    this.map.update(dt);
+    this.map.update(dt, [...this.world.units.values()].filter((u) => !isStructure(u) && this.world.isAlive(u)).map((u) => ({ id: u.id, pos: renderPos(u) })));
 
     this.drawGroundFx(renderPos, projectilePos, shadowPos, dt);
     this.drawUnits(renderPos, dt);

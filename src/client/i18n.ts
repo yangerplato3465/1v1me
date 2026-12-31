@@ -3,6 +3,7 @@
  * localized terms where LoL has one (cast modes, summoner spells, CS, first blood).
  * The language is picked in Settings and applies from the start page on.
  */
+import type { Action } from './keys';
 import type { SummonerId, WinReason } from '../sim/defs';
 
 export type Lang = 'en' | 'zh-TW' | 'ja' | 'ko';
@@ -59,6 +60,13 @@ export interface Messages {
     attackMoveCursor: string; attackMoveHint: string;
     cameraHint: string;
     back: string; save: string;
+  };
+  /** Settings' list of what each key does. */
+  keys: {
+    title: string; hint: string; press: string; cantUse: string; reset: string;
+    /** The key pressed belonged to another action, which got this one's old key. */
+    swapped: (action: string, key: string) => string;
+    actions: Record<Action, string>;
   };
   castModes: Record<'quick' | 'quickIndicator' | 'normal', { label: string; hint: string }>;
   summonerBlurbs: Record<SummonerId, string>;
@@ -130,14 +138,24 @@ const en: Messages = {
     title: 'Settings', language: 'Language', musicVolume: 'Music volume', sfxVolume: 'Sound effects volume',
     castMode: 'Cast mode', perKey: 'Per-key override', useCastMode: 'Use cast mode',
     summoners: 'Summoner spells',
-    cameraStart: 'Camera at start', cameraFree: 'Free (Y to lock)', cameraLocked: 'Locked to champion',
+    cameraStart: 'Camera at start', cameraFree: 'Free', cameraLocked: 'Locked to champion',
     lockMode: 'Camera lock mode', perSide: 'Per-side offset', fixed: 'Fixed (centered)',
     autoAttack: 'Auto attack',
-    autoAttackHint: 'When idle, attack enemies that come into range. S (stop) pauses it until your next order.',
+    autoAttackHint: 'When idle, attack enemies that come into range. Stop pauses it until your next order.',
     attackMoveCursor: 'Attack move on cursor',
-    attackMoveHint: 'A + click targets the enemy nearest the cursor first, instead of nearest your champion. Hold ` to target champions only.',
-    cameraHint: 'Per-side offset shows more of the enemy side when locked. Hold Space or F1 to follow your champion. Pan with the screen edges, arrow keys or by dragging with the middle mouse button.',
+    attackMoveHint: 'Attack move targets the enemy nearest the cursor first, instead of nearest your champion.',
+    cameraHint: 'Per-side offset shows more of the enemy side when locked. Pan with the screen edges, arrow keys or by dragging with the middle mouse button.',
     back: 'Back', save: 'Save',
+  },
+  keys: {
+    title: 'Hotkeys', press: 'Press a key', reset: 'Reset to defaults',
+    hint: 'Click a key, then press the new one. Escape cancels. Ctrl or Alt + an ability\'s key levels it up.',
+    cantUse: 'That key can\'t be used. Press another one, or Escape to cancel.',
+    swapped: (action, key) => `That key was in use, so they swapped: ${action} is now on ${key}.`,
+    actions: {
+      Q: 'Ability Q', W: 'Ability W', E: 'Ability E', R: 'Ability R', D: 'Summoner spell D', F: 'Summoner spell F', potion: 'Potion',
+      attackMove: 'Attack move', stop: 'Stop', championsOnly: 'Champions only (hold)', follow: 'Follow champion (hold)', cameraLock: 'Lock camera', scoreboard: 'Scoreboard (hold)',
+    },
   },
   castModes: {
     quick: { label: 'Quick cast', hint: 'Casts at the cursor on key press. No indicator.' },
@@ -230,14 +248,24 @@ const zhTW: Messages = {
     title: '設定', language: '語言', musicVolume: '音樂音量', sfxVolume: '音效音量',
     castMode: '施放模式', perKey: '個別按鍵設定', useCastMode: '使用施放模式',
     summoners: '召喚師技能',
-    cameraStart: '開場鏡頭', cameraFree: '自由（Y 鎖定）', cameraLocked: '鎖定英雄',
+    cameraStart: '開場鏡頭', cameraFree: '自由', cameraLocked: '鎖定英雄',
     lockMode: '鏡頭鎖定模式', perSide: '依陣營偏移', fixed: '固定（置中）',
     autoAttack: '自動攻擊',
-    autoAttackHint: '閒置時自動攻擊進入範圍的敵人。按 S（停止）會暫停，直到下一個指令。',
+    autoAttackHint: '閒置時自動攻擊進入範圍的敵人。按停止鍵會暫停，直到下一個指令。',
     attackMoveCursor: '以游標為準的攻擊移動',
-    attackMoveHint: 'A + 點擊會優先攻擊最靠近游標的敵人，而不是最靠近英雄的敵人。按住 ` 只鎖定英雄。',
-    cameraHint: '依陣營偏移在鎖定時能看到更多敵方區域。按住空白鍵或 F1 跟隨英雄。用螢幕邊緣、方向鍵或滑鼠中鍵拖曳移動鏡頭。',
+    attackMoveHint: '攻擊移動會優先攻擊最靠近游標的敵人，而不是最靠近英雄的敵人。',
+    cameraHint: '依陣營偏移在鎖定時能看到更多敵方區域。用螢幕邊緣、方向鍵或滑鼠中鍵拖曳移動鏡頭。',
     back: '返回', save: '儲存',
+  },
+  keys: {
+    title: '快捷鍵', press: '請按鍵', reset: '恢復預設',
+    hint: '點一下按鍵，再按下新的按鍵。按 Esc 取消。Ctrl 或 Alt + 技能鍵可升級該技能。',
+    cantUse: '這個按鍵不能使用。請按其他按鍵，或按 Esc 取消。',
+    swapped: (action, key) => `該按鍵已被使用，因此互換：${action}現在是 ${key}。`,
+    actions: {
+      Q: '技能 Q', W: '技能 W', E: '技能 E', R: '技能 R', D: '召喚師技能 D', F: '召喚師技能 F', potion: '藥水',
+      attackMove: '攻擊移動', stop: '停止', championsOnly: '只鎖定英雄（按住）', follow: '跟隨英雄（按住）', cameraLock: '鎖定鏡頭', scoreboard: '計分板（按住）',
+    },
   },
   castModes: {
     quick: { label: '快速施放', hint: '按下按鍵即朝游標施放，不顯示範圍。' },
@@ -337,14 +365,24 @@ const ja: Messages = {
     title: '設定', language: '言語', musicVolume: '音楽の音量', sfxVolume: '効果音の音量',
     castMode: 'キャストモード', perKey: 'キーごとの設定', useCastMode: 'キャストモードに従う',
     summoners: 'サモナースペル',
-    cameraStart: '開始時のカメラ', cameraFree: 'フリー（Y でロック）', cameraLocked: 'チャンピオンにロック',
+    cameraStart: '開始時のカメラ', cameraFree: 'フリー', cameraLocked: 'チャンピオンにロック',
     lockMode: 'カメラロックモード', perSide: '陣営オフセット', fixed: '固定（中央）',
     autoAttack: '自動攻撃',
-    autoAttackHint: '待機中、射程内に入った敵を攻撃します。S（停止）で次の指示まで止まります。',
+    autoAttackHint: '待機中、射程内に入った敵を攻撃します。停止キーで次の指示まで止まります。',
     attackMoveCursor: 'カーソル基準のアタックムーブ',
-    attackMoveHint: 'A + クリックで、チャンピオンではなくカーソルに最も近い敵を優先します。` を押し続けるとチャンピオンのみを狙います。',
-    cameraHint: '陣営オフセットはロック時に敵側をより広く表示します。Space か F1 長押しでチャンピオンを追従。画面端、矢印キー、マウス中ボタンのドラッグでカメラを移動。',
+    attackMoveHint: 'アタックムーブで、チャンピオンではなくカーソルに最も近い敵を優先します。',
+    cameraHint: '陣営オフセットはロック時に敵側をより広く表示します。画面端、矢印キー、マウス中ボタンのドラッグでカメラを移動。',
     back: '戻る', save: '保存',
+  },
+  keys: {
+    title: 'ホットキー', press: 'キーを押す', reset: '初期設定に戻す',
+    hint: 'キーをクリックしてから、新しいキーを押してください。Esc でキャンセル。Ctrl か Alt + スキルのキーでそのスキルを強化します。',
+    cantUse: 'そのキーは使えません。別のキーを押すか、Esc でキャンセルしてください。',
+    swapped: (action, key) => `使用中のキーだったため入れ替えました：${action} は ${key} になりました。`,
+    actions: {
+      Q: 'スキル Q', W: 'スキル W', E: 'スキル E', R: 'スキル R', D: 'サモナースペル D', F: 'サモナースペル F', potion: 'ポーション',
+      attackMove: 'アタックムーブ', stop: '停止', championsOnly: 'チャンピオンのみ（長押し）', follow: 'チャンピオン追従（長押し）', cameraLock: 'カメラロック', scoreboard: 'スコアボード（長押し）',
+    },
   },
   castModes: {
     quick: { label: 'クイックキャスト', hint: 'キーを押すとカーソル位置に即発動。範囲表示なし。' },
@@ -444,14 +482,24 @@ const ko: Messages = {
     title: '설정', language: '언어', musicVolume: '음악 음량', sfxVolume: '효과음 음량',
     castMode: '시전 방식', perKey: '키별 설정', useCastMode: '시전 방식 따르기',
     summoners: '소환사 주문',
-    cameraStart: '시작 시 카메라', cameraFree: '자유 (Y로 고정)', cameraLocked: '챔피언에 고정',
+    cameraStart: '시작 시 카메라', cameraFree: '자유', cameraLocked: '챔피언에 고정',
     lockMode: '카메라 고정 방식', perSide: '진영별 오프셋', fixed: '고정 (중앙)',
     autoAttack: '자동 공격',
-    autoAttackHint: '가만히 있을 때 사거리에 들어온 적을 공격합니다. S(정지)를 누르면 다음 명령까지 멈춥니다.',
+    autoAttackHint: '가만히 있을 때 사거리에 들어온 적을 공격합니다. 정지 키를 누르면 다음 명령까지 멈춥니다.',
     attackMoveCursor: '커서 기준 공격 이동',
-    attackMoveHint: 'A + 클릭 시 챔피언이 아닌 커서에 가장 가까운 적을 먼저 공격합니다. `를 누르고 있으면 챔피언만 대상으로 합니다.',
-    cameraHint: '진영별 오프셋은 고정 시 적 진영을 더 보여 줍니다. Space 또는 F1을 누르고 있으면 챔피언을 따라갑니다. 화면 가장자리, 방향키, 마우스 가운데 버튼 드래그로 카메라를 움직입니다.',
+    attackMoveHint: '공격 이동 시 챔피언이 아닌 커서에 가장 가까운 적을 먼저 공격합니다.',
+    cameraHint: '진영별 오프셋은 고정 시 적 진영을 더 보여 줍니다. 화면 가장자리, 방향키, 마우스 가운데 버튼 드래그로 카메라를 움직입니다.',
     back: '뒤로', save: '저장',
+  },
+  keys: {
+    title: '단축키', press: '키를 누르세요', reset: '기본값으로',
+    hint: '키를 클릭한 다음 새 키를 누르세요. Esc로 취소합니다. Ctrl 또는 Alt + 스킬 키로 스킬 레벨을 올립니다.',
+    cantUse: '사용할 수 없는 키입니다. 다른 키를 누르거나 Esc로 취소하세요.',
+    swapped: (action, key) => `이미 쓰던 키라서 서로 바꿨습니다: ${action} 키가 이제 ${key}입니다.`,
+    actions: {
+      Q: '스킬 Q', W: '스킬 W', E: '스킬 E', R: '스킬 R', D: '소환사 주문 D', F: '소환사 주문 F', potion: '물약',
+      attackMove: '공격 이동', stop: '정지', championsOnly: '챔피언만 (누르고 있기)', follow: '챔피언 따라가기 (누르고 있기)', cameraLock: '카메라 고정', scoreboard: '점수판 (누르고 있기)',
+    },
   },
   castModes: {
     quick: { label: '빠른 시전', hint: '키를 누르면 커서 위치에 바로 시전. 범위 표시 없음.' },

@@ -25,6 +25,8 @@ port 2568), and `PORT` to change the server port.
 
 ## Controls
 
+These are the default keys. Settings → **Hotkeys** changes them: click a key, then press the new one.
+
 | Input | Action |
 |---|---|
 | Right-click | Move, or attack an enemy under the cursor. Hold to keep moving toward the cursor |
@@ -60,6 +62,14 @@ saved in the browser:
 | Quick cast (default) | Casts at the cursor the moment the key goes down |
 | Quick cast with indicator | Hold to aim, release to cast |
 | Normal cast | Press to aim, left-click to cast; press the key again to put it away |
+
+**Hotkeys** in Settings lists every action with its key (`src/client/keys.ts`). A key that is already
+taken swaps with the one it replaces, so no action ends up without a key, and "Reset to defaults"
+goes back to LoL's. Escape, the arrow keys, Ctrl, Alt, Shift and the browser's F5, F11 and F12
+can't be assigned; mouse buttons are fixed. Ctrl/Alt + an ability's key levels it up wherever that
+key is. F1 also follows your champion and the numpad's digits work like the ones above the letters,
+unless you give them something else. While you pick your starting item, 1 to 4 do only that. Keys
+are stored by position on the keyboard (`KeyboardEvent.code`), and the HUD shows the ones you chose.
 
 Settings also has a **Language** picker: English, 繁體中文, 日本語 or 한국어 (all text is in
 `src/client/i18n.ts`). It starts in the browser's language when that's one of these.
@@ -173,7 +183,8 @@ loading screen. The sounds are synthesized (`src/client/sfx.ts`).
 ## The lane
 
 The map is a single mid lane running diagonally from the blue base (bottom left) to the red base (top right),
-walled in by jungle, with the river across the middle. Each side has a fountain, one
+walled in by jungle, with the river across the middle and, where it ends, an alcove in the outer wall
+(see [The alcove, river and turrets](#the-alcove-river-and-turrets)). Each side has a fountain, one
 outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the LoL wiki):
 
 - **Waves.** The first wave leaves at 0:10 (LoL: 0:30, shortened so practice starts
@@ -245,6 +256,28 @@ outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the 
   on a champion who blocks their path, unit collision between champions and minions
   (champions walk through them), experience and levels, inner turrets, inhibitor and
   nexus, recall, and the fountain laser.
+
+### The alcove, river and turrets
+
+**Alcove**: a pocket in the outer (lower right) wall across from the river, after the one in bot
+lane on Summoner's Rift. It is 1040 wide at the mouth, 440 deep and centered between the two bases,
+so neither side is closer to it. Riot doesn't publish the size of theirs; these numbers are a guess
+at the feel. The shape is `ALCOVE_WALL` in `src/sim/terrain.ts`, which the server, offline play and
+the client's prediction all use: `clampToWorld` keeps everything out of the walls (blinks, dashes
+and knockbacks land at the nearest open spot), and `nextStop` walks units around the corners of its
+mouth. There is no brush in it: the game has no vision rules, so brush wouldn't hide anyone. Trees
+that would cover its floor from the camera are left out.
+
+**River**: `src/client/three/river.ts`. The bed (sand, mud, stones) is painted on the floor, and the
+water is one flat sheet over it with a shader: depth from the banks in, light patterns drifting over
+the bed, streaks of current, foam along the edge, and rings around whoever wades through. It takes
+the scene's sun and shadows. The patterns are a small texture made once at the start, which keeps
+the shader cheap. Water, reeds and lily pads are only for looks and don't slow anyone.
+
+**Turrets**: `art/turret.blend` (exported to `public/models/turret.glb`), built by
+`tools/blender/turret.py`: a masonry tower with buttresses and team banners, under a crown whose
+claws hold a floating crystal. The crystal and the shards around it speed up and brighten before
+each shot. A destroyed turret sinks into the ground and leaves its plinth with the rubble on it.
 
 ## Input feel
 
