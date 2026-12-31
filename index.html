@@ -59,7 +59,12 @@
           </section>
           <section class="group">
             <h2 data-i18n="menu.roomGroup">Play a friend</h2>
-            <button data-mode="create"><span data-i18n="menu.create">Create a room</span></button>
+            <button id="open-create" type="button" aria-expanded="false" aria-controls="create-row"><span data-i18n="menu.create">Create a room</span></button>
+            <div id="create-row" hidden>
+              <span id="start-level-label" data-i18n="menu.startLevel">Starting level</span>
+              <div id="start-levels" role="radiogroup" aria-labelledby="start-level-label"></div>
+              <button data-mode="create" data-i18n="menu.createNow">Create</button>
+            </div>
             <div id="join-row">
               <input id="room-code" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Room code" aria-label="4-digit room code" data-i18n-placeholder="menu.roomCode" data-i18n-aria="menu.roomCodeLabel" />
               <button data-mode="join" data-i18n="menu.join">Join</button>

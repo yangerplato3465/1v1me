@@ -37,7 +37,7 @@ export interface Messages {
     title: string;
     champion: string;
     duel: string;
-    create: string;
+    create: string; startLevel: string; createNow: string;
     roomCode: string; roomCodeLabel: string; join: string;
     practiceGroup: string; practice: string; offline: string;
     roomGroup: string;
@@ -98,6 +98,7 @@ export interface Messages {
   cs: {
     choose: string; blindPick: string;
     findingMatch: string; waitingFriend: string;
+    startLevel: (n: number) => string; copyCode: string; copyLink: string; copied: string; copyFailed: string;
     matchFound: string;
     lockIn: string; lockedIn: string; picking: string; hidden: string;
     bot: string; search: string; all: string;
@@ -112,7 +113,7 @@ const en: Messages = {
     champion: 'Champion',
     title: '1v1me',
     duel: 'Find a duel',
-    create: 'Create a room',
+    create: 'Create a room', startLevel: 'Starting level', createNow: 'Create',
     roomCode: 'Room code', roomCodeLabel: '4-digit room code', join: 'Join',
     practiceGroup: 'Practice against a bot', practice: 'Online', offline: 'Offline',
     roomGroup: 'Play a friend',
@@ -164,7 +165,7 @@ const en: Messages = {
     room: (id) => `room ${id}`, waiting: 'waiting for opponent…',
     roundTrip: (rtt) => `round trip ${rtt}`, predictionOn: 'prediction on', predictionOff: 'prediction off',
     roomCode: (code) => `Room code  ${code}`,
-    share: 'Share it with a friend: they pick "Join" on the start page and type it in.',
+    share: 'Send a friend the link, or the code to type in on the start page.',
     waitingBanner: 'Waiting for an opponent…',
   },
   gameMenu: {
@@ -197,6 +198,7 @@ const en: Messages = {
   cs: {
     choose: 'CHOOSE YOUR CHAMPION!', blindPick: 'BLIND PICK',
     findingMatch: 'FINDING MATCH', waitingFriend: 'WAITING FOR YOUR FRIEND',
+    startLevel: (n) => `STARTING LEVEL ${n}`, copyCode: 'Copy code', copyLink: 'Copy link', copied: 'Copied!', copyFailed: 'Couldn\'t copy',
     matchFound: 'MATCH FOUND!',
     lockIn: 'LOCK IN', lockedIn: 'LOCKED IN', picking: 'Picking…', hidden: 'Hidden until the game loads',
     bot: 'Bot', search: 'Search', all: 'All',
@@ -211,7 +213,7 @@ const zhTW: Messages = {
     champion: '英雄',
     title: '來單挑啊',
     duel: '尋找對決',
-    create: '建立房間',
+    create: '建立房間', startLevel: '起始等級', createNow: '建立',
     roomCode: '房間代碼', roomCodeLabel: '4 位數房間代碼', join: '加入',
     practiceGroup: '與電腦練習', practice: '線上', offline: '離線',
     roomGroup: '和朋友對戰',
@@ -263,7 +265,7 @@ const zhTW: Messages = {
     room: (id) => `房間 ${id}`, waiting: '等待對手中…',
     roundTrip: (rtt) => `延遲 ${rtt}`, predictionOn: '預測開啟', predictionOff: '預測關閉',
     roomCode: (code) => `房間代碼  ${code}`,
-    share: '分享給朋友：在開始畫面選擇「加入」並輸入代碼。',
+    share: '把連結傳給朋友，或請對方在開始畫面輸入代碼。',
     waitingBanner: '等待對手中…',
   },
   gameMenu: {
@@ -296,6 +298,7 @@ const zhTW: Messages = {
   cs: {
     choose: '選擇你的英雄！', blindPick: '盲選模式',
     findingMatch: '正在尋找對戰', waitingFriend: '等待朋友加入',
+    startLevel: (n) => `起始等級 ${n}`, copyCode: '複製代碼', copyLink: '複製連結', copied: '已複製！', copyFailed: '無法複製',
     matchFound: '已找到對戰！',
     lockIn: '鎖定', lockedIn: '已鎖定', picking: '選擇中…', hidden: '遊戲載入時揭曉',
     bot: '電腦', search: '搜尋', all: '全部',
@@ -317,7 +320,7 @@ const ja: Messages = {
     champion: 'チャンピオン',
     title: '1v1me',
     duel: 'デュエルを探す',
-    create: 'ルームを作成',
+    create: 'ルームを作成', startLevel: '開始レベル', createNow: '作成',
     roomCode: 'ルームコード', roomCodeLabel: '4桁のルームコード', join: '参加',
     practiceGroup: 'ボットと練習', practice: 'オンライン', offline: 'オフライン',
     roomGroup: '友達と対戦',
@@ -369,7 +372,7 @@ const ja: Messages = {
     room: (id) => `ルーム ${id}`, waiting: '対戦相手を待っています…',
     roundTrip: (rtt) => `往復 ${rtt}`, predictionOn: '予測オン', predictionOff: '予測オフ',
     roomCode: (code) => `ルームコード  ${code}`,
-    share: '友達に共有：スタート画面で「参加」を選んで入力してもらいます。',
+    share: '友達にリンクを送るか、スタート画面でコードを入力してもらいましょう。',
     waitingBanner: '対戦相手を待っています…',
   },
   gameMenu: {
@@ -402,6 +405,7 @@ const ja: Messages = {
   cs: {
     choose: 'チャンピオンを選択してください！', blindPick: 'ブラインドピック',
     findingMatch: 'マッチを検索中', waitingFriend: '友達を待っています',
+    startLevel: (n) => `開始レベル ${n}`, copyCode: 'コードをコピー', copyLink: 'リンクをコピー', copied: 'コピーしました！', copyFailed: 'コピーできませんでした',
     matchFound: 'マッチが見つかりました！',
     lockIn: '決定', lockedIn: '決定済み', picking: '選択中…', hidden: 'ロード画面で公開',
     bot: 'ボット', search: '検索', all: 'すべて',
@@ -423,7 +427,7 @@ const ko: Messages = {
     champion: '챔피언',
     title: '1v1me',
     duel: '대결 찾기',
-    create: '방 만들기',
+    create: '방 만들기', startLevel: '시작 레벨', createNow: '만들기',
     roomCode: '방 코드', roomCodeLabel: '4자리 방 코드', join: '참가',
     practiceGroup: '봇과 연습', practice: '온라인', offline: '오프라인',
     roomGroup: '친구와 대전',
@@ -475,7 +479,7 @@ const ko: Messages = {
     room: (id) => `방 ${id}`, waiting: '상대를 기다리는 중…',
     roundTrip: (rtt) => `왕복 ${rtt}`, predictionOn: '예측 켬', predictionOff: '예측 끔',
     roomCode: (code) => `방 코드  ${code}`,
-    share: '친구에게 공유하세요: 시작 화면에서 "참가"를 누르고 입력하면 됩니다.',
+    share: '친구에게 링크를 보내거나, 시작 화면에서 코드를 입력하게 하세요.',
     waitingBanner: '상대를 기다리는 중…',
   },
   gameMenu: {
@@ -508,6 +512,7 @@ const ko: Messages = {
   cs: {
     choose: '챔피언을 선택하세요!', blindPick: '블라인드 픽',
     findingMatch: '매치 찾는 중', waitingFriend: '친구를 기다리는 중',
+    startLevel: (n) => `시작 레벨 ${n}`, copyCode: '코드 복사', copyLink: '링크 복사', copied: '복사됨!', copyFailed: '복사하지 못했습니다',
     matchFound: '매치를 찾았습니다!',
     lockIn: '확정', lockedIn: '확정됨', picking: '선택 중…', hidden: '로딩 화면에서 공개',
     bot: '봇', search: '검색', all: '전체',

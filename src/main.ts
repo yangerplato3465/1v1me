@@ -14,6 +14,7 @@ import { OfflineLobby } from './client/offline';
 import { ChampSelectScreen } from './client/champSelectScreen';
 import { OnlineSession, defaultServerUrl } from './client/online';
 import { isRoomCode } from './net/protocol';
+import { readRoomLink } from './client/roomLink';
 import { VERSION } from './net/version';
 import { Renderer } from './client/renderer';
 import type { Lobby, Session } from './client/session';
@@ -27,7 +28,7 @@ import { setupMuteButton } from './client/muteButton';
 import { sfx } from './client/sfx';
 import { setupSfxSlider } from './client/sfxSlider';
 import { COLORS } from './client/theme';
-import { PLAYABLE } from './sim/defs';
+import { PLAYABLE, START_LEVELS } from './sim/defs';
 import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
 
 /** How much wider the view is while you channel artillery. */
@@ -42,7 +43,7 @@ async function openLobby(mode: Mode, settings: Settings, code?: string): Promise
   if (mode === 'offline') return new OfflineLobby(settings.summoners, settings.practiceOpponent);
   // ?predict=0 turns client-side prediction off, to compare against plain interpolation.
   const predict = new URLSearchParams(location.search).get('predict') !== '0';
-  return OnlineSession.join(defaultServerUrl(), { mode, code, predict, summoners: settings.summoners });
+  return OnlineSession.join(defaultServerUrl(), { mode, code, predict, summoners: settings.summoners, startLevel: settings.roomLevel });
 }
 
 /** Fills every element tagged with data-i18n (text), data-i18n-placeholder or data-i18n-aria. */
@@ -271,15 +272,57 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   });
 }
 
+/** "Create a room" opens a row with the starting level and the button that creates it. */
+function setupCreateRow(settings: Settings): void {
+  const open = document.getElementById('open-create') as HTMLButtonElement;
+  const row = document.getElementById('create-row')!;
+  const levels = document.getElementById('start-levels')!;
+  for (const level of START_LEVELS) {
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'start-level';
+    input.value = String(level);
+    input.checked = level === settings.roomLevel;
+    input.addEventListener('change', () => {
+      settings.roomLevel = level;
+      saveSettings(settings);
+    });
+    const label = document.createElement('label');
+    label.append(input, String(level));
+    levels.append(label);
+  }
+  open.addEventListener('click', () => {
+    row.hidden = !row.hidden;
+    open.setAttribute('aria-expanded', String(!row.hidden));
+    if (!row.hidden) levels.querySelector<HTMLInputElement>('input:checked')?.focus();
+  });
+}
+
+/** Opened from a friend's link: joins their room, once the page is actually looked at. */
+function joinFromLink(codeInput: HTMLInputElement, join: HTMLButtonElement): void {
+  const { code, rest } = readRoomLink(location.href);
+  if (!code) return;
+  history.replaceState(null, '', rest);
+  codeInput.value = code;
+  const go = () => {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', go);
+    join.click();
+  };
+  document.addEventListener('visibilitychange', go);
+  go();
+}
+
 function showMenu(): void {
   const menu = document.getElementById('menu')!;
   const error = document.getElementById('menu-error')!;
-  const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button[data-mode], #open-settings')];
+  const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button[data-mode], #open-settings, #open-create')];
   document.getElementById('version')!.textContent = `v${VERSION}`;
   const settings = loadSettings();
   setLanguage(settings.language);
   translatePage();
   setupSettings(settings, setupMuteButton(document.getElementById('mute-music') as HTMLButtonElement, settings));
+  setupCreateRow(settings);
   setSfxVolume(settings.sfxVolume);
   music.play('menu');
   setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
@@ -348,6 +391,7 @@ function showMenu(): void {
       screen.destroy();
     });
   }
+  joinFromLink(codeInput, menu.querySelector<HTMLButtonElement>('button[data-mode="join"]')!);
 }
 
 showMenu();

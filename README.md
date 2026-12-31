@@ -15,8 +15,8 @@ The start menu offers these modes:
 | Mode | What runs where |
 |---|---|
 | **Find a duel** | Online 1v1 with whoever else is looking. Open two tabs or browsers to play yourself |
-| **Create a room** | A private online 1v1 with a **4-digit code**, shown big over the game until your friend arrives |
-| **Room code + Join** | Type the code a friend sees to join their room |
+| **Create a room** | A private online 1v1. Choose the **starting level** (1, 3 or 6), create it, then send your friend the **4-digit code** or the link; the waiting room has a button to copy each |
+| **Room code + Join** | Type the code a friend sees to join their room. Opening their link joins it at once |
 | **Online practice** | You vs the practice bot, with the bot running on the server |
 | **Offline practice** | Everything in the browser, no server needed |
 
@@ -133,7 +133,9 @@ loading screen. The sounds are synthesized (`src/client/sfx.ts`).
   is Colyseus's `joinById(code)`. Private rooms stay out of "Find a duel" matchmaking.
   A room holds two players, so a third can't join. A code is freed when its room closes
   (both players gone), and no two open rooms share one. The minion waves start when the
-  match does, after champion select. A wrong, full or closed code shows an error on the start page. The
+  match does, after champion select. The link (`src/client/roomLink.ts`) is the page's own
+  address with `?room=` and the code; it only works for a friend who can open that address, so not
+  if you're on `localhost`. A wrong, full or closed code shows an error on the start page. The
   code entry takes digits only.
 
 - **The server is authoritative.** `src/net/authority.ts` owns the only real `World`;
@@ -272,7 +274,8 @@ LoL wiki's Basic attack and Cast time pages:
 From the official LoL wiki (Experience, Champion ability and Champion statistic pages):
 
 - **Start.** On the lane, both champions start at **level 1** with **1 skill point** and
-  nothing learned (`START_LEVEL`). Abilities can't be cast until they have a rank. The bot
+  nothing learned (`START_LEVEL`). Whoever creates a code room can choose level **3 or 6**
+  instead (`START_LEVELS`), with as many skill points; "Find a duel" and practice always start at 1. Abilities can't be cast until they have a rank. The bot
   opens with Q (Ember Warden with E), then learns its other two basic abilities at levels 2 and 3.
 - **Skill points.** One per level. A basic ability's next rank unlocks at every odd level
   (rank 2 at 3, rank 3 at 5, rank 4 at 7, rank 5 at 9; max 5). The ultimate can be

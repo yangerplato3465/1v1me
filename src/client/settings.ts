@@ -1,6 +1,6 @@
-import { parseSummoners } from '../net/protocol';
+import { parseStartLevel, parseSummoners } from '../net/protocol';
 import { detectLanguage, isLang, type Lang } from './i18n';
-import { ABILITY_SLOTS, DEFAULT_SUMMONERS, PLAYABLE, WAYFINDER, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { ABILITY_SLOTS, DEFAULT_SUMMONERS, PLAYABLE, START_LEVEL, WAYFINDER, type AbilitySlot, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 
 /**
  * LoL's three cast modes:
@@ -35,6 +35,8 @@ export interface Settings {
   summoners: Record<SummonerSlot, SummonerId>;
   /** The champion the practice bot plays, as last picked in champion select. */
   practiceOpponent: string;
+  /** The starting level last chosen for "Create a room". */
+  roomLevel: StartLevel;
   /** 0 (off) to 100. The battle track is quieter than the menu's at every setting. */
   musicVolume: number;
   /** The start page's mute button: silences both tracks and keeps the volume for later. */
@@ -57,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   attackMoveOnCursor: false,
   summoners: { ...DEFAULT_SUMMONERS },
   practiceOpponent: WAYFINDER.id,
+  roomLevel: START_LEVEL,
   musicVolume: 70,
   musicMuted: false,
   sfxVolume: 80,
@@ -105,6 +108,7 @@ export function loadSettings(): Settings {
     attackMoveOnCursor: flag('attackMoveOnCursor'),
     summoners: parseSummoners(saved.summoners),
     practiceOpponent: PLAYABLE.some((c) => c.id === saved.practiceOpponent) ? saved.practiceOpponent! : DEFAULT_SETTINGS.practiceOpponent,
+    roomLevel: parseStartLevel(saved.roomLevel),
     musicVolume: volume('musicVolume'),
     musicMuted: flag('musicMuted'),
     sfxVolume: volume('sfxVolume'),

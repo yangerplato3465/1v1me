@@ -1,5 +1,5 @@
 import { BOT_SUMMONERS, PracticeBot } from '../sim/bot';
-import { FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 import { Lane } from '../sim/lane';
 import { World, type Team } from '../sim/world';
 import { ChampSelect, type SelectTiming } from './champSelect';
@@ -8,7 +8,7 @@ import { parseCommandMessage, parsePick, toUnitSnapshot, type SelectState, type 
 export interface AuthorityOptions {
   /**
    * The lane match (default true): turrets, minion waves, and champions starting at
-   * START_LEVEL with their skill points unspent. Tests of other systems turn it off, which gives a
+   * `startLevel` with their skill points unspent. Tests of other systems turn it off, which gives a
    * sandbox with every ability at rank 1.
    */
   lane?: boolean;
@@ -34,6 +34,8 @@ interface Seat {
 export class Authority {
   readonly world = new World();
   readonly lane: Lane | null;
+  /** The level champions spawn at on the lane; set it before the match starts. */
+  startLevel: StartLevel = START_LEVEL;
   private readonly seats = new Map<string, Seat>();
   private bot: PracticeBot | null = null;
   /** Minions start marching once both champions are in. */
@@ -86,7 +88,7 @@ export class Authority {
   }
 
   selectStateFor(seatId: string): SelectState | null {
-    return this.select?.stateFor(seatId) ?? null;
+    return this.select ? { ...this.select.stateFor(seatId), startLevel: this.startLevel } : null;
   }
 
   /** Welcomes for seats whose champion just spawned. */
@@ -99,7 +101,7 @@ export class Authority {
   /** Champion select is over: every seat's champion spawns, and the bot's. */
   private startMatch(select: ChampSelect): void {
     this.select = null;
-    const progression = this.lane ? { level: START_LEVEL } : undefined;
+    const progression = this.lane ? { level: this.startLevel } : undefined;
     for (const pick of select.seats) {
       if (pick.bot) continue;
       const seat = this.seats.get(pick.id);
@@ -118,7 +120,7 @@ export class Authority {
   }
 
   private addBot(botTeam: Team, targetId: number, def: ChampionDef = WAYFINDER): void {
-    const progression = this.lane ? { level: START_LEVEL } : undefined;
+    const progression = this.lane ? { level: this.startLevel } : undefined;
     const botUnit = this.world.addUnit(def, botTeam, FOUNTAINS[botTeam], progression);
     botUnit.summoners = { ...BOT_SUMMONERS };
     botUnit.autoAttack = true;
@@ -129,7 +131,7 @@ export class Authority {
   join(seatId: string, practice = false, champ?: string, summoners?: Record<SummonerSlot, SummonerId>): Welcome {
     const team = this.freeTeam();
     const def = PLAYABLE.find((c) => c.id === champ) ?? PLAYABLE[0];
-    const progression = this.lane ? { level: START_LEVEL } : undefined;
+    const progression = this.lane ? { level: this.startLevel } : undefined;
     const unit = this.world.addUnit(def, team, FOUNTAINS[team], progression);
     if (summoners) unit.summoners = { ...summoners };
     this.seats.set(seatId, { unitId: unit.id, team, lastSeq: -1, lastSeqTick: -1 });

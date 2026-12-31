@@ -98,6 +98,19 @@
 .group { display: grid; gap: 10px; }
 .group h2 { margin: 0; font: 600 14px var(--body); color: var(--muted); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#create-row { display: flex; align-items: center; gap: 10px; padding: 10px 0 10px 14px; border-left: 2px solid var(--gold-lo); }
+#create-row[hidden] { display: none; }
+#start-level-label { font-weight: 600; font-size: 15px; }
+#start-levels { display: flex; flex: 1; gap: 6px; }
+#start-levels label {
+  position: relative; flex: 1; display: grid; place-items: center; min-height: 48px; cursor: pointer;
+  font: 700 18px var(--body); color: var(--muted); background: rgba(1, 10, 19, 0.8); border: 1px solid #3c3c41; border-radius: 2px;
+}
+#start-levels label:hover { color: var(--ink); border-color: var(--gold-lo); }
+#start-levels label:has(:checked) { color: var(--gold-hi); background: #16283e; border-color: var(--gold); box-shadow: inset 0 -3px 0 var(--gold); }
+#start-levels label:has(:focus-visible) { outline: 2px solid var(--teal); outline-offset: 2px; }
+#start-levels input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+#menu #create-row button { flex: 0 0 auto; min-width: 88px; text-align: center; }
 #join-row { display: flex; gap: 10px; }
 #menu #join-row button { flex: 0 0 88px; text-align: center; }
 #room-code {

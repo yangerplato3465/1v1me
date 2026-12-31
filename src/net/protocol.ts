@@ -1,4 +1,4 @@
-import { ABILITY_SLOTS, DEFAULT_SUMMONERS, ITEMS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { ABILITY_SLOTS, DEFAULT_SUMMONERS, ITEMS, START_LEVEL, START_LEVELS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
 import { unitStats, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 
@@ -35,7 +35,12 @@ export interface JoinOptions {
    * `joinById(code)`. Matchmaking ("Find a duel") never puts anyone else in it.
    */
   privateRoom?: boolean;
+  /** With `privateRoom`: the level both champions start at. Every other room starts at START_LEVEL. */
+  startLevel?: StartLevel;
 }
+
+/** Validates an untrusted starting level. */
+export const parseStartLevel = (raw: unknown): StartLevel => START_LEVELS.find((l) => l === raw) ?? START_LEVEL;
 
 /** Room codes are 4 digits, 1000-9999 (no leading zero to get lost). */
 export const isRoomCode = (s: string): boolean => /^[1-9]\d{3}$/.test(s);
@@ -67,6 +72,8 @@ export interface SelectState {
   total: number;
   you: SeatView | null;
   enemy: SeatView | null;
+  /** The level both champions will start at (online). */
+  startLevel?: StartLevel;
 }
 
 /** Validates an untrusted pick. */

@@ -2,6 +2,7 @@ import './champSelect.css';
 import type { SeatView, SelectState } from '../net/protocol';
 import { PLAYABLE, SUMMONERS, SUMMONER_IDS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot } from '../sim/defs';
 import { t, tName } from './i18n';
+import { copyText, roomLink } from './roomLink';
 import type { Lobby } from './session';
 import { saveSettings, type Settings } from './settings';
 import { sfx } from './sfx';
@@ -60,6 +61,9 @@ export class ChampSelectScreen {
   private readonly spellButtons = el('div', 'cs-spell-buttons');
   private readonly picker = el('div', 'cs-spell-picker');
   private readonly waiting = el('div', 'cs-waiting');
+  private readonly mode = el('div', 'cs-mode', t().cs.blindPick);
+  /** Code rooms: the starting level, which only the room's creator chose. */
+  private readonly level = el('div', 'cs-level');
   private readonly elapsed = el('div', 'cs-elapsed', '0:00');
   private readonly loading = el('div', 'cs-loading');
   private readonly tiles = new Map<string, HTMLButtonElement>();
@@ -126,7 +130,7 @@ export class ChampSelectScreen {
     const top = el('header', 'cs-top');
     const bar = el('div', 'cs-bar');
     bar.append(this.bar);
-    top.append(el('div', 'cs-mode', t().cs.blindPick), this.title, this.timer, bar);
+    top.append(this.mode, this.title, this.timer, bar);
     return top;
   }
 
@@ -248,11 +252,33 @@ export class ChampSelectScreen {
     this.waiting.append(el('div', 'cs-ring'), title, this.elapsed);
     if (this.lobby.roomCode) {
       const code = el('div', 'cs-code');
-      code.append(el('b', undefined, this.lobby.roomCode), document.createTextNode(t().status.share));
+      const link = roomLink(location.href, this.lobby.roomCode);
+      const copy = el('div', 'cs-copy');
+      copy.append(this.copyButton(t().cs.copyCode, this.lobby.roomCode), this.copyButton(t().cs.copyLink, link));
+      code.append(el('b', undefined, this.lobby.roomCode), this.level, copy, el('div', 'cs-link', link), document.createTextNode(t().status.share));
       this.waiting.append(code);
     }
     this.waiting.append(cancel);
     return this.waiting;
+  }
+
+  /** Copies `text` and says so on itself for a moment. */
+  private copyButton(label: string, text: string): HTMLButtonElement {
+    const button = el('button', undefined, label);
+    button.type = 'button';
+    let reset: ReturnType<typeof setTimeout>;
+    button.addEventListener('click', async () => {
+      const copied = await copyText(text);
+      if (copied) sfx.select();
+      button.textContent = copied ? t().cs.copied : t().cs.copyFailed;
+      button.classList.toggle('done', copied);
+      clearTimeout(reset);
+      reset = setTimeout(() => {
+        button.textContent = label;
+        button.classList.remove('done');
+      }, 1800);
+    });
+    return button;
   }
 
   private card(seat: SeatView | null, own: boolean): HTMLElement {
@@ -334,6 +360,10 @@ export class ChampSelectScreen {
     const you = state.you;
 
     this.waiting.hidden = state.phase !== 'waiting';
+    if (this.lobby.roomCode && state.startLevel) {
+      this.level.textContent = t().cs.startLevel(state.startLevel);
+      this.mode.textContent = `${t().cs.blindPick} · ${t().cs.startLevel(state.startLevel)}`;
+    }
     if (state.phase === 'select' && prev !== 'select') {
       // Match found: the chime and banner, then the pick.
       sfx.matchFound();

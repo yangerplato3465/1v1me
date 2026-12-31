@@ -1,7 +1,7 @@
 import { Room, type Client } from '@colyseus/core';
 import { Authority } from '../src/net/authority';
 import type { SelectTiming } from '../src/net/champSelect';
-import { MSG, parseSummoners, type JoinOptions } from '../src/net/protocol';
+import { MSG, parseStartLevel, parseSummoners, type JoinOptions } from '../src/net/protocol';
 import { TICK_RATE } from '../src/sim/defs';
 
 /** Codes of the code rooms that are open right now, so no two share one. */
@@ -39,6 +39,8 @@ export class DuelRoom extends Room {
       this.code = newRoomCode();
       codesInUse.add(this.code);
       this.roomId = this.code;
+      // Only here: matchmaking and practice always start at level 1, whatever a client asks for.
+      this.match.startLevel = parseStartLevel(options.startLevel);
       void this.setPrivate(true);
     }
     this.onMessage(MSG.command, (client, raw) => this.match.receive(client.sessionId, raw));

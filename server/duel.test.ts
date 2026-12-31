@@ -286,6 +286,35 @@ describe('room codes', () => {
     await Promise.all([host.leave(), friend.leave()]);
   });
 
+  it('starts both champions at the level the room was created with, which the friend sees too', async () => {
+    for (const startLevel of [3, 6] as const) {
+      const host = track(await client().create(ROOM_NAME, { privateRoom: true, startLevel }));
+      // What the friend asks for changes nothing: the creator chose.
+      const friend = track(await client().joinById(host.room.roomId, { startLevel: 1 }));
+      const s = await until(() => (champions(host.latest()).length === 2 ? host.latest() : null));
+      for (const u of champions(s)) {
+        expect(u).toMatchObject({ level: startLevel, skillPoints: startLevel, ranks: { Q: 0, W: 0, E: 0, R: 0 } });
+      }
+      expect(selects.get(friend.room)!.every((state) => state.startLevel === startLevel)).toBe(true);
+      expect(selects.get(friend.room)!.length).toBeGreaterThan(0);
+      await Promise.all([host.room.leave(), friend.room.leave()]);
+    }
+  });
+
+  it('starts at level 1 everywhere else: found duels, practice, and rooms asking for an odd level', async () => {
+    const found = [await client().joinOrCreate(ROOM_NAME, { startLevel: 6 }), await client().joinOrCreate(ROOM_NAME, { startLevel: 3 })];
+    expect(found[0].roomId).toBe(found[1].roomId);
+    const practice = await client().create(ROOM_NAME, { practice: true, startLevel: 6 });
+    const odd = await client().create(ROOM_NAME, { privateRoom: true, startLevel: 18 });
+    const oddFriend = await client().joinById(odd.roomId, {});
+    for (const rooms of [found, [practice], [odd, oddFriend]]) {
+      const players = rooms.map((room) => track(room));
+      const s = await until(() => (champions(players[0].latest()).length === 2 ? players[0].latest() : null));
+      expect(champions(s).map((u) => u.level)).toEqual([1, 1]);
+      await Promise.all(rooms.map((room) => room.leave()));
+    }
+  });
+
   it('never hands out a code that is in use, and frees it when the room closes', async () => {
     const room = await client().create(ROOM_NAME, { privateRoom: true });
     const taken = room.roomId;

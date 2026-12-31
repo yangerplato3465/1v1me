@@ -80,6 +80,9 @@ export type AbilitySlot = (typeof ABILITY_SLOTS)[number];
 export const MAX_LEVEL = 18;
 /** Champions on the lane start at this level, with this many skill points to spend. */
 export const START_LEVEL = 1;
+/** What the creator of a code room can choose instead. */
+export const START_LEVELS = [1, 3, 6] as const;
+export type StartLevel = (typeof START_LEVELS)[number];
 /** Total experience needed to reach each level (index 0 = level 1). */
 export const XP_FOR_LEVEL = [
   0, 280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960, 11440, 13020, 14700, 16480, 18360,
