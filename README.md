@@ -73,6 +73,34 @@ ithappy studios' Mystic Realm Music Pack, whose license allows use in games with
 not passing the tracks on by themselves. Both are leveled to -16 LUFS, with the battle track's
 swells evened out, and saved as 128 kbps AAC.
 
+**Combat sounds**: every champion's attacks and abilities play recorded sounds from
+`public/sfx/combat`. Which one, how loud, how deep and how long is one table, `CHAMPION_SOUNDS` in
+`src/client/combatSfx.ts`; minions and turrets are silent on purpose. They play when the game says
+so: attacks as the blow lands or the missile leaves, and what comes later (a leap's landing, a
+delayed blast, Final Gale's cuts) when it does. Charging sounds stop when the cast ends or is
+broken. Sounds further than 1000 from your champion get quieter, and past 2600 are silent
+(`src/client/soundBank.ts`). The "Sound effects volume" slider in Settings and in the Esc menu sets
+how loud they, the summoner spells and the menu sounds are, down to off (`src/client/audioOut.ts`). They come from [RPG Essentials SFX](https://leohpaz.itch.io/rpg-essentials-sfx-free)
+by Leohpaz: free to use in projects, commercial ones too, credit appreciated but not required; the
+pack itself may not be sold or passed on. Each clip is trimmed so it starts at once, and leveled
+(loudest 0.2 s at -14 LUFS, peaks under -1.5 dB):
+
+| File | In the pack | File | In the pack |
+|---|---|---|---|
+| `absorb` | 39_Absorb_04 | `guard` | 17_Def_buff_01, first pulse |
+| `bite` | 08_Bite_04 | `hit` | 61_Hit_03 |
+| `block` | 39_Block_03 | `ice` | 13_Ice_explosion_01 |
+| `charge` | 45_Charge_05 | `jump` | 30_Jump_03 |
+| `claw` | 03_Claw_03 | `power-up` | 16_Atk_buff_04 |
+| `cut` | 77_flesh_02 | `punch` | 15_Impact_flesh_02 |
+| `debuff` | 21_Debuff_01 | `rise` | 48_Speed_up_02 |
+| `earth-rumble` | 30_Earth_02, first half | `shimmer` | 44_Sleep_01 |
+| `earth-crash` | 30_Earth_02, second half | `slash` | 22_Slash_04 |
+| `encounter` | 55_Encounter_02 | `swing` | 56_Attack_03 |
+| `equip` | 070_Equip_10 | `teleport` | 88_Teleport_02 |
+| `evade` | 35_Miss_Evade_02 | `thunder` | 18_Thunder_02 |
+| `fire` | 04_Fire_explosion_04_medium | `wind` | 25_Wind_01 |
+
 ## Matchmaking and champion select
 
 Every mode goes the same way, like LoL's blind pick:

@@ -39,6 +39,8 @@ export interface Settings {
   musicVolume: number;
   /** The start page's mute button: silences both tracks and keeps the volume for later. */
   musicMuted: boolean;
+  /** 0 (off) to 100: everything you hear but the music. */
+  sfxVolume: number;
 }
 
 export type CameraLockMode = 'perSide' | 'fixed';
@@ -57,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   practiceOpponent: WAYFINDER.id,
   musicVolume: 70,
   musicMuted: false,
+  sfxVolume: 80,
 };
 
 const isCastMode = (v: unknown): v is CastMode => CAST_MODES.some((m) => m.value === v);
@@ -91,6 +94,7 @@ export function loadSettings(): Settings {
   const cameraLocked = typeof saved.cameraLocked === 'boolean' ? saved.cameraLocked : DEFAULT_SETTINGS.cameraLocked;
   const cameraLockMode = saved.cameraLockMode === 'fixed' || saved.cameraLockMode === 'perSide' ? saved.cameraLockMode : DEFAULT_SETTINGS.cameraLockMode;
   const flag = (key: 'autoAttack' | 'attackMoveOnCursor' | 'musicMuted') => (typeof saved[key] === 'boolean' ? saved[key] : DEFAULT_SETTINGS[key]);
+  const volume = (key: 'musicVolume' | 'sfxVolume') => (typeof saved[key] === 'number' ? Math.min(100, Math.max(0, saved[key])) : DEFAULT_SETTINGS[key]);
   return {
     language: isLang(saved.language) ? saved.language : DEFAULT_SETTINGS.language,
     castMode: isCastMode(saved.castMode) ? saved.castMode : DEFAULT_SETTINGS.castMode,
@@ -101,8 +105,9 @@ export function loadSettings(): Settings {
     attackMoveOnCursor: flag('attackMoveOnCursor'),
     summoners: parseSummoners(saved.summoners),
     practiceOpponent: PLAYABLE.some((c) => c.id === saved.practiceOpponent) ? saved.practiceOpponent! : DEFAULT_SETTINGS.practiceOpponent,
-    musicVolume: typeof saved.musicVolume === 'number' ? Math.min(100, Math.max(0, saved.musicVolume)) : DEFAULT_SETTINGS.musicVolume,
+    musicVolume: volume('musicVolume'),
     musicMuted: flag('musicMuted'),
+    sfxVolume: volume('sfxVolume'),
   };
 }
 

@@ -21,9 +21,11 @@ import { CAST_MODES, loadSettings, saveSettings, type CameraLockMode, type CastM
 import { LANE_Y, WORLD_SIZE } from './sim/defs';
 import { isChampion, riteOf } from './sim/world';
 import { MenuStage } from './client/three/showcase';
+import { setSfxVolume } from './client/audioOut';
 import { music } from './client/music';
 import { setupMuteButton } from './client/muteButton';
 import { sfx } from './client/sfx';
+import { setupSfxSlider } from './client/sfxSlider';
 import { COLORS } from './client/theme';
 import { PLAYABLE } from './sim/defs';
 import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
@@ -206,6 +208,7 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   const autoAttack = document.getElementById('auto-attack') as HTMLInputElement;
   const attackMoveCursor = document.getElementById('attack-move-cursor') as HTMLInputElement;
   const musicVolume = document.getElementById('music-volume') as HTMLInputElement;
+  const sfxVolume = document.getElementById('sfx-volume') as HTMLInputElement;
   const hint = document.getElementById('cast-hint')!;
   const perSlot = [...form.querySelectorAll<HTMLSelectElement>('select[data-slot]')];
   const option = (value: string, label: string) => new Option(label, value);
@@ -226,6 +229,7 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
     autoAttack.checked = settings.autoAttack;
     attackMoveCursor.checked = settings.attackMoveOnCursor;
     musicVolume.value = String(settings.musicVolume);
+    sfxVolume.value = String(settings.sfxVolume);
     for (const select of perSlot) select.value = settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] ?? '';
     showHint();
   };
@@ -237,8 +241,10 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   });
   // Heard while you drag it, even if muted; Back returns to how it was.
   musicVolume.addEventListener('input', () => music.setVolume(musicVolume.valueAsNumber));
+  setupSfxSlider(sfxVolume);
   document.getElementById('settings-back')!.addEventListener('click', () => {
     applyMusic();
+    setSfxVolume(settings.sfxVolume);
     menu.classList.remove('show-settings');
   });
   form.addEventListener('submit', (e) => {
@@ -253,6 +259,7 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
     // Moving the slider means you want to hear it.
     if (musicVolume.valueAsNumber !== settings.musicVolume) settings.musicMuted = false;
     settings.musicVolume = musicVolume.valueAsNumber;
+    settings.sfxVolume = sfxVolume.valueAsNumber;
     applyMusic();
     for (const select of perSlot) {
       settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] = (select.value || null) as CastMode | null;
@@ -273,6 +280,7 @@ function showMenu(): void {
   setLanguage(settings.language);
   translatePage();
   setupSettings(settings, setupMuteButton(document.getElementById('mute-music') as HTMLButtonElement, settings));
+  setSfxVolume(settings.sfxVolume);
   music.play('menu');
   setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
 

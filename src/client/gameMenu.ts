@@ -1,11 +1,13 @@
 import './gameMenu.css';
 import { t } from './i18n';
 import { setupMuteButton } from './muteButton';
-import type { Settings } from './settings';
+import { saveSettings, type Settings } from './settings';
 import { sfx } from './sfx';
+import { setupSfxSlider } from './sfxSlider';
 
 /**
- * The menu Escape opens during a match: music on or off, and giving up. A modal dialog, so
+ * The menu Escape opens during a match: music on or off, how loud the sounds are,
+ * and giving up. A modal dialog, so
  * clicks can't reach the game behind it; keys are kept from it too. The match goes on.
  */
 export class GameMenu {
@@ -25,7 +27,7 @@ export class GameMenu {
     setupMuteButton(mute, settings);
     const forfeit = this.button(text.forfeit, () => this.ask(true));
     forfeit.className = 'danger';
-    this.main.append(this.text('h2', text.title), this.text('p', text.note), this.resume, mute, forfeit);
+    this.main.append(this.text('h2', text.title), this.text('p', text.note), this.resume, mute, this.sfxVolume(settings), forfeit);
 
     // Giving up takes a second click. "Keep playing" is where Forfeit was, so a double click is harmless.
     this.keepPlaying = this.button(text.keepPlaying, () => this.close());
@@ -81,6 +83,20 @@ export class GameMenu {
     e.preventDefault();
     if (!e.repeat) this.close();
   };
+
+  /** Changes what is heard at once, and is saved when let go. */
+  private sfxVolume(settings: Settings): HTMLElement {
+    const label = document.createElement('label');
+    const slider = document.createElement('input');
+    setupSfxSlider(slider);
+    slider.value = String(settings.sfxVolume);
+    slider.addEventListener('change', () => {
+      settings.sfxVolume = slider.valueAsNumber;
+      saveSettings(settings);
+    });
+    label.append(t().settings.sfxVolume, slider);
+    return label;
+  }
 
   private button(label: string, onClick: () => void): HTMLButtonElement {
     const button = document.createElement('button');

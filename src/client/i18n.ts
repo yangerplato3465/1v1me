@@ -50,7 +50,7 @@ export interface Messages {
   };
   ranged: string; melee: string;
   settings: {
-    title: string; language: string; musicVolume: string;
+    title: string; language: string; musicVolume: string; sfxVolume: string;
     castMode: string; perKey: string; useCastMode: string;
     summoners: string;
     cameraStart: string; cameraFree: string; cameraLocked: string;
@@ -126,7 +126,7 @@ const en: Messages = {
   },
   ranged: 'Ranged', melee: 'Melee',
   settings: {
-    title: 'Settings', language: 'Language', musicVolume: 'Music volume',
+    title: 'Settings', language: 'Language', musicVolume: 'Music volume', sfxVolume: 'Sound effects volume',
     castMode: 'Cast mode', perKey: 'Per-key override', useCastMode: 'Use cast mode',
     summoners: 'Summoner spells',
     cameraStart: 'Camera at start', cameraFree: 'Free (Y to lock)', cameraLocked: 'Locked to champion',
@@ -225,7 +225,7 @@ const zhTW: Messages = {
   },
   ranged: '遠程', melee: '近戰',
   settings: {
-    title: '設定', language: '語言', musicVolume: '音樂音量',
+    title: '設定', language: '語言', musicVolume: '音樂音量', sfxVolume: '音效音量',
     castMode: '施放模式', perKey: '個別按鍵設定', useCastMode: '使用施放模式',
     summoners: '召喚師技能',
     cameraStart: '開場鏡頭', cameraFree: '自由（Y 鎖定）', cameraLocked: '鎖定英雄',
@@ -331,7 +331,7 @@ const ja: Messages = {
   },
   ranged: '遠距離', melee: '近接',
   settings: {
-    title: '設定', language: '言語', musicVolume: '音楽の音量',
+    title: '設定', language: '言語', musicVolume: '音楽の音量', sfxVolume: '効果音の音量',
     castMode: 'キャストモード', perKey: 'キーごとの設定', useCastMode: 'キャストモードに従う',
     summoners: 'サモナースペル',
     cameraStart: '開始時のカメラ', cameraFree: 'フリー（Y でロック）', cameraLocked: 'チャンピオンにロック',
@@ -437,7 +437,7 @@ const ko: Messages = {
   },
   ranged: '원거리', melee: '근접',
   settings: {
-    title: '설정', language: '언어', musicVolume: '음악 음량',
+    title: '설정', language: '언어', musicVolume: '음악 음량', sfxVolume: '효과음 음량',
     castMode: '시전 방식', perKey: '키별 설정', useCastMode: '시전 방식 따르기',
     summoners: '소환사 주문',
     cameraStart: '시작 시 카메라', cameraFree: '자유 (Y로 고정)', cameraLocked: '챔피언에 고정',

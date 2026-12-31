@@ -165,7 +165,7 @@ describe('Escape', () => {
 describe('settings storage', () => {
   it('round-trips and falls back to defaults for junk', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
-    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant', musicVolume: 35, musicMuted: true });
+    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant', musicVolume: 35, musicMuted: true, sfxVolume: 15 });
     const loaded = loadSettings();
     expect(loaded.cameraLocked).toBe(true);
     expect(loaded.cameraLockMode).toBe('fixed');
@@ -178,6 +178,7 @@ describe('settings storage', () => {
     expect(loaded.practiceOpponent).toBe('ascendant');
     expect(loaded.musicVolume).toBe(35);
     expect(loaded.musicMuted).toBe(true);
+    expect(loaded.sfxVolume).toBe(15);
 
     localStorage.setItem('1v1me.settings', '{"champion":"shadeblade","castMode":"turbo","slotCastModes":{"Q":42}}');
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);

@@ -14,7 +14,7 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
-import { MISSILE_HEIGHT, atRank } from '../sim/defs';
+import { MISSILE_HEIGHT, SUMMONER_IDS, atRank } from '../sim/defs';
 import { add, angleOf, dist, lerpVec, normalize, scale, segmentCircleHit, sub, type Vec } from '../sim/math';
 import {
   attackRangeOf,
@@ -45,6 +45,7 @@ import {
   type Zone,
 } from '../sim/world';
 import type { Camera } from './camera';
+import { COMBAT_SOUNDS, CombatSfx } from './combatSfx';
 import type { Controls, MarkerKind } from './controls';
 import { barOrder, makeBar, type UnitBar } from './overlay';
 import { buildMap, type MapScene } from './three/map';
@@ -56,6 +57,7 @@ import type { BrawlState } from './three/brawl';
 import { Lunge } from './three/lunge';
 import { RITE_CHEST } from './three/ults';
 import { Vfx, type UnitFxState } from './three/vfx';
+import { SoundBank } from './soundBank';
 import { SpellSfx } from './spellSfx';
 import { COLORS, FONT, SUMMONER_COLORS, teamColor, teamLight, unitHeight } from './theme';
 
@@ -225,7 +227,8 @@ export class Renderer {
   /** Seconds each channeling unit has been at it, smoothed between sim ticks. */
   private readonly channeling = new Map<number, number>();
 
-  private readonly spellSfx = new SpellSfx();
+  private readonly spellSfx: SpellSfx;
+  private readonly combatSfx: CombatSfx;
 
   constructor(
     private readonly gl: WebGLRenderer,
@@ -235,6 +238,9 @@ export class Renderer {
     private readonly controls: Controls,
     private readonly playerId: number,
   ) {
+    const bank = new SoundBank([...SUMMONER_IDS, ...COMBAT_SOUNDS.map((id) => `combat/${id}`)]);
+    this.spellSfx = new SpellSfx(bank);
+    this.combatSfx = new CombatSfx(bank, world, playerId);
     // Start fetching the models before anyone spawns.
     for (const spec of Object.values(GLTF_CHAMPIONS)) void loadChampionModel(spec).catch(() => {});
     gl.shadowMap.enabled = true;
@@ -268,7 +274,10 @@ export class Renderer {
     this.vfx.gales.onCut = (victim) => {
       const model = this.models.get(victim);
       if (model) model.flash = 0.8;
+      const u = this.world.units.get(victim);
+      if (u) this.combatSfx.moment('exiledblade', 'R', 'cut', u.pos);
     };
+    this.vfx.gales.onSlam = (pos) => this.combatSfx.moment('exiledblade', 'R', 'slam', pos);
     this.bars.sortableChildren = true;
     overlay.addChild(this.bars, this.air, this.texts);
   }
@@ -278,6 +287,7 @@ export class Renderer {
   }
 
   handleEvent(ev: SimEvent): void {
+    this.combatSfx.handle(ev);
     switch (ev.type) {
       case 'damage': {
         const model = this.models.get(ev.targetId);
@@ -500,6 +510,7 @@ export class Renderer {
     this.drawMissiles(renderPos, projectilePos, dt);
     this.drawAir(renderPos, dt);
     this.drawFloats(dt);
+    this.combatSfx.update();
     this.vfx.update(dt, this.camera.three, this.gl.getDrawingBufferSize(this.bufferSize).y);
     this.gl.render(this.scene, this.camera.three);
   }

@@ -434,7 +434,8 @@ export type SimEvent =
   | { type: 'attackFired'; unitId: number; targetId: number }
   | { type: 'attackCanceled'; unitId: number }
   | { type: 'castStart'; unitId: number; slot: AbilitySlot }
-  | { type: 'castFired'; unitId: number; slot: AbilitySlot; pos: Vec; dir: Vec; target: Vec }
+  /** An ability went off. `form` is set when it did so as its second part, or (Steel Tempest) as the whirlwind. */
+  | { type: 'castFired'; unitId: number; slot: AbilitySlot; pos: Vec; dir: Vec; target: Vec; form?: 'again' | 'whirlwind' }
   /** A blink spell, or the Flash summoner spell (`flash`). */
   | { type: 'blink'; unitId: number; from: Vec; to: Vec; flash?: boolean }
   | { type: 'swap'; unitId: number; from: Vec; to: Vec }
@@ -1370,7 +1371,7 @@ export class World {
       u.postponed = null;
       this.events.push({ type: 'castStart', unitId: u.id, slot });
       this.slice(u, slot, ability, dir, true);
-      this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir, target: { ...target } });
+      this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir, target: { ...target }, form: 'again' });
       return true;
     }
     if (ability.kind !== 'sonicWave' && ability.kind !== 'safeguard' && ability.kind !== 'tempest') return false;
@@ -1404,7 +1405,7 @@ export class World {
     u.statuses = u.statuses.filter((s) => s !== recast);
     u.postponed = null;
     this.events.push({ type: 'castStart', unitId: u.id, slot });
-    this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos } });
+    this.events.push({ type: 'castFired', unitId: u.id, slot, pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos }, form: 'again' });
     this.grantFlurry(u);
     return true;
   }
@@ -1999,6 +2000,7 @@ export class World {
     const ability = u.def.abilities[slot];
     if (!ability) return;
     const castPos = { ...u.pos };
+    const whirlwind = ability.kind === 'steelTempest' && stormStacks(u) >= ability.stacksForTornado;
     switch (ability.kind) {
       case 'skillshot':
         if (this.authoritative) this.fireSkillshots(u, slot, ability, dir, target);
@@ -2069,7 +2071,7 @@ export class World {
         break;
       }
     }
-    this.events.push({ type: 'castFired', unitId: u.id, slot, pos: castPos, dir, target: { ...target } });
+    this.events.push({ type: 'castFired', unitId: u.id, slot, pos: castPos, dir, target: { ...target }, ...(whirlwind ? { form: 'whirlwind' } : {}) });
   }
 
   private mimics(u: Unit, slot: AbilitySlot): Shadow[] {
@@ -2386,7 +2388,7 @@ export class World {
     const tornado = stormStacks(u) >= ability.stacksForTornado;
     if (tornado) u.statuses = u.statuses.filter((s) => s.kind !== 'gatheringStorm');
     this.events.push({ type: 'slash', unitId: u.id, pos: { ...u.pos }, radius: ability.dashRadius });
-    this.events.push({ type: 'castFired', unitId: u.id, slot: 'Q', pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos } });
+    this.events.push({ type: 'castFired', unitId: u.id, slot: 'Q', pos: { ...u.pos }, dir: fromAngle(u.facing), target: { ...u.pos }, ...(tornado ? { form: 'whirlwind' } : {}) });
     if (!this.authoritative) return;
     const damage = atRank(ability.damage, u.ranks.Q) + ability.adRatio * u.stats.attackDamage;
     let hitAny = false;

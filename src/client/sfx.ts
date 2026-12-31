@@ -1,23 +1,25 @@
+import { audioOut, type AudioOut } from './audioOut';
+
 /**
  * Small synthesized interface sounds for champion select, in the spirit of LoL's client
  * (no audio files): a chime when the match is found, a metallic "shing" on lock-in, a soft
  * click on hover and a tick for the last seconds.
  */
-let ctx: AudioContext | null = null;
 
-function audio(): AudioContext | null {
+function audio(): AudioOut | null {
   try {
-    ctx ??= new AudioContext();
-    if (ctx.state === 'suspended') void ctx.resume();
-    return ctx;
+    const out = audioOut();
+    if (out?.ctx.state === 'suspended') void out.ctx.resume();
+    return out;
   } catch {
     return null;
   }
 }
 
 function tone(freq: number, start: number, length: number, volume: number, type: OscillatorType = 'sine'): void {
-  const a = audio();
-  if (!a) return;
+  const out = audio();
+  if (!out) return;
+  const { ctx: a, master } = out;
   const t0 = a.currentTime + start;
   const osc = a.createOscillator();
   const gain = a.createGain();
@@ -26,14 +28,15 @@ function tone(freq: number, start: number, length: number, volume: number, type:
   gain.gain.setValueAtTime(0.0001, t0);
   gain.gain.exponentialRampToValueAtTime(volume, t0 + 0.01);
   gain.gain.exponentialRampToValueAtTime(0.0001, t0 + length);
-  osc.connect(gain).connect(a.destination);
+  osc.connect(gain).connect(master);
   osc.start(t0);
   osc.stop(t0 + length + 0.05);
 }
 
 function noise(start: number, length: number, volume: number, from: number, to: number): void {
-  const a = audio();
-  if (!a) return;
+  const out = audio();
+  if (!out) return;
+  const { ctx: a, master } = out;
   const t0 = a.currentTime + start;
   const buffer = a.createBuffer(1, Math.ceil(a.sampleRate * length), a.sampleRate);
   const data = buffer.getChannelData(0);
@@ -47,7 +50,7 @@ function noise(start: number, length: number, volume: number, from: number, to: 
   const gain = a.createGain();
   gain.gain.setValueAtTime(volume, t0);
   gain.gain.exponentialRampToValueAtTime(0.0001, t0 + length);
-  src.connect(filter).connect(gain).connect(a.destination);
+  src.connect(filter).connect(gain).connect(master);
   src.start(t0);
 }
 

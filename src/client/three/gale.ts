@@ -258,6 +258,8 @@ export class GaleFx {
 
   /** Told of each cut as it connects, with the target's id. */
   onCut: ((victim: number) => void) | null = null;
+  /** The target hits the ground here. */
+  onSlam: ((pos: Vec) => void) | null = null;
 
   constructor(private readonly fx: Vfx) {}
 
@@ -610,6 +612,7 @@ export class GaleFx {
   private slam(g: Gale): void {
     const fx = this.fx;
     const at = { x: g.foe.x, y: g.foe.y };
+    this.onSlam?.(at);
     const R = 235;
     const flat = (map: Texture, color: number, blending: typeof NormalBlending | undefined, order: number, life: number, y: number, tick: (t: number, m: Mesh, mat: MeshBasicMaterial) => void, delay = 0) => {
       const mat = blending ? fx.flatMat(map, color, blending) : fx.flatMat(map, color);

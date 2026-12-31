@@ -65,4 +65,19 @@ describe('game menu', () => {
     expect(menu.open).toBe(false);
     done();
   });
+
+  it('sets the sound effects volume and remembers it, off included', () => {
+    const { settings, menu, done } = setup();
+    menu.show();
+    const slider = document.querySelector<HTMLInputElement>('#game-menu input[type=range]')!;
+    expect(slider.valueAsNumber).toBe(DEFAULT_SETTINGS.sfxVolume);
+    for (const value of [35, 0]) {
+      slider.value = String(value);
+      slider.dispatchEvent(new Event('input'));
+      slider.dispatchEvent(new Event('change'));
+      expect(settings.sfxVolume).toBe(value);
+      expect(loadSettings().sfxVolume).toBe(value);
+    }
+    done();
+  });
 });
