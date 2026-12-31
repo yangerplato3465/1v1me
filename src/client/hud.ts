@@ -1,9 +1,9 @@
 import { Container, Graphics, GraphicsPath, Sprite, Text } from 'pixi.js';
 import { clamp } from '../sim/math';
-import { ABILITY_SLOTS, BASIC_MAX_RANK, POTION, SUMMONERS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
-import { canDrinkPotion, canRankUp, chargingOf, cooldownOf, dominusOf, evasionOf, grandmasterOf, hasFury, potionOf, readiedOf, recastInReach, recastOf, resistsOf, riteOf, shieldOf, tempestHaste, type GameView, type Unit } from '../sim/world';
+import { ABILITY_SLOTS, BASIC_MAX_RANK, POTION, SUMMONERS, WARDING, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
+import { canDrinkPotion, canPlaceWard, canRankUp, chargingOf, cooldownOf, dominusOf, evasionOf, grandmasterOf, hasFury, potionOf, readiedOf, recastInReach, recastOf, resistsOf, riteOf, shieldOf, tempestHaste, type GameView, type Unit } from '../sim/world';
 import { VERSION } from '../net/version';
-import { POTION_ICON, abilityIcon, showsSecond } from './abilityIcons';
+import { POTION_ICON, WARD_ICON, abilityIcon, showsSecond } from './abilityIcons';
 import { iconTexture } from './iconTexture';
 import { t, tName } from './i18n';
 import { keyLabel, type KeyBindings } from './keys';
@@ -25,7 +25,7 @@ export interface HudInfo {
 
 const SLOT = 64;
 const SLOT_GAP = 10;
-const PANEL_W = 526;
+const PANEL_W = 582;
 const SUMMONER = 48;
 const SUMMONER_GAP = 8;
 /** The icon inside a summoner spell's button. */
@@ -99,12 +99,31 @@ interface SlotLabels {
   plus: Container;
 }
 
+/** A slot after the summoner spells: how many are left in its corner, and a countdown. */
+interface ItemSlot {
+  icon: Sprite;
+  key: Text;
+  count: Text;
+  left: Text;
+  name: Text;
+}
+
+function itemSlot(code: string, title: string): ItemSlot {
+  const slot = { icon: new Sprite(), key: keyText(code, 12), count: label(13, { bold: true }), left: label(16, { bold: true }), name: label(10, { color: COLORS.muted }) };
+  slot.count.anchor.set(1);
+  slot.left.anchor.set(0.5);
+  slot.name.anchor.set(0.5, 0);
+  slot.name.text = title;
+  return slot;
+}
+
 export class Hud {
   readonly root = new Container();
   private readonly panel = new Graphics();
   /** Cooldown shades and frames, over the icons. */
   private readonly over = new Graphics();
-  private readonly potion = { icon: new Sprite(), key: label(12, { bold: true }), count: label(13, { bold: true }), left: label(16, { bold: true }), name: label(10, { color: COLORS.muted }) };
+  private readonly potion: ItemSlot;
+  private readonly ward: ItemSlot;
   private readonly slots: Record<AbilitySlot, SlotLabels>;
   private readonly summonerSlots: Record<SummonerSlot, SummonerLabels>;
   private readonly info = label(13, { mono: true, color: COLORS.muted });
@@ -139,7 +158,9 @@ export class Hud {
     const icons = Object.fromEntries(ABILITY_SLOTS.map((slot) => [slot, new Sprite()])) as Record<AbilitySlot, Sprite>;
     // Icons sit on the panel, under the shades, and those under the text.
     this.root.addChildAt(this.over, 1);
-    for (const icon of [...Object.values(icons), this.potion.icon]) this.root.addChildAt(icon, 1);
+    this.potion = itemSlot(keys.potion, t().hud.potion);
+    this.ward = itemSlot(keys.ward, t().hud.ward);
+    for (const icon of [...Object.values(icons), this.potion.icon, this.ward.icon]) this.root.addChildAt(icon, 1);
     for (const slot of ABILITY_SLOTS) {
       const key = keyText(keys[slot], 14);
       const cooldown = label(24, { bold: true });
@@ -177,19 +198,13 @@ export class Hud {
       summonerSlots[slot] = { icon, spell: null, key, cooldown, name };
     }
     this.summonerSlots = summonerSlots;
-    const { icon, key, count, left, name } = this.potion;
-    writeKey(key, keys.potion, 12);
-    count.anchor.set(1);
-    left.anchor.set(0.5);
-    name.anchor.set(0.5, 0);
-    name.text = t().hud.potion;
-    icon.eventMode = 'static';
-    icon.cursor = 'pointer';
-    icon.on('pointerdown', (e) => {
+    for (const { key, count, left, name } of [this.potion, this.ward]) this.root.addChild(key, count, left, name);
+    this.potion.icon.eventMode = 'static';
+    this.potion.icon.cursor = 'pointer';
+    this.potion.icon.on('pointerdown', (e) => {
       e.stopPropagation();
       onPotion();
     });
-    this.root.addChild(key, count, left, name);
   }
 
   update(screenW: number, screenH: number, player: Unit, alive: boolean, info: HudInfo): void {
@@ -221,7 +236,7 @@ export class Hud {
 
     // Ability slots with a top-down cooldown shade; empty slots are dimmed.
     const rowW = ABILITY_SLOTS.length * SLOT + (ABILITY_SLOTS.length - 1) * SLOT_GAP;
-    const groupW = rowW + GROUP_GAP + SUMMONER_SLOTS.length * SUMMONER + (SUMMONER_SLOTS.length - 1) * SUMMONER_GAP + GROUP_GAP + SUMMONER;
+    const groupW = rowW + GROUP_GAP + SUMMONER_SLOTS.length * SUMMONER + (SUMMONER_SLOTS.length - 1) * SUMMONER_GAP + GROUP_GAP + 2 * SUMMONER + SUMMONER_GAP;
     const rowX = px + (PANEL_W - groupW) / 2;
 
     // Summoner spells right of R, like LoL: the spell's icon on its color, dark while on cooldown.
@@ -251,7 +266,9 @@ export class Hud {
       labels.name.position.set(sx + SUMMONER / 2, sy + SUMMONER + 3);
     });
 
-    this.drawPotion(g, over, player, rowX + groupW - SUMMONER, py + 12 + (SLOT - SUMMONER) / 2);
+    const itemY = py + 12 + (SLOT - SUMMONER) / 2;
+    this.drawPotion(g, over, player, rowX + groupW - 2 * SUMMONER - SUMMONER_GAP, itemY);
+    this.drawWard(g, over, player, rowX + groupW - SUMMONER, itemY);
 
     const active = new Set([readiedOf(player), evasionOf(player), dominusOf(player), grandmasterOf(player), chargingOf(player)].map((s) => s?.slot));
     ABILITY_SLOTS.forEach((slot, i) => {
@@ -378,26 +395,42 @@ export class Hud {
 
   /** The potion slot: how many are left, and while one runs, its seconds left (with the queued ones). */
   private drawPotion(g: Graphics, over: Graphics, player: Unit, x: number, y: number): void {
-    const { icon, key, count, left, name } = this.potion;
     const active = potionOf(player);
-    const texture = iconTexture('potion', () => POTION_ICON);
-    if (texture) icon.texture = texture;
-    icon.setSize(SUMMONER - 2);
-    icon.position.set(x + 1, y + 1);
-    icon.tint = player.potions > 0 || active ? 0xffffff : 0x4a5257;
-    icon.alpha = player.potions > 0 || active ? 1 : 0.55;
-    g.roundRect(x, y, SUMMONER, SUMMONER, 4).fill(0x1a1013);
+    this.drawItem(g, over, this.potion, 'potion', POTION_ICON, x, y, player.potions, player.potions > 0 || !!active, canDrinkPotion(player));
     if (active) {
       over.rect(x + 1, y + 1, SUMMONER - 2, SUMMONER - 2).fill({ color: 0x050a10, alpha: 0.35 });
       pie(over, x + 1, y + 1, SUMMONER - 2, 1 - clamp(active.remaining / POTION.duration, 0, 1));
+      over.roundRect(x, y, SUMMONER, SUMMONER, 4).stroke({ width: 3, color: 0x7dff9a });
     }
-    const color = active ? 0x7dff9a : canDrinkPotion(player) ? 0xa08a55 : 0x44515c;
-    over.roundRect(x, y, SUMMONER, SUMMONER, 4).stroke({ width: active ? 3 : 2, color });
-    key.position.set(x + 5, y + 2);
-    count.text = String(player.potions);
-    count.position.set(x + SUMMONER - 4, y + SUMMONER);
-    left.text = active ? String(Math.ceil(active.remaining + active.queued * POTION.duration)) : '';
-    left.position.set(x + SUMMONER / 2, y + SUMMONER / 2 - 2);
-    name.position.set(x + SUMMONER / 2, y + SUMMONER + 3);
+    this.potion.left.text = active ? String(Math.ceil(active.remaining + active.queued * POTION.duration)) : '';
+  }
+
+  /** The ward slot: charges in hand, and with none, how long until the next. Dark for the moment between two wards. */
+  private drawWard(g: Graphics, over: Graphics, player: Unit, x: number, y: number): void {
+    const { charges, next, total, cooldown } = player.wards ?? { charges: 0, next: 0, total: 1, cooldown: 0 };
+    this.drawItem(g, over, this.ward, 'ward', WARD_ICON, x, y, charges, charges > 0, canPlaceWard(player));
+    if (charges > 0) pie(over, x + 1, y + 1, SUMMONER - 2, cooldown / WARDING.cooldown);
+    else pie(over, x + 1, y + 1, SUMMONER - 2, next / total);
+    // While there is one to place, the next one's progress is a thin line at the bottom.
+    if (charges > 0 && next > 0) over.rect(x + 2, y + SUMMONER - 4, (SUMMONER - 4) * (1 - next / total), 2).fill(COLORS.gold);
+    this.ward.left.text = charges > 0 ? '' : seconds(next);
+    if (charges <= 0) this.ward.count.text = ''; // the countdown says it
+    this.ward.left.y += 4; // clear of the key: it can have three digits
+  }
+
+  private drawItem(g: Graphics, over: Graphics, slot: ItemSlot, id: string, svg: string, x: number, y: number, count: number, lit: boolean, usable: boolean): void {
+    const texture = iconTexture(id, () => svg);
+    if (texture) slot.icon.texture = texture;
+    slot.icon.setSize(SUMMONER - 2);
+    slot.icon.position.set(x + 1, y + 1);
+    slot.icon.tint = lit ? 0xffffff : 0x4a5257;
+    slot.icon.alpha = lit ? 1 : 0.55;
+    g.roundRect(x, y, SUMMONER, SUMMONER, 4).fill(0x1a1013);
+    over.roundRect(x, y, SUMMONER, SUMMONER, 4).stroke({ width: 2, color: usable ? 0xa08a55 : 0x44515c });
+    slot.key.position.set(x + 5, y + 2);
+    slot.count.text = String(count);
+    slot.count.position.set(x + SUMMONER - 4, y + SUMMONER);
+    slot.left.position.set(x + SUMMONER / 2, y + SUMMONER / 2 - 2);
+    slot.name.position.set(x + SUMMONER / 2, y + SUMMONER + 3);
   }
 }

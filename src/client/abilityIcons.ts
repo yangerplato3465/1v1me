@@ -209,6 +209,13 @@ export const POTION_ICON = wrap(
     line('M20 35C21 31 23 29 26 27', 2.5, '#fff', 'opacity=".8"') + dot(27, 47, 2.4, '#ffd0d0') + dot(36, 50, 1.8, '#ffd0d0') + dot(38, 44, 1.5, '#ffd0d0'),
 );
 
+export const WARD_ICON = wrap(
+  ['#566a2c', '#10170a'], ['#fff0b8', '#c98f2e'], '#ffe27a',
+  soft(dot(32, 21, 15, G)) + `<path d="M27 38H37L39 58H25Z" fill="#7a5230" stroke="${INK}" stroke-width="1.5"/><path d="M20 56H44L47 61H17Z" fill="#8f948a" stroke="${INK}" stroke-width="1.5"/>` +
+    shape('M32 44C14 42 8 24 15 7C17 22 22 32 32 34C42 32 47 22 49 7C56 24 50 42 32 44Z') +
+    shape('M32 6L41 20L32 34L23 20Z') + `<path d="M32 11L37 20L32 29L27 20Z" fill="#4fc3ff" stroke="${INK}" stroke-width="1"/>` + dot(30, 17, 2) + line('M27 49H37', 2.5, '#d9ae55'),
+);
+
 /**
  * Whether this key shows its second icon now: its second part is open, or Gale Thrust has
  * gathered its whirlwind.

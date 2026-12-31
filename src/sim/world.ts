@@ -33,6 +33,9 @@ import {
   POTION,
   RESPAWN_SECONDS,
   TICK_RATE,
+  WARD,
+  WARDING,
+  atAverageLevel,
   type AbilityDef,
   type AbilitySlot,
   type ArcanopulseAbility,
@@ -169,7 +172,11 @@ export type Status =
   /** Plain attacks landed toward the next empowered one (Grandmaster-at-Arms). */
   | { kind: 'mastery'; stacks: number; remaining: number }
   /** Grandmaster-at-Arms is active; the resistances are 0 when its swing missed every champion. */
-  | { kind: 'grandmaster'; slot: AbilitySlot; armor: number; magicResist: number; remaining: number };
+  | { kind: 'grandmaster'; slot: AbilitySlot; armor: number; magicResist: number; remaining: number }
+  /** A ward, until it runs out. */
+  | { kind: 'ward'; ownerId: number; remaining: number; total: number }
+  /** A ward the enemy can see for a moment: just placed, or just leapt to. */
+  | { kind: 'seen'; remaining: number };
 
 /** A unit's stats at its current level. */
 export interface UnitStats {
@@ -273,6 +280,11 @@ export interface Unit {
   item: string | null;
   /** Health Potions left. */
   potions: number;
+  /**
+   * Wards in hand, seconds until the next one (of `total`; 0 with all of them in hand), and until
+   * one can be placed again. Null for units that place none.
+   */
+  wards: { charges: number; next: number; total: number; cooldown: number } | null;
   /** > 0 while dead. */
   respawnIn: number;
   /** A spell pressed while it couldn't be cast yet, cast as soon as it can be (LoL's "postponed spell"). */
@@ -358,6 +370,7 @@ export type PlayerCommand =
   | { type: 'summoner'; slot: SummonerSlot; target: Vec }
   /** Drink a Health Potion. */
   | { type: 'potion' }
+  | { type: 'ward'; target: Vec }
   | { type: 'autoAttack'; enabled: boolean }
   /** Give up the match, dead or alive. */
   | { type: 'forfeit' }
@@ -445,6 +458,7 @@ export type SimEvent =
   | { type: 'dodged'; unitId: number; attackerId: number; pos: Vec }
   | { type: 'healed'; unitId: number; amount: number }
   | { type: 'potion'; unitId: number }
+  | { type: 'wardPlaced'; unitId: number; pos: Vec }
   | { type: 'marked'; unitId: number; sourceId: number }
   /** Resonating Strike arrived on the unit Sonic Wave marked. */
   | { type: 'resonate'; unitId: number; targetId: number; pos: Vec }
@@ -499,6 +513,8 @@ export const SPELL_BUFFER_SECONDS = 0.4;
 export const REGEN_TICK_SECONDS = 0.5;
 /** A unit-targeted cast picks the enemy nearest the cursor within this distance of it. */
 const TARGET_PICK_RADIUS = 250;
+/** LoL's leaps look for a ward this close to the cursor. */
+const WARD_PICK_RADIUS = 100;
 /** Cooldown left on a death mark whose target died before the dash. */
 const DEATH_MARK_FIZZLE_COOLDOWN = 0.5;
 const CAST_TRACKING_SECONDS = 5;
@@ -688,6 +704,10 @@ export function canDrinkPotion(u: Unit): boolean {
   return active ? active.cooldown <= 0 : u.hp < u.stats.maxHp;
 }
 
+export function canPlaceWard(u: Unit): boolean {
+  return !!u.wards && u.wards.charges > 0 && u.wards.cooldown <= 0 && u.respawnIn <= 0 && !isDisabled(u);
+}
+
 /**
  * Whether an open second part would do anything now: Echo Strike's mark within reach, or
  * something Thunder Stomp marked nearby. The others always can.
@@ -749,6 +769,53 @@ export const isChampion = (u: Unit): boolean => kindOf(u) === 'champion';
 export const isMinion = (u: Unit): boolean => kindOf(u) === 'minion';
 /** Structures (turrets) only take damage from basic attacks, as in LoL. */
 export const isStructure = (u: Unit): boolean => kindOf(u) === 'turret';
+export const isWard = (u: Unit): boolean => kindOf(u) === 'ward';
+/** Abilities pass turrets and wards by. */
+export const ignoresAbilities = (u: Unit): boolean => isStructure(u) || isWard(u);
+/** Enemies only see a ward for a moment after it is placed or leapt to. */
+export const isHiddenFrom = (u: Unit, team: Team): boolean => isWard(u) && u.team !== team && !u.statuses.some((s) => s.kind === 'seen');
+
+/** Where a ward aimed at `point` ends up: as far that way as it reaches, on walkable ground and beside any turret. */
+function wardSpot(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, point: Vec): Vec {
+  const away = sub(point, u.pos);
+  let spot = clampToWorld(len(away) > WARDING.range ? add(u.pos, scale(away, WARDING.range / len(away))) : point);
+  for (const t of view.units.values()) {
+    const gap = t.def.radius + WARD.radius;
+    if (!isStructure(t) || !view.isAlive(t) || dist(spot, t.pos) >= gap) continue;
+    const out = normalize(sub(spot, t.pos));
+    spot = clampToWorld(add(t.pos, scale(out.x || out.y ? out : normalize(sub(u.pos, t.pos)), gap)));
+  }
+  return spot;
+}
+
+/**
+ * The unit nearest the cursor (`point`) that `u` can aim at: allowed by `only`, within `range`
+ * of it, and close enough to the cursor. With nobody there, a ward standing where one aimed at
+ * the cursor would end up will do, so it can be leapt to at once from any cursor.
+ */
+export function pickNear(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, point: Vec, range: number, only: (other: Unit) => boolean): Unit | null {
+  const all = [...view.units.values()].filter(
+    (o) => only(o) && view.isAlive(o) && !isUntargetable(o) && !isHiddenFrom(o, u.team) && dist(u.pos, o.pos) <= range,
+  );
+  const nearest = (from: Vec, among: Unit[], reach: (o: Unit) => number): Unit | null => {
+    let best: Unit | null = null;
+    let bestDist = Infinity;
+    for (const o of among) {
+      const d = dist(from, o.pos);
+      if (d <= reach(o) && d < bestDist) {
+        best = o;
+        bestDist = d;
+      }
+    }
+    return best;
+  };
+  const picked = nearest(point, all, (o) => TARGET_PICK_RADIUS + o.def.radius);
+  return picked ?? nearest(wardSpot(view, u, point), all.filter(isWard), () => WARD_PICK_RADIUS);
+}
+
+/** What a leap would go to with the cursor at `point`: any unit but a turret, or only allies for Guardian Leap. */
+export const leapGoal = (view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, ability: LeapStrikeAbility | SafeguardAbility, point: Vec): Unit | null =>
+  pickNear(view, u, point, ability.range, (o) => o.id !== u.id && !isStructure(o) && (ability.kind === 'leapStrike' || o.team === u.team));
 
 /** An attack or ability that landed on someone, which their allied minions and turrets respond to. */
 export interface CallForHelp {
@@ -812,13 +879,13 @@ export class World {
    * points unspent, as in a real match. Without it every ability starts at rank 1 at
    * level 1, which suits tests and sandboxes.
    */
-  addUnit(def: ChampionDef, team: Team, spawn: Vec, progression?: Progression): Unit {
+  addUnit(def: ChampionDef, team: Team, spawn: Vec, progression?: Progression, id = this.nextId++): Unit {
     const level = def.growth ? Math.min(MAX_LEVEL, progression?.level ?? 1) : 1;
     const stats = statsAt(def, level);
     const ranks = noCooldowns();
     if (!progression) for (const slot of ABILITY_SLOTS) if (def.abilities[slot]) ranks[slot] = 1;
     const unit: Unit = {
-      id: this.nextId++,
+      id,
       team,
       def,
       level,
@@ -840,6 +907,7 @@ export class World {
       statuses: [],
       item: null,
       potions: (def.kind ?? 'champion') === 'champion' ? POTION.startWith : 0,
+      wards: (def.kind ?? 'champion') === 'champion' ? { charges: WARDING.charges, next: 0, total: 0, cooldown: 0 } : null,
       respawnIn: 0,
       postponed: null,
       autoAttack: false,
@@ -925,6 +993,11 @@ export class World {
       this.drinkPotion(u);
       return;
     }
+    // Nor are wards, which can be placed in the middle of a cast or a dash.
+    if (cmd.type === 'ward') {
+      this.placeWard(u, cmd.target);
+      return;
+    }
     // Channeling artillery: rooted at first; after that, any order but a cast ends the channel.
     const rite = riteOf(u);
     if (rite && cmd.type !== 'cast') {
@@ -943,7 +1016,7 @@ export class World {
         break;
       case 'attack': {
         const target = this.units.get(cmd.targetId);
-        if (target && target.team !== u.team && this.isTargetable(target)) {
+        if (target && target.team !== u.team && this.isTargetable(target) && !isHiddenFrom(target, u.team)) {
           this.setOrder(u, { kind: 'attack', targetId: target.id });
         }
         break;
@@ -1103,18 +1176,22 @@ export class World {
       }
       targetId = victim.id;
     } else if (ability.kind === 'leapStrike') {
-      const other = (o: Unit) => o.id !== u.id && !isStructure(o);
-      const goal = this.pickNear(u, target, ability.range, other);
+      const goal = leapGoal(this, u, ability, target);
       if (!goal) {
-        const outOfRange = this.pickNear(u, target, Infinity, (o) => other(o) && o.team !== u.team);
+        const outOfRange = this.pickNear(u, target, Infinity, (o) => o.team !== u.team && !isStructure(o)) ?? this.farWard(u, target);
         if (!outOfRange) return false;
         this.setOrder(u, { kind: 'castMove', slot, targetId: outOfRange.id });
         return true;
       }
       targetId = goal.id;
     } else if (ability.kind === 'safeguard') {
-      // An ally (not a turret) under the cursor; otherwise it shields the caster in place.
-      targetId = this.pickNear(u, target, ability.range, (o) => o.team === u.team && o.id !== u.id && !isStructure(o))?.id ?? null;
+      // An ally (not a turret) under the cursor; a ward too far off is walked up to first. Otherwise it shields the caster in place.
+      targetId = leapGoal(this, u, ability, target)?.id ?? null;
+      const outOfRange = targetId === null ? this.farWard(u, target) : null;
+      if (outOfRange) {
+        this.setOrder(u, { kind: 'castMove', slot, targetId: outOfRange.id });
+        return true;
+      }
     }
 
     // Empower joins an attack already winding up instead of restarting it.
@@ -1279,7 +1356,7 @@ export class World {
       this.events.push({ type: 'zoneBurst', pos: { ...z.pos }, radius: z.radius, centerRadius: z.centerRadius, kind: z.kind, team: z.team });
       let championHit = false;
       for (const enemy of [...this.units.values()]) {
-        if (enemy.team === z.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+        if (enemy.team === z.team || ignoresAbilities(enemy) || !this.isTargetable(enemy)) continue;
         const d = dist(z.pos, enemy.pos);
         if (d > z.radius) continue;
         const center = z.centerRadius > 0 && d <= z.centerRadius;
@@ -1325,20 +1402,8 @@ export class World {
     return true;
   }
 
-  /** The unit nearest the cursor (within the pick radius) that passes `only` and is in range. */
   private pickNear(u: Unit, point: Vec, range: number, only: (other: Unit) => boolean): Unit | null {
-    let best: Unit | null = null;
-    let bestDist = Infinity;
-    for (const other of this.units.values()) {
-      if (!only(other) || !this.isTargetable(other)) continue;
-      if (dist(u.pos, other.pos) > range) continue;
-      const d = dist(point, other.pos);
-      if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
-        best = other;
-        bestDist = d;
-      }
-    }
-    return best;
+    return pickNear(this, u, point, range, only);
   }
 
   /**
@@ -1449,7 +1514,7 @@ export class World {
     let best: Unit | null = null;
     let bestDist = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || isStructure(other) || !this.isTargetable(other)) continue;
+      if (other.team === u.team || ignoresAbilities(other) || !this.isTargetable(other)) continue;
       if (other.statuses.some((s) => s.kind === 'sweptBy' && s.sourceId === u.id)) continue;
       if (dist(u.pos, other.pos) > range) continue;
       const d = dist(point, other.pos);
@@ -1575,6 +1640,7 @@ export class World {
   // --- unit step ----------------------------------------------------------
 
   private stepUnit(u: Unit, dt: number): void {
+    this.rechargeWards(u, dt);
     if (!this.isAlive(u)) {
       u.respawnIn -= dt;
       if (u.respawnIn <= 0) this.respawn(u);
@@ -1647,7 +1713,7 @@ export class World {
 
     if (u.windup) {
       const target = this.units.get(u.windup.targetId);
-      if (!target || !this.isTargetable(target)) {
+      if (!target || !this.isTargetable(target) || isHiddenFrom(target, u.team)) {
         this.cancelWindup(u);
       } else {
         u.facing = angleOf(sub(target.pos, u.pos));
@@ -1673,7 +1739,7 @@ export class World {
         break;
       case 'attack': {
         const target = this.units.get(u.order.targetId);
-        if (!target || !this.isAlive(target)) {
+        if (!target || !this.isAlive(target) || isHiddenFrom(target, u.team)) {
           u.order = IDLE;
         } else if (isUntargetable(target)) {
           // Wait it out, like LoL: the order resumes when the target is targetable again.
@@ -1698,7 +1764,7 @@ export class World {
         const { slot, targetId } = u.order;
         const target = this.units.get(targetId);
         const ability = u.def.abilities[slot];
-        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage' && ability?.kind !== 'leapStrike')) {
+        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage' && ability?.kind !== 'leapStrike' && ability?.kind !== 'safeguard')) {
           u.order = IDLE;
         } else if (dist(u.pos, target.pos) <= ability.range) {
           u.order = IDLE;
@@ -1738,6 +1804,50 @@ export class World {
       u.statuses.push({ kind: 'potion', ticksLeft: POTION.ticks, nextTick: every, queued: 0, cooldown: POTION.cooldown, remaining: POTION.duration });
     }
     this.events.push({ type: 'potion', unitId: u.id });
+  }
+
+  /** Champions' average level, which wards go by. */
+  private averageLevel(): number {
+    const levels = [...this.units.values()].filter(isChampion).map((u) => u.level);
+    return levels.reduce((sum, level) => sum + level, 0) / Math.max(1, levels.length);
+  }
+
+  /** Puts a ward at the cursor, or as near it as one can go. It isn't an order: whatever the champion was doing goes on. */
+  private placeWard(u: Unit, target: Vec): void {
+    const wards = u.wards;
+    if (!wards || !canPlaceWard(u)) return;
+    const pos = wardSpot(this, u, target);
+    const level = this.averageLevel();
+    wards.charges--;
+    wards.cooldown = WARDING.cooldown;
+    if (wards.next <= 0) wards.next = wards.total = atAverageLevel(WARDING.recharge, level);
+    // The client's prediction shows its own ward until the server's arrives: an id of its own, the same in every replay.
+    const ward = this.addUnit(WARD, u.team, pos, undefined, this.authoritative ? undefined : -u.id);
+    const duration = atAverageLevel(WARDING.duration, level);
+    ward.statuses.push({ kind: 'ward', ownerId: u.id, remaining: duration, total: duration });
+    this.showWard(ward);
+    this.events.push({ type: 'wardPlaced', unitId: u.id, pos: { ...pos } });
+  }
+
+  /** The enemy sees this ward for a moment. */
+  private showWard(ward: Unit): void {
+    ward.statuses = [...ward.statuses.filter((s) => s.kind !== 'seen'), { kind: 'seen', remaining: WARDING.seen }];
+  }
+
+  /** A ward of your side right under the cursor, however far off. */
+  private farWard(u: Unit, point: Vec): Unit | null {
+    const ward = this.pickNear(u, point, Infinity, (o) => isWard(o) && o.team === u.team);
+    return ward && dist(point, ward.pos) <= WARD_PICK_RADIUS ? ward : null;
+  }
+
+  /** Charges come back one at a time, dead or alive. */
+  private rechargeWards(u: Unit, dt: number): void {
+    const wards = u.wards;
+    if (!wards) return;
+    wards.cooldown = Math.max(0, wards.cooldown - dt);
+    if (wards.next <= 0 || (wards.next -= dt) > 0) return;
+    wards.charges++;
+    wards.next = wards.total = wards.charges < WARDING.charges ? atAverageLevel(WARDING.recharge, this.averageLevel()) : 0;
   }
 
   private tickPotion(u: Unit, dt: number): void {
@@ -1810,6 +1920,7 @@ export class World {
       }
       if (s.kind === 'lastBreath' && this.authoritative) this.landLastBreath(u, s.slot, this.units.get(s.targetId)!);
       if (s.kind === 'readied') this.startCooldown(u, s.slot);
+      if (s.kind === 'ward') u.respawnIn = Infinity; // its time is up
       // Attack stacks fall off one at a time.
       if (s.kind === 'attackSpeed' && u.def.passive?.kind === 'attackStacks' && s.stacks > 1) {
         u.statuses.push({ ...s, stacks: s.stacks - 1, remaining: u.def.passive.falloff });
@@ -1861,9 +1972,10 @@ export class World {
     }
     const to = sub(target.pos, u.pos);
     const d = len(to);
-    const contact = u.def.radius + target.def.radius;
+    // Onto the very spot of a ward; next to anyone else.
+    const contact = isWard(target) ? 0 : u.def.radius + target.def.radius;
     const stepLen = follow.speed * dt;
-    u.facing = angleOf(to);
+    if (d > 0) u.facing = angleOf(to);
     if (d - contact > stepLen) {
       u.pos = clampToWorld(add(u.pos, scale(to, stepLen / Math.max(d, 1e-6))));
       return;
@@ -2135,7 +2247,7 @@ export class World {
     let best: Unit | null = null;
     let bestScore = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || isStructure(other) || !this.isTargetable(other)) continue;
+      if (other.team === u.team || ignoresAbilities(other) || !this.isTargetable(other)) continue;
       const d = dist(u.pos, other.pos);
       if (d > ability.bolt.range) continue;
       const marked = other.statuses.some((s) => s.kind === 'mark' && s.sourceId === u.id);
@@ -2174,7 +2286,7 @@ export class World {
 
     const castId = shadows.length ? this.newCast(u.id) : 0;
     for (const enemy of this.units.values()) {
-      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (enemy.team === u.team || ignoresAbilities(enemy) || !this.isTargetable(enemy)) continue;
       const byOwn = dist(u.pos, enemy.pos) <= ability.radius;
       const byShadows = shadows.filter((s) => dist(s.pos, enemy.pos) <= shadowRadius).length;
       if (!byOwn && !byShadows) continue;
@@ -2248,7 +2360,7 @@ export class World {
     if (!this.authoritative) return;
     let hitAny = false;
     for (const enemy of this.units.values()) {
-      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (enemy.team === u.team || ignoresAbilities(enemy) || !this.isTargetable(enemy)) continue;
       if (!laneTouchesCircle(u.pos, dir, ability.range, ability.width, enemy.pos, enemy.def.radius)) continue;
       this.hit(enemy, u.id, damage, slot);
       hitAny = true;
@@ -2262,7 +2374,7 @@ export class World {
     if (!this.authoritative) return;
     const damage = atRank(ability.damage, u.ranks[slot]) + ability.apRatio * abilityPowerOf(u);
     for (const enemy of [...this.units.values()]) {
-      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (enemy.team === u.team || ignoresAbilities(enemy) || !this.isTargetable(enemy)) continue;
       if (!laneTouchesCircle(u.pos, dir, range, ability.width, enemy.pos, enemy.def.radius)) continue;
       this.hit(enemy, u.id, damage, slot);
     }
@@ -2307,6 +2419,7 @@ export class World {
     this.openRecast(u, slot, ability.recastWindow, null);
     const ally = targetId === null ? undefined : this.units.get(targetId);
     if (ally && this.isAlive(ally)) {
+      if (isWard(ally)) this.showWard(ally);
       const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
       u.dash = { from: { ...u.pos }, to: { ...ally.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: ally.id, speed, slot } };
       u.facing = angleOf(sub(ally.pos, u.pos));
@@ -2330,7 +2443,7 @@ export class World {
     const damage = atRank(ability.damage, u.ranks[slot]) + ability.adRatio * u.stats.attackDamage;
     let hitAny = false;
     for (const enemy of [...this.units.values()]) {
-      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (enemy.team === u.team || ignoresAbilities(enemy) || !this.isTargetable(enemy)) continue;
       if (dist(u.pos, enemy.pos) > ability.radius) continue;
       this.hit(enemy, u.id, damage, slot);
       if (!this.isAlive(enemy)) continue;
@@ -2371,7 +2484,7 @@ export class World {
     const ability = kicker?.def.abilities[kick.slot];
     if (!this.authoritative || !kicker || ability?.kind !== 'dragonsRage') return;
     for (const other of [...this.units.values()]) {
-      if (other.id === u.id || other.team === kicker.team || isStructure(other) || !this.isTargetable(other) || kick.hitIds.includes(other.id)) continue;
+      if (other.id === u.id || other.team === kicker.team || ignoresAbilities(other) || !this.isTargetable(other) || kick.hitIds.includes(other.id)) continue;
       if (dist(u.pos, other.pos) > ability.collisionRadius) continue;
       kick.hitIds.push(other.id);
       this.hit(other, kicker.id, kick.damage, kick.slot);
@@ -2391,7 +2504,7 @@ export class World {
     const damage = atRank(ability.damage, u.ranks.Q) + ability.adRatio * u.stats.attackDamage;
     let hitAny = false;
     for (const enemy of this.units.values()) {
-      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
+      if (enemy.team === u.team || ignoresAbilities(enemy) || !this.isTargetable(enemy)) continue;
       if (dist(u.pos, enemy.pos) > ability.dashRadius) continue;
       this.hit(enemy, u.id, damage, 'Q');
       if (tornado && this.isAlive(enemy)) this.knockUp(enemy, ability.tornado.knockup, u.id);
@@ -2412,7 +2525,7 @@ export class World {
 
   /** Airborne for `seconds`, or longer if already airborne for longer. */
   private knockUp(target: Unit, seconds: number, sourceId: number): void {
-    if (isStructure(target) || !this.isAlive(target)) return;
+    if (ignoresAbilities(target) || !this.isAlive(target)) return;
     const status = target.statuses.find((s) => s.kind === 'airborne');
     if (status?.kind === 'airborne') {
       if (status.remaining < seconds) {
@@ -2512,6 +2625,7 @@ export class World {
     const status = readiedOf(u);
     const ability = status && u.def.abilities[status.slot];
     if (ability?.kind === 'empower') return { slot: status!.slot, ability };
+    if (isWard(target)) return null;
     if (ability?.kind === 'rend' && !isStructure(target)) return { slot: status!.slot, ability };
     return null;
   }
@@ -2547,7 +2661,7 @@ export class World {
   /** Every living enemy but structures standing (by its center, like LoL's areas) within `radius` of the unit. */
   private enemiesAround(u: Unit, radius: number): Unit[] {
     return [...this.units.values()].filter(
-      (o) => o.team !== u.team && !isStructure(o) && this.isTargetable(o) && dist(u.pos, o.pos) <= radius,
+      (o) => o.team !== u.team && !ignoresAbilities(o) && this.isTargetable(o) && dist(u.pos, o.pos) <= radius,
     );
   }
 
@@ -2663,7 +2777,7 @@ export class World {
     const bonusAd = bonusAttackDamage(u);
     const damage = slice.empowered ? atRank(a.furyDamage, rank) + a.furyBonusAdRatio * bonusAd : atRank(a.damage, rank) + a.bonusAdRatio * bonusAd;
     for (const enemy of [...this.units.values()]) {
-      if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy) || slice.hitIds.includes(enemy.id)) continue;
+      if (enemy.team === u.team || ignoresAbilities(enemy) || !this.isTargetable(enemy) || slice.hitIds.includes(enemy.id)) continue;
       if (segmentCircleHit(from, u.pos, enemy.pos, u.def.radius + enemy.def.radius) === null) continue;
       const first = slice.hitIds.length === 0;
       slice.hitIds.push(enemy.id);
@@ -2751,6 +2865,7 @@ export class World {
   private leap(u: Unit, slot: AbilitySlot, a: LeapStrikeAbility, targetId: number | null): void {
     const goal = targetId === null ? undefined : this.units.get(targetId);
     if (!goal) return;
+    if (isWard(goal)) this.showWard(goal);
     u.facing = angleOf(sub(goal.pos, u.pos));
     u.dash = { from: { ...u.pos }, to: { ...goal.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: goal.id, speed: a.dashSpeed, slot } };
   }
@@ -2837,11 +2952,12 @@ export class World {
     this.events.push({ type: 'respawn', unitId: u.id });
   }
 
+  /** Who an attack-move or auto-attack goes for. Wards are only attacked when told to. */
   private nearestEnemy(u: Unit, point: Vec, maxEdgeDist: number, only?: (other: Unit) => boolean): Unit | null {
     let best: Unit | null = null;
     let bestDist = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || !this.isTargetable(other) || (only && !only(other))) continue;
+      if (other.team === u.team || isWard(other) || !this.isTargetable(other) || (only && !only(other))) continue;
       const d = dist(point, other.pos) - other.def.radius;
       if (d <= maxEdgeDist && d < bestDist) {
         best = other;
@@ -2926,7 +3042,7 @@ export class World {
     for (const u of this.units.values()) {
       if (u.team === p.team || !this.isTargetable(u) || p.hitIds.includes(u.id)) continue;
       // Skillshots fly past turrets; some only collide with champions.
-      if (isStructure(u) || (championsOnly && !isChampion(u))) continue;
+      if (ignoresAbilities(u) || (championsOnly && !isChampion(u))) continue;
       // LoL's hitboxes: plain circles on the ground, the same from every side. The missile's
       // width counts to the body's edge, but its range only to the body's center.
       if (p.travelled + dot(sub(u.pos, p.pos), p.dir) > p.range + 1e-6) continue;
@@ -2966,7 +3082,7 @@ export class World {
   }
 
   private stun(target: Unit, seconds: number): void {
-    if (!this.isAlive(target) || isStructure(target)) return;
+    if (!this.isAlive(target) || ignoresAbilities(target)) return;
     const current = target.statuses.find((s) => s.kind === 'stun');
     if (current) current.remaining = Math.max(current.remaining, seconds);
     else target.statuses.push({ kind: 'stun', remaining: seconds });
@@ -2990,8 +3106,9 @@ export class World {
   /** Resolves one attack or ability reaching its target: damage, passives, marks, then on-hit effects. False if it did nothing or was dodged. */
   private hit(target: Unit, sourceId: number, amount: number, source: HitBy, ctx: HitContext = {}): boolean {
     if (!this.isTargetable(target)) return false;
-    if (source !== 'attack' && isStructure(target)) return false;
+    if (source !== 'attack' && ignoresAbilities(target)) return false;
     const attacker = this.units.get(sourceId);
+    if (isWard(target)) return this.hitWard(target, attacker);
     const ability = attacker && source !== 'attack' ? attacker.def.abilities[source] : undefined;
     const appliesMark = ability?.kind === 'skillshot' ? ability.onHit?.mark : undefined;
     const drawsMinions = source === 'attack' || ability?.kind === 'deathMark' || ability?.kind === 'sweepingBlade' || ability?.kind === 'lastBreath' || ability?.kind === 'leapStrike' || ability?.kind === 'rend';
@@ -3050,6 +3167,17 @@ export class World {
     }
     this.grantPassiveStack(attacker);
     return true;
+  }
+
+  /** A champion's basic attack takes one health off a ward, and carries nothing else. */
+  private hitWard(ward: Unit, attacker: Unit | undefined): false {
+    if (!attacker || !isChampion(attacker)) return false;
+    ward.hp--;
+    this.events.push({ type: 'damage', targetId: ward.id, sourceId: attacker.id, amount: 1, source: 'attack', detonation: false, pos: { ...ward.pos } });
+    if (ward.hp > 0) return false;
+    ward.respawnIn = Infinity;
+    this.events.push({ type: 'death', unitId: ward.id, killerId: attacker.id, kind: 'ward', pos: { ...ward.pos }, bounty: ward.def.bounty ?? 0 });
+    return false;
   }
 
   /** Bonus damage on attacks against low-health targets, once per target per cooldown. */

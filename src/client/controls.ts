@@ -1,6 +1,6 @@
 import type { AbilitySlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import { AROUND_SELF, chargingOf, isChampion, isUntargetable, recastOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
+import { AROUND_SELF, chargingOf, isChampion, isHiddenFrom, isUntargetable, recastOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
 import type { Camera } from './camera';
 import { cursorCss, type CursorKind } from './cursors';
 import { actionFor, isAbility, isSummoner, type Action } from './keys';
@@ -250,6 +250,9 @@ export class Controls {
       case 'potion':
         this.send({ type: 'potion' });
         break;
+      case 'ward':
+        this.send({ type: 'ward', target: this.mouseWorld });
+        break;
       case 'cameraLock':
         this.camera.locked = !this.camera.locked;
         break;
@@ -340,7 +343,7 @@ export class Controls {
     const player = this.player;
     if (!player) return null;
     const enemies = [...this.view.units.values()].filter(
-      (u) => u.team !== player.team && this.view.isAlive(u) && !isUntargetable(u) && (!championsOnly || isChampion(u)),
+      (u) => u.team !== player.team && this.view.isAlive(u) && !isUntargetable(u) && !isHiddenFrom(u, player.team) && (!championsOnly || isChampion(u)),
     );
     return pickUnit(enemies, this.camera, this.mouse, this.drawnAt);
   }

@@ -1,7 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { t } from './i18n';
 import type { Vec } from '../sim/math';
-import { isChampion, isMinion, isStructure, shieldOf, type Unit } from '../sim/world';
+import { isChampion, isMinion, isStructure, isWard, shieldOf, type Unit } from '../sim/world';
 import { COLORS, FONT, hpColor, resourceColor } from './theme';
 
 /** Gap in screen pixels between the top of a unit's model and its health bar. */
@@ -20,6 +20,7 @@ export interface UnitBar {
 export function makeBar(unit: Unit, isPlayer: boolean, allied: boolean): UnitBar {
   if (isStructure(unit)) return new TurretBar(allied);
   if (isMinion(unit)) return new MinionBar(unit, allied);
+  if (isWard(unit)) return new WardBar(allied);
   return new ChampionBar(isPlayer);
 }
 
@@ -98,6 +99,29 @@ class MinionBar implements UnitBar {
     this.root.clear();
     this.root.rect(-bw / 2 - 1, by - 1, bw + 2, 7).fill({ color: 0x0b0b0b, alpha: 0.85 });
     this.root.rect(-bw / 2, by, (bw * unit.hp) / unit.stats.maxHp, 5).fill(hpColor(this.allied, false));
+  }
+}
+
+/** One block for each hit it can still take, over how long yours will stand. */
+class WardBar implements UnitBar {
+  readonly root = new Graphics();
+
+  constructor(private readonly allied: boolean) {}
+
+  update(unit: Unit, alive: boolean, head: Vec): void {
+    this.root.visible = alive;
+    if (!alive) return;
+    this.root.position.set(head.x, head.y);
+    const { maxHp } = unit.stats;
+    const block = 11;
+    const gap = 2;
+    const bw = maxHp * block + (maxHp - 1) * gap;
+    const by = -BAR_GAP_PX - 5;
+    const b = this.root.clear();
+    b.rect(-bw / 2 - 1, by - 1, bw + 2, this.allied ? 10 : 7).fill({ color: 0x0b0b0b, alpha: 0.85 });
+    for (let i = 0; i < unit.hp; i++) b.rect(-bw / 2 + i * (block + gap), by, block, 5).fill(hpColor(this.allied, false));
+    const life = unit.statuses.find((s) => s.kind === 'ward');
+    if (this.allied && life?.kind === 'ward') b.rect(-bw / 2, by + 6, (bw * life.remaining) / life.total, 2).fill(COLORS.gold);
   }
 }
 

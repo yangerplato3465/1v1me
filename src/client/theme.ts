@@ -41,9 +41,9 @@ export const teamLight = (team: Team): number => (team === 'blue' ? COLORS.blueL
 
 /**
  * How tall units are drawn, in world units: a champion without an entry in CHAMPION_HEIGHT, a
- * melee minion, a turret.
+ * melee minion, a turret, a ward.
  */
-export const MODEL_HEIGHT = { champion: 225, minion: 80, turret: 450 };
+export const MODEL_HEIGHT = { champion: 225, minion: 80, turret: 450, ward: 110 };
 
 /**
  * How tall each champion stands, so a range looks as long next to it as in LoL. Set by measuring
@@ -61,9 +61,9 @@ const CHAMPION_HEIGHT: Record<string, number> = {
 };
 
 /** Each model's height in units of its bodyRadius (how slim it is), as built in three/models.ts. */
-const HEIGHT_IN_RADII = { champion: 2.65, minion: 1.84, turret: 5.9 };
+const HEIGHT_IN_RADII = { champion: 2.65, minion: 1.84, turret: 5.9, ward: 5 };
 /** Hitbox radius of the reference unit of each kind (melee minion for minions). */
-const REFERENCE_RADIUS = { champion: 65, minion: 48, turret: 88.4 };
+const REFERENCE_RADIUS = { champion: 65, minion: 48, turret: 88.4, ward: 30 };
 
 /**
  * Visual body size. The drawn body is narrower than the hitbox (def.radius), as in LoL;

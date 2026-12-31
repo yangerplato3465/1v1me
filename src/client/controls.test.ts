@@ -215,13 +215,20 @@ describe('reassigned keys', () => {
   it('1 to 4 only pick the starting item until you own one', () => {
     const { me, settings, sent, key } = setup('quick');
     settings.keys = { ...DEFAULT_KEYS, Q: 'Digit2' };
-    key('keydown', 'Digit2');
-    key('keydown', 'Digit1');
+    for (const code of ['Digit2', 'Digit1', 'Digit4']) key('keydown', code);
     expect(sent).toEqual([]);
     me.item = 'dorans-blade';
-    key('keydown', 'Digit2');
-    key('keydown', 'Digit1');
-    expect(sent.map((c) => c.type)).toEqual(['cast', 'potion']);
+    for (const code of ['Digit2', 'Digit1', 'Digit4']) key('keydown', code);
+    expect(sent.map((c) => c.type)).toEqual(['cast', 'potion', 'ward']);
+  });
+
+  it('a ward goes where the cursor is, on whatever key it is given', () => {
+    const { me, settings, controls, sent, key } = setup('normal');
+    me.item = 'dorans-blade';
+    settings.keys = { ...DEFAULT_KEYS, ward: 'KeyG' };
+    key('keydown', 'Digit4');
+    key('keydown', 'KeyG');
+    expect(sent).toEqual([{ type: 'ward', target: controls.mouseWorld }]);
   });
 });
 

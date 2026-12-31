@@ -10,7 +10,7 @@ describe('key bindings', () => {
       expect(canBind(DEFAULT_KEYS[a])).toBe(true);
       expect(actionFor(DEFAULT_KEYS, DEFAULT_KEYS[a])).toBe(a);
     }
-    expect(ACTIONS.map((a) => keyLabel(DEFAULT_KEYS[a]))).toEqual(['Q', 'W', 'E', 'R', 'D', 'F', '1', 'A', 'S', '`', 'Space', 'Y', 'Tab']);
+    expect(ACTIONS.map((a) => keyLabel(DEFAULT_KEYS[a]))).toEqual(['Q', 'W', 'E', 'R', 'D', 'F', '1', '4', 'A', 'S', '`', 'Space', 'Y', 'Tab']);
   });
 
   it('swap when the key is taken, so nothing is left without one', () => {
@@ -36,6 +36,12 @@ describe('key bindings', () => {
     const mine = { ...DEFAULT_KEYS, Q: 'KeyT' };
     expect(parseKeys(JSON.parse(JSON.stringify(mine)))).toEqual(mine);
     for (const bad of [undefined, null, 'KeyQ', {}, { ...mine, Q: 'KeyW' }, { ...mine, Q: 'Escape' }, { ...mine, Q: 7 }]) expect(parseKeys(bad)).toEqual(DEFAULT_KEYS);
+  });
+
+  it('saved before an action existed keep everything, and give it its key or a free one', () => {
+    const { ward: _, ...old } = { ...DEFAULT_KEYS, Q: 'KeyT' };
+    expect(parseKeys(old)).toEqual({ ...DEFAULT_KEYS, Q: 'KeyT' });
+    expect(parseKeys({ ...old, stop: 'Digit4', D: 'Digit2' })).toEqual({ ...DEFAULT_KEYS, Q: 'KeyT', stop: 'Digit4', D: 'Digit2', ward: 'Digit3' });
   });
 });
 

@@ -68,6 +68,31 @@ function harness(latency: (tick: number) => number, champ?: string, lane = false
 }
 
 describe('Predictor', () => {
+  it.each([
+    ['veiledfist', 'W'],
+    ['emberwarden', 'Q'],
+  ] as const)('ward hops at once through 6 ticks of latency: %s', (champ, slot) => {
+    const h = harness(() => 6, champ);
+    h.run(60);
+    const from = h.predicted();
+    const spot = { x: from.x + 500, y: from.y - 100 };
+    h.issue({ type: 'ward', target: spot });
+    h.run(2);
+    // Placed here before the server has heard of it, and leapt to all the same.
+    expect(h.predictor.wards().map((w) => w.pos)).toEqual([spot]);
+    expect(h.server.world.units.size).toBe(2);
+    h.corrections.length = 0;
+    h.issue({ type: 'cast', slot, target: spot });
+    h.run(3);
+    expect(dist(h.predicted(), from)).toBeGreaterThan(60);
+    expect(dist(h.authoritative(), from)).toBe(0);
+    h.run(40);
+    expect(h.predictor.wards()).toEqual([]); // the server's own is there now
+    expect(dist(h.predicted(), spot)).toBeLessThan(1);
+    expect(dist(h.authoritative(), spot)).toBeLessThan(1);
+    expect(Math.max(...h.corrections)).toBeLessThan(1);
+  });
+
   it('moves your champion on the very next frame, before the server hears about it', () => {
     const h = harness(() => 4);
     h.run(TICK_RATE);

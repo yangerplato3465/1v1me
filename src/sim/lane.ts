@@ -11,7 +11,7 @@ import {
   type ChampionDef,
 } from './defs';
 import { dist, type Vec } from './math';
-import { isChampion, isMinion, isStructure, kindOf, type CallForHelp, type Team, type Unit, type World } from './world';
+import { isChampion, isMinion, isStructure, isWard, kindOf, type CallForHelp, type Team, type Unit, type World } from './world';
 
 /** LoL minions and turrets re-check their targets about this often (between attack windups). */
 const THINK_SECONDS = 0.25;
@@ -168,7 +168,7 @@ export class Lane {
   }
 
   private minionCanTarget(u: Unit, target: Unit): boolean {
-    if (target.team === u.team || !this.world.isTargetable(target)) return false;
+    if (target.team === u.team || isWard(target) || !this.world.isTargetable(target)) return false;
     return dist(u.pos, target.pos) - target.def.radius <= MINION_ACQUISITION_RANGE;
   }
 
@@ -236,7 +236,7 @@ export class Lane {
   }
 
   private turretCanTarget(t: Unit, target: Unit): boolean {
-    return target.team !== t.team && !isStructure(target) && this.world.isTargetable(target) && this.world.inAttackRange(t, target);
+    return target.team !== t.team && !isStructure(target) && !isWard(target) && this.world.isTargetable(target) && this.world.inAttackRange(t, target);
   }
 
   /** The most recent enemy champion in range that hurt an allied champion near the turret. */

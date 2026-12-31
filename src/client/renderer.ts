@@ -32,8 +32,12 @@ import {
   isStunned,
   recastOf,
   potionOf, riteOf,
+  isHiddenFrom,
   isMinion,
   isStructure,
+  isWard,
+  ignoresAbilities,
+  leapGoal,
   shieldOf,
   stormStacks,
   type GameView,
@@ -52,6 +56,7 @@ import { buildMap, type MapScene } from './three/map';
 import { ARCANE_COLOR, FLUX_GOLD, MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
 import { ChampionModel, MinionModel, championLook, shadowLook, type UnitModel } from './three/models';
 import { TURRET_FILE, TurretModel } from './three/turretModel';
+import { WardModel } from './three/wardModel';
 import { GLTF_CHAMPIONS, GltfChampionModel, loadModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
 import type { BrawlState } from './three/brawl';
@@ -440,6 +445,11 @@ export class Renderer {
         if (u) this.slashes.push({ pos: { ...u.pos }, radius: u.def.radius + 30, color: COLORS.hpAlly, age: 0 });
         break;
       }
+      case 'wardPlaced': {
+        const u = this.world.units.get(ev.unitId);
+        if (u) this.slashes.push({ pos: { ...ev.pos }, radius: 70, color: teamLight(u.team), age: 0 });
+        break;
+      }
       case 'levelUp': {
         const u = this.world.units.get(ev.unitId);
         if (!u) break;
@@ -502,7 +512,7 @@ export class Renderer {
     const target = { x: this.camera.x, y: this.camera.y };
     this.sun.target.position.set(target.x, 0, target.y);
     this.sun.position.set(target.x - 700, 2600, target.y - 1500);
-    this.map.update(dt, [...this.world.units.values()].filter((u) => !isStructure(u) && this.world.isAlive(u)).map((u) => ({ id: u.id, pos: renderPos(u) })));
+    this.map.update(dt, [...this.world.units.values()].filter((u) => !ignoresAbilities(u) && this.world.isAlive(u)).map((u) => ({ id: u.id, pos: renderPos(u) })));
 
     this.drawGroundFx(renderPos, projectilePos, shadowPos, dt);
     this.drawUnits(renderPos, dt);
@@ -656,10 +666,8 @@ export class Renderer {
         drawLane(g, pp, dir, aimed.range, aimed.width, color, 0.22, 0.9);
       } else if (aimed?.kind === 'safeguard') {
         g.ring(pp, aimed.range, 5, color, 0.6);
-        const ally = [...this.world.units.values()]
-          .filter((u) => u.team === player.team && u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range)
-          .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
-        if (ally && dist(mouse, ally.pos) <= 250 + ally.def.radius) {
+        const ally = leapGoal(this.world, player, aimed, mouse);
+        if (ally) {
           const ap = renderPos(ally);
           g.line(pp, ap, 6, color, 0.6).ring(ap, ally.def.radius + 12, 8, color, 0.9);
         } else {
@@ -748,10 +756,8 @@ export class Renderer {
         drawLane(g, pp, dir, aimed.dashDistance, player.def.radius * 2, hasFury(player) && recastOf(player, slot!) ? FURY_COLOR : color, 0.22, 0.9);
       } else if (aimed?.kind === 'leapStrike') {
         g.ring(pp, aimed.range, 5, color, 0.6);
-        const target = [...this.world.units.values()]
-          .filter((u) => u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range)
-          .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
-        if (target && dist(mouse, target.pos) <= 250 + target.def.radius) {
+        const target = leapGoal(this.world, player, aimed, mouse);
+        if (target) {
           const tp = renderPos(target);
           g.line(pp, tp, 6, color, 0.6).ring(tp, target.def.radius + 12, 8, color, 0.9);
         }
@@ -876,6 +882,8 @@ export class Renderer {
           ? new TurretModel(u.def, u.team)
           : isMinion(u)
             ? new MinionModel(u.def, u.team)
+            : isWard(u)
+              ? new WardModel(u.def, u.team, u.team === myTeam)
             : GLTF_CHAMPIONS[u.def.id]
               ? new GltfChampionModel(GLTF_CHAMPIONS[u.def.id], u.def, championLook(u.team))
               : new ChampionModel(u.def, championLook(u.team));
@@ -887,7 +895,7 @@ export class Renderer {
         this.bars.addChild(bar.root);
       }
       const p = renderPos(u);
-      const alive = this.world.isAlive(u);
+      const alive = this.world.isAlive(u) && !isHiddenFrom(u, myTeam);
       model.hovered = this.controls.hoverId === u.id;
       model.ult = gales.pose(u.id)?.k ?? null;
       model.root.rotation.x = model.root.rotation.z = 0;
@@ -1111,7 +1119,7 @@ export class Renderer {
       const ahead = add(at, scale(dir, reach));
       let best: { u: Unit; along: number } | null = null;
       for (const u of this.world.units.values()) {
-        if (u.team === p.team || isStructure(u) || !this.world.isAlive(u) || (championsOnly && !isChampion(u))) continue;
+        if (u.team === p.team || ignoresAbilities(u) || !this.world.isAlive(u) || (championsOnly && !isChampion(u))) continue;
         const c = renderPos(u);
         if ((c.x - at.x) * dir.x + (c.y - at.y) * dir.y > left) continue; // past its range, as in the sim
         const hitAt = segmentCircleHit(at, ahead, c, u.def.radius + p.width / 2 + 12);

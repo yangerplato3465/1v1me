@@ -1,7 +1,7 @@
 import { BOT_SUMMONERS, PracticeBot } from '../sim/bot';
 import { FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 import { Lane } from '../sim/lane';
-import { World, type Team } from '../sim/world';
+import { World, isHiddenFrom, type Team } from '../sim/world';
 import { ChampSelect, type SelectTiming } from './champSelect';
 import { parseCommandMessage, parsePick, toUnitSnapshot, type SelectState, type Snapshot, type Welcome } from './protocol';
 
@@ -186,12 +186,14 @@ export class Authority {
     };
   }
 
-  /** Adds the seat's private part (acks and its own order) to a shared snapshot. */
+  /** What this seat may know: the shared snapshot without the enemy's hidden wards, plus its private part (acks and its own order). */
   snapshotFor(seatId: string, shared: Snapshot): Snapshot {
     const seat = this.seats.get(seatId);
     const unit = seat && this.world.units.get(seat.unitId);
     if (!seat || !unit) return shared;
     const { order, postponed, autoAttack, holdPosition } = unit;
-    return { ...shared, you: { ack: seat.lastSeq, ackTick: seat.lastSeqTick, order, postponed, autoAttack, holdPosition } };
+    const hidden = new Set([...this.world.units.values()].filter((u) => isHiddenFrom(u, seat.team)).map((u) => u.id));
+    const units = hidden.size ? shared.units.filter((u) => !hidden.has(u.id)) : shared.units;
+    return { ...shared, units, you: { ack: seat.lastSeq, ackTick: seat.lastSeqTick, order, postponed, autoAttack, holdPosition } };
   }
 }

@@ -40,6 +40,7 @@ const PREDICTED_EVENTS = new Set<SimEvent['type']>([
   'lastBreath',
   'beam',
   'potion',
+  'wardPlaced',
 ]);
 
 interface Frame {
@@ -351,9 +352,15 @@ export class OnlineSession implements Session, Lobby {
     this.view.projectiles = [...this.serverProjectiles.filter((p) => !hideOwn(p)), ...this.cosmetic.list];
   }
 
-  /** Swaps the predicted champion into the view, so the HUD shows instant cooldowns and windups too. */
+  /**
+   * Swaps the predicted champion into the view, so the HUD shows instant cooldowns and windups
+   * too, and adds a ward placed a moment ago.
+   */
   private showPrediction(): void {
     const predicted = this.predict ? this.predictor?.unit() : null;
     if (predicted) this.view.units.set(this.playerId, predicted);
+    if (!this.predict) return;
+    for (const id of this.view.units.keys()) if (id < 0) this.view.units.delete(id);
+    for (const ward of this.predictor?.wards() ?? []) this.view.units.set(ward.id, ward);
   }
 }

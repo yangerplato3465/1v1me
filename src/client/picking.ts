@@ -16,6 +16,7 @@ const CLICK_ZONES: Record<string, ClickZone> = {
   'minion-caster': { radius: 115, height: 75 },
   'minion-siege': { radius: 140, height: 95 },
   'turret-outer': { radius: 130, height: 200 },
+  ward: { radius: 70, height: 100 },
   wayfinder: { radius: 115, height: 170 },
   exiledblade: { radius: 120, height: 180 },
   ascendant: { radius: 120, height: 303 },

@@ -105,6 +105,11 @@ export class Predictor {
     return this.world?.shadows ?? [];
   }
 
+  /** Wards you have just placed that the server hasn't sent back yet. */
+  wards(): Unit[] {
+    return this.world ? [...this.world.units.values()].filter((u) => u.id < 0) : [];
+  }
+
   update(dt: number): void {
     const decay = Math.exp(-CORRECTION_DECAY * dt);
     this.correction = scale(this.correction, decay);

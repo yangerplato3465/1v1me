@@ -35,6 +35,7 @@ These are the default keys. Settings → **Hotkeys** changes them: click a key, 
 | Q W E R | Cast, per your cast mode (see Settings). Right-click while aiming cancels |
 | D F | Summoner spells (Flash and Ignite by default; pick them in champion select). They cast at the cursor at once; Ignite and Exhaust go on the enemy champion under or nearest the cursor |
 | 1, or click the potion | Drink a Health Potion (see [Health Potions](#health-potions)) |
+| 4 | Place a ward at the cursor (see [Wards](#wards)) |
 | Tab (hold) | Scoreboard: how to win, both champions' CS, kills, level, summoner spells, item and potions left |
 | S | Stop, and pause auto-attack until your next order |
 | Ctrl/Alt + Q W E R, or click **+** | Spend a skill point on that ability. Browsers keep Ctrl+W for closing the tab, so Alt works too; in full screen (Chrome/Edge) Ctrl+W reaches the game |
@@ -381,6 +382,25 @@ Every champion starts with **two** (`POTION` in `src/sim/defs.ts`), with LoL's n
 - Dying ends it. There is no shop, so two is all you get. The practice bot has two as well, and drinks below 65% health.
 - The slot right of the summoner spells shows how many are left, and the seconds still to heal while one runs.
 
+## Wards
+
+LoL's Stealth Ward trinket (`WARDING` and `WARD` in `src/sim/defs.ts`; numbers from its wiki, patch 26.03).
+There is no fog of war, so for now wards are for leaping to and don't show you anything:
+
+- **Two charges**, 2 s apart. A charge comes back every 210 s at level 1, down to 90 s at 18, and a ward stands
+  90 s, up to 120 s; both go by the two champions' average level. The wiki doesn't say how many LoL starts you with; here it is both.
+- It goes to the cursor, up to **625** away; aimed further, it goes as far that way as it reaches (LoL's "clamp
+  cast target" option). It is kept on walkable ground, and off turrets.
+- It isn't an order: it works while walking, attacking, casting or mid-dash, but not while stunned or airborne.
+- **Ward hop**: Veiled Fist's W and Ember Warden's Q go to a ward near the cursor and land right on it. Pressing 4
+  and then the leap at once works wherever the cursor is, even far off or over the trees. With the cursor right on one of your wards that is
+  too far away, they walk up to it first.
+- **The enemy sees it for 2 s** after it is placed, and again for 2 s when someone leaps to it. The rest of the time
+  the server doesn't even send it to them. Yours turn see-through while hidden. With no sweeper or control ward, that is their only chance at it.
+- It takes three basic attacks from a champion, whatever their damage, and pays 10 gold. Abilities pass it by,
+  and minions, turrets, attack-moves and auto-attack ignore it. The practice bot neither places nor attacks any.
+- The slot after the potion shows the charges, or the seconds until the next.
+
 ## Armor and magic resist
 
 League's rules and live values (patch 26.24); sources are in `reports/Armor and magic resist.md`.
@@ -537,7 +557,7 @@ A melee fighter whose kit mirrors **Lee Sin's** (rank-1 numbers from LoL's live 
 |---|---|---|
 | Passive | Momentum | After any ability (or second part), his next 2 attacks within 3 s get +40% attack speed and restore 20 then 10 energy (30/15 from level 7, 40/20 from 13) |
 | Q | Echo Strike | 1200 range, 1800 speed, 120 wide: 60 (+90% bonus AD) to the first enemy hit (minions block it), marking it for 3 s. **Again:** dash to the mark (within 1250, at 1350 + move speed) for the same damage, up to double against a target missing all its health. 50 + 25 energy; the 10 s cooldown starts with the throw |
-| W | Guardian Leap | Dash up to 700 to an allied minion (or champion) under the cursor, or with none there, stay put: a 60 shield for 2 s. **Again** within 3 s: 10% omnivamp (heals for a share of all damage dealt) for 4 s. 50 + 25 energy, 8 s cooldown |
+| W | Guardian Leap | Dash up to 700 to an allied minion, [ward](#wards) or champion under the cursor, or with none there, stay put: a 60 shield for 2 s. **Again** within 3 s: 10% omnivamp (heals for a share of all damage dealt) for 4 s. 50 + 25 energy, 8 s cooldown |
 | E | Thunder Stomp | After 0.25 s, 35 (+90% AD) to every enemy within 450, marking them for 4 s. **Again** within 3 s (if it hit): marked enemies within 575 are slowed 35%, fading to nothing over 4 s. 50 + 25 energy, 8 s cooldown |
 | R | Serpent Kick | An enemy champion within 375 is rooted for the 0.25 s wind-up, then takes 150 (+200% bonus AD) and flies 800 away over 0.8 s, airborne for 1 s. Enemies it crashes into (within 160) take the same damage and are knocked up for 1 s. 110 s cooldown; no cooldown if the target got away during the wind-up |
 
@@ -588,7 +608,7 @@ and wiki, patch 26.24; see `reports/Jax stats and ability scaling.md`). Jax's 68
 | Key | Ability | What it does |
 |---|---|---|
 | Passive | Rising Tempo | Each attack: +5% attack speed (12.5% from level 16) for 2.5 s, up to 8 stacks, which then fall off one every 0.25 s |
-| Q | Brazier Leap | Leap to any minion or champion within 700, friend or enemy. An enemy takes 65 (+100% bonus AD), and he goes on attacking a champion. W, E and R work in mid-air. 50 mana, 8 s cooldown |
+| Q | Brazier Leap | Leap to any minion, [ward](#wards) or champion within 700, friend or enemy. An enemy takes 65 (+100% bonus AD), and he goes on attacking a champion. W, E and R work in mid-air. 50 mana, 8 s cooldown |
 | W | Kindled Strike | His next attack or Brazier Leap within 10 s deals 50 (+60% AP) more magic damage (half to structures). The attack comes at once, reaches 50 further and can't be cancelled. 30 mana, 7 s cooldown, from the hit |
 | E | Ashen Guard | For 2 s he dodges every basic attack (not turrets') and takes 25% less from champions' area abilities. Then, or **pressed again** after 1 s, everyone within 375 takes 40 (+70% AP, +4% of their max health) and is stunned 1 s; each attack dodged adds 20%, up to double. 50 mana, 17 s cooldown, from the strike |
 | R | Everburning | Passive: every third attack in a row deals 75 (+60% AP) more magic damage. Active: after 0.25 s, 100 (+100% AP) within 375. If it hits a champion he gains 45 (+40% bonus AD) armor and 60% of that as magic resist for 8 s, and meanwhile every second attack hits harder. 100 mana, 110 s cooldown |

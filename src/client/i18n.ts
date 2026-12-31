@@ -75,7 +75,7 @@ export interface Messages {
     skillPoints: (n: number) => string;
     shieldReady: string; armor: string; magicResist: string;
     info: (fps: number, hz: number, locked: boolean) => string;
-    you: string; enemy: string; potion: string;
+    you: string; enemy: string; potion: string; ward: string;
   };
   /** The scoreboard shown while Tab is held. */
   score: { title: string; champion: string; level: string; spells: string; items: string; kd: string; goal: (cs: number) => string };
@@ -153,7 +153,7 @@ const en: Messages = {
     cantUse: 'That key can\'t be used. Press another one, or Escape to cancel.',
     swapped: (action, key) => `That key was in use, so they swapped: ${action} is now on ${key}.`,
     actions: {
-      Q: 'Ability Q', W: 'Ability W', E: 'Ability E', R: 'Ability R', D: 'Summoner spell D', F: 'Summoner spell F', potion: 'Potion',
+      Q: 'Ability Q', W: 'Ability W', E: 'Ability E', R: 'Ability R', D: 'Summoner spell D', F: 'Summoner spell F', potion: 'Potion', ward: 'Place ward',
       attackMove: 'Attack move', stop: 'Stop', championsOnly: 'Champions only (hold)', follow: 'Follow champion (hold)', cameraLock: 'Lock camera', scoreboard: 'Scoreboard (hold)',
     },
   },
@@ -174,7 +174,7 @@ const en: Messages = {
     skillPoints: (n) => `${n} skill point${n > 1 ? 's' : ''} to spend`,
     shieldReady: 'shield ready', armor: 'Armor', magicResist: 'Magic resist',
     info: (fps, hz, locked) => `${fps} fps · sim ${hz} Hz · camera ${locked ? 'locked' : 'free'}`,
-    you: 'You', enemy: 'Enemy', potion: 'Potion',
+    you: 'You', enemy: 'Enemy', potion: 'Potion', ward: 'Ward',
   },
   score: { title: 'Scoreboard', champion: 'Champion', level: 'Level', spells: 'Spells', items: 'Items', kd: 'Kills / Deaths', goal: (cs) => `Win: first blood · first turret · first to ${cs} CS` },
   floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel', stunned: 'STUNNED', dodged: 'dodged' },
@@ -263,7 +263,7 @@ const zhTW: Messages = {
     cantUse: '這個按鍵不能使用。請按其他按鍵，或按 Esc 取消。',
     swapped: (action, key) => `該按鍵已被使用，因此互換：${action}現在是 ${key}。`,
     actions: {
-      Q: '技能 Q', W: '技能 W', E: '技能 E', R: '技能 R', D: '召喚師技能 D', F: '召喚師技能 F', potion: '藥水',
+      Q: '技能 Q', W: '技能 W', E: '技能 E', R: '技能 R', D: '召喚師技能 D', F: '召喚師技能 F', potion: '藥水', ward: '放置守衛',
       attackMove: '攻擊移動', stop: '停止', championsOnly: '只鎖定英雄（按住）', follow: '跟隨英雄（按住）', cameraLock: '鎖定鏡頭', scoreboard: '計分板（按住）',
     },
   },
@@ -284,7 +284,7 @@ const zhTW: Messages = {
     skillPoints: (n) => `${n} 點技能點可用`,
     shieldReady: '護盾就緒', armor: '物理防禦', magicResist: '魔法防禦',
     info: (fps, hz, locked) => `${fps} fps · 模擬 ${hz} Hz · 鏡頭${locked ? '鎖定' : '自由'}`,
-    you: '你', enemy: '敵人', potion: '藥水',
+    you: '你', enemy: '敵人', potion: '藥水', ward: '守衛',
   },
   score: { title: '計分板', champion: '英雄', level: '等級', spells: '技能', items: '裝備', kd: '擊殺 / 死亡', goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀` },
   floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消', stunned: '暈眩', dodged: '閃避' },
@@ -380,7 +380,7 @@ const ja: Messages = {
     cantUse: 'そのキーは使えません。別のキーを押すか、Esc でキャンセルしてください。',
     swapped: (action, key) => `使用中のキーだったため入れ替えました：${action} は ${key} になりました。`,
     actions: {
-      Q: 'スキル Q', W: 'スキル W', E: 'スキル E', R: 'スキル R', D: 'サモナースペル D', F: 'サモナースペル F', potion: 'ポーション',
+      Q: 'スキル Q', W: 'スキル W', E: 'スキル E', R: 'スキル R', D: 'サモナースペル D', F: 'サモナースペル F', potion: 'ポーション', ward: 'ワードを置く',
       attackMove: 'アタックムーブ', stop: '停止', championsOnly: 'チャンピオンのみ（長押し）', follow: 'チャンピオン追従（長押し）', cameraLock: 'カメラロック', scoreboard: 'スコアボード（長押し）',
     },
   },
@@ -401,7 +401,7 @@ const ja: Messages = {
     skillPoints: (n) => `スキルポイント ${n}`,
     shieldReady: 'シールド準備完了', armor: '物理防御', magicResist: '魔法防御',
     info: (fps, hz, locked) => `${fps} fps · シム ${hz} Hz · カメラ${locked ? 'ロック' : 'フリー'}`,
-    you: 'あなた', enemy: '敵', potion: 'ポーション',
+    you: 'あなた', enemy: '敵', potion: 'ポーション', ward: 'ワード',
   },
   score: { title: 'スコアボード', champion: 'チャンピオン', level: 'レベル', spells: 'スペル', items: 'アイテム', kd: 'キル / デス', goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS` },
   floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル', stunned: 'スタン', dodged: '回避' },
@@ -497,7 +497,7 @@ const ko: Messages = {
     cantUse: '사용할 수 없는 키입니다. 다른 키를 누르거나 Esc로 취소하세요.',
     swapped: (action, key) => `이미 쓰던 키라서 서로 바꿨습니다: ${action} 키가 이제 ${key}입니다.`,
     actions: {
-      Q: '스킬 Q', W: '스킬 W', E: '스킬 E', R: '스킬 R', D: '소환사 주문 D', F: '소환사 주문 F', potion: '물약',
+      Q: '스킬 Q', W: '스킬 W', E: '스킬 E', R: '스킬 R', D: '소환사 주문 D', F: '소환사 주문 F', potion: '물약', ward: '와드 설치',
       attackMove: '공격 이동', stop: '정지', championsOnly: '챔피언만 (누르고 있기)', follow: '챔피언 따라가기 (누르고 있기)', cameraLock: '카메라 고정', scoreboard: '점수판 (누르고 있기)',
     },
   },
@@ -518,7 +518,7 @@ const ko: Messages = {
     skillPoints: (n) => `스킬 포인트 ${n}`,
     shieldReady: '보호막 준비', armor: '방어력', magicResist: '마법 저항력',
     info: (fps, hz, locked) => `${fps} fps · 시뮬 ${hz} Hz · 카메라 ${locked ? '고정' : '자유'}`,
-    you: '나', enemy: '적', potion: '물약',
+    you: '나', enemy: '적', potion: '물약', ward: '와드',
   },
   score: { title: '점수판', champion: '챔피언', level: '레벨', spells: '주문', items: '아이템', kd: '킬 / 데스', goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}` },
   floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소', stunned: '기절', dodged: '회피' },

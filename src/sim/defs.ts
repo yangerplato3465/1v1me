@@ -770,8 +770,8 @@ export type PassiveDef =
   | AttackStacksPassive
   | FuryPassive;
 
-/** Champions are played; minions and turrets are run by the lane (see lane.ts). */
-export type UnitKind = 'champion' | 'minion' | 'turret';
+/** Champions are played; minions and turrets are run by the lane (see lane.ts); champions place wards. */
+export type UnitKind = 'champion' | 'minion' | 'turret' | 'ward';
 
 /** Rules only turrets have. */
 export interface TurretRules {
@@ -899,6 +899,26 @@ export const STARTER_ITEMS: readonly StarterItem[] = [
  * Every champion starts with two; there is no shop to buy more from.
  */
 export const POTION = { heal: 120, duration: 15, ticks: 30, cooldown: 1, startWith: 2 };
+
+/**
+ * LoL's Stealth Ward trinket (wiki, patch 26.03 numbers). Two charges can never have more than
+ * LoL's limit of three wards standing, so there is no rule for a fourth.
+ */
+export const WARDING = {
+  range: 625,
+  charges: 2,
+  /** Seconds to get a charge back, and that a ward stands, from level 1 to 18 on both champions' average level. */
+  recharge: [210, 90],
+  duration: [90, 120],
+  /** Seconds between two placements. */
+  cooldown: 2,
+  /** Seconds the enemy sees it: once placed, and again each time someone leaps to it. */
+  seen: 2,
+} as const;
+
+/** What `range` (level 1 to 18) comes to at this average level. */
+export const atAverageLevel = ([first, last]: readonly [number, number], level: number): number =>
+  first + ((last - first) * (level - 1)) / (MAX_LEVEL - 1);
 
 export const ITEMS: Record<string, StarterItem> = Object.fromEntries(STARTER_ITEMS.map((i) => [i.id, i]));
 
@@ -1790,12 +1810,36 @@ export const CHAMPIONS: Record<string, ChampionDef> = {
 };
 
 /** Every unit definition by id, for rebuilding units from snapshots. */
+/** A ward: each basic attack from a champion takes one of its three health, and nothing else hurts it. */
+export const WARD: ChampionDef = {
+  id: 'ward',
+  name: 'Ward',
+  kind: 'ward',
+  radius: 30,
+  moveSpeed: 0,
+  turnRate: 0,
+  maxHp: 3,
+  maxMana: 0,
+  hpRegen: 0,
+  manaRegen: 0,
+  attackRange: 0,
+  attackSpeed: 1,
+  windupPct: 0,
+  attackDamage: 0,
+  armor: 0,
+  magicResist: 0,
+  attackProjectileSpeed: 0,
+  bounty: 10,
+  abilities: {},
+};
+
 export const UNIT_DEFS: Record<string, ChampionDef> = {
   ...CHAMPIONS,
   [MELEE_MINION.id]: MELEE_MINION,
   [CASTER_MINION.id]: CASTER_MINION,
   [SIEGE_MINION.id]: SIEGE_MINION,
   [OUTER_TURRET.id]: OUTER_TURRET,
+  [WARD.id]: WARD,
 };
 
 /** Champions offered in champion select. */

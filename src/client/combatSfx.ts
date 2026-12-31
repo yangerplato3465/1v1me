@@ -173,6 +173,7 @@ export const CHAMPION_SOUNDS: Record<string, { attack: Cue; abilities: Record<Ab
 
 /** An attack slipping past Ashen Guard. */
 const DODGE: Cue = { sound: 'evade', volume: 0.6, rate: 1.2 };
+const WARD_PLACED: Cue = { sound: 'equip', volume: 0.6, rate: 0.8 };
 
 /** Sounds to play, and where they come from. */
 export interface Heard {
@@ -219,6 +220,8 @@ export function heardIn(ev: SimEvent, units: ReadonlyMap<number, Unit>): Heard |
     }
     case 'dodged':
       return { cues: [DODGE], pos: ev.pos };
+    case 'wardPlaced':
+      return { cues: [WARD_PLACED], pos: ev.pos };
     default:
       return null;
   }
