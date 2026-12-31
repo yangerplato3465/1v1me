@@ -1,5 +1,7 @@
 import { ABILITY_SLOTS, DEFAULT_SUMMONERS, ITEMS, START_LEVEL, START_LEVELS, SUMMONER_IDS, SUMMONER_SLOTS, UNIT_DEFS, type AbilitySlot, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
+import type { LastSeen } from '../sim/knowledge';
 import type { Vec } from '../sim/math';
+import type { Sight } from '../sim/sight';
 import { unitStats, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 
 // Messages shared by the Colyseus server and the browser client. The server is
@@ -150,6 +152,10 @@ export interface Snapshot {
   shadows: Shadow[];
   walls: WindWall[];
   zones: Zone[];
+  /** Ground your abilities light up. */
+  sights: Sight[];
+  /** Enemy champions you can't see right now, as they were when last seen. */
+  missing?: LastSeen[];
   /** Events that happened during this tick. */
   events: SimEvent[];
   you?: OwnState;

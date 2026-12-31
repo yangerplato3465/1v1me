@@ -5,6 +5,7 @@ import type { Team, Unit } from '../../sim/world';
 import { modelHeight, teamColor, teamLight } from '../theme';
 import { loadModel } from './gltfChampion';
 import { ModelBase } from './models';
+import { underFog } from './sightFog';
 
 /** Made in art/turret.blend (tools/blender/turret.py). Metres, Y up. */
 export const TURRET_FILE = 'turret.glb';
@@ -58,7 +59,7 @@ export class TurretModel extends ModelBase {
       const glow = from.name === 'Glow';
       let material = owned.get(from.name);
       if (!material) {
-        material = from.clone();
+        material = underFog(from.clone());
         if (from.name === 'Team') material.color.setHex(teamColor(team));
         if (glow) {
           material.color.setHex(teamColor(team)).lerp(new Color(teamLight(team)), 0.3);

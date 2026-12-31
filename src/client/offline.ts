@@ -1,6 +1,7 @@
 import { t } from './i18n';
 import { BOT_SUMMONERS, PracticeBot } from '../sim/bot';
 import { DEFAULT_SUMMONERS, FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { Knowledge, type LastSeen } from '../sim/knowledge';
 import { Lane } from '../sim/lane';
 import { dist, lerpVec, type Vec } from '../sim/math';
 import { World, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit } from '../sim/world';
@@ -14,9 +15,11 @@ const SNAP_DISTANCE = 200;
 
 /** Runs the sim in the browser against the practice bot. No server needed. */
 export class OfflineSession implements Session {
-  readonly view: World;
+  /** What your side sees of the match. */
+  readonly view: Knowledge;
   readonly playerId: number;
   readonly tickRate = TICK_RATE;
+  private readonly world: World;
   private readonly bot: PracticeBot;
   private readonly lane: Lane;
   private readonly prev = new Map<number, Vec>();
@@ -27,14 +30,15 @@ export class OfflineSession implements Session {
     this.lane = new Lane(world);
     const player = world.addUnit(champ, 'blue', FOUNTAINS.blue, { level: START_LEVEL, summoners });
     const enemy = world.addUnit(opponent, 'red', FOUNTAINS.red, { level: START_LEVEL, summoners: BOT_SUMMONERS });
-    this.view = world;
+    this.world = world;
+    this.view = new Knowledge(world, player.team);
     this.playerId = player.id;
     enemy.autoAttack = true;
     this.bot = new PracticeBot(world, enemy.id, player.id);
   }
 
   send(cmd: PlayerCommand): void {
-    this.view.issue({ ...cmd, unitId: this.playerId });
+    this.world.issue({ ...cmd, unitId: this.playerId });
   }
 
   update(dt: number): SimEvent[] {
@@ -42,12 +46,13 @@ export class OfflineSession implements Session {
     const events: SimEvent[] = [];
     this.acc += dt;
     while (this.acc >= STEP) {
-      for (const u of this.view.units.values()) this.prev.set(u.id, { ...u.pos });
-      for (const id of this.prev.keys()) if (!this.view.units.has(id)) this.prev.delete(id);
+      for (const u of this.world.units.values()) this.prev.set(u.id, { ...u.pos });
+      for (const id of this.prev.keys()) if (!this.world.units.has(id)) this.prev.delete(id);
       this.lane.update(STEP);
       this.bot.update(STEP);
-      this.view.step(STEP);
-      events.push(...this.view.drainEvents());
+      this.world.step(STEP);
+      this.view.update();
+      events.push(...this.view.events(this.world.drainEvents()));
       this.acc -= STEP;
     }
     return events;
@@ -64,6 +69,10 @@ export class OfflineSession implements Session {
 
   shadowPos(s: Shadow): Vec {
     return dist(s.prev, s.pos) < SNAP_DISTANCE ? lerpVec(s.prev, s.pos, this.acc / STEP) : s.pos;
+  }
+
+  get missing(): LastSeen[] {
+    return this.view.missing;
   }
 
   status(): string {

@@ -55,8 +55,13 @@ export interface UnitModel {
   /** How far in front of it a melee attacker's weapon gets, in world units; 0 for the rest. */
   readonly reach: number;
   update(unit: Unit, pos: Vec, alive: boolean, dt: number): void;
+  arrive(): void;
+  leave(dt: number): boolean;
   dispose(): void;
 }
+
+/** Seconds a unit takes to fade in or out when it comes into sight or leaves it. */
+const SHOW_SECONDS = 0.14;
 
 /** Shared plumbing: owned materials, hit flash, hover glow, fading and the "pop" on hits. */
 export abstract class ModelBase implements UnitModel {
@@ -67,6 +72,9 @@ export abstract class ModelBase implements UnitModel {
   pop = 0;
   hovered = false;
   ult: number | null = null;
+  /** 0 to 1: how far it has faded in since it came into sight. */
+  private shown = 1;
+  private leaving = false;
   get reach(): number {
     return 0;
   }
@@ -107,7 +115,9 @@ export abstract class ModelBase implements UnitModel {
   }
 
   /** Fades flash and pop, and applies them with hover and opacity to every owned material. */
-  protected tick(dt: number, opacity: number, popScale: number): void {
+  protected tick(dt: number, base: number, popScale: number): void {
+    this.shown = Math.min(1, Math.max(0, this.shown + (this.leaving ? -dt : dt) / SHOW_SECONDS));
+    const opacity = base * this.shown;
     this.pop = Math.max(0, this.pop - dt * 6);
     this.flash = Math.max(0, this.flash - dt * 8);
     this.body.scale.setScalar(1 + this.pop * popScale);
@@ -125,6 +135,18 @@ export abstract class ModelBase implements UnitModel {
       }
     }
     this.opacity = opacity;
+  }
+
+  /** Just came into sight: fades in from nothing. */
+  arrive(): void {
+    this.shown = 0;
+  }
+
+  /** Out of sight or gone for good: fades out where it stands. False once there is nothing left of it. */
+  leave(dt: number): boolean {
+    this.leaving = true;
+    this.tick(dt, this.opacity / Math.max(this.shown, 1e-6), 0);
+    return this.shown > 0;
   }
 
   dispose(): void {

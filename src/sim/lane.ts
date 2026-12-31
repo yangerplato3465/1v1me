@@ -100,6 +100,7 @@ export class Lane {
   constructor(private readonly world: World) {
     world.fountains = { ...FOUNTAINS };
     world.winConditions = true;
+    world.fogOfWar = true;
     for (const team of TEAMS) world.addUnit(OUTER_TURRET, team, TURRET_POSITIONS[team]);
   }
 
@@ -168,7 +169,7 @@ export class Lane {
   }
 
   private minionCanTarget(u: Unit, target: Unit): boolean {
-    if (target.team === u.team || isWard(target) || !this.world.isTargetable(target)) return false;
+    if (target.team === u.team || isWard(target) || !this.world.canTarget(u, target)) return false;
     return dist(u.pos, target.pos) - target.def.radius <= MINION_ACQUISITION_RANGE;
   }
 
@@ -236,7 +237,7 @@ export class Lane {
   }
 
   private turretCanTarget(t: Unit, target: Unit): boolean {
-    return target.team !== t.team && !isStructure(target) && !isWard(target) && this.world.isTargetable(target) && this.world.inAttackRange(t, target);
+    return target.team !== t.team && !isStructure(target) && !isWard(target) && this.world.canTarget(t, target) && this.world.inAttackRange(t, target);
   }
 
   /** The most recent enemy champion in range that hurt an allied champion near the turret. */

@@ -29,7 +29,7 @@ import { setupMuteButton } from './client/muteButton';
 import { sfx } from './client/sfx';
 import { setupSfxSlider } from './client/sfxSlider';
 import { COLORS } from './client/theme';
-import { PLAYABLE, START_LEVELS } from './sim/defs';
+import { PLAYABLE, START_LEVELS, UNIT_DEFS } from './sim/defs';
 import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
 
 /** How much wider the view is while you channel artillery. */
@@ -126,9 +126,12 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   const csBy = new Map<number, number>();
   let over = false;
 
+  /** The enemy champion; out of sight, as you last saw it. */
   const enemyOf = () => {
     const me = session.view.units.get(session.playerId);
-    return [...session.view.units.values()].find((u) => isChampion(u) && u.team !== me?.team);
+    const seen = [...session.view.units.values()].find((u) => isChampion(u) && u.team !== me?.team);
+    const last = session.missing[0];
+    return seen ?? (last && { ...last, def: UNIT_DEFS[last.champ] });
   };
   const csOf = (id: number | undefined) => (id === undefined ? 0 : (csBy.get(id) ?? 0));
 

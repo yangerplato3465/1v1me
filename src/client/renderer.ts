@@ -14,8 +14,10 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
-import { MISSILE_HEIGHT, SUMMONER_IDS, atRank } from '../sim/defs';
+import { MISSILE_HEIGHT, SUMMONER_IDS, UNIT_DEFS, atRank } from '../sim/defs';
 import { add, angleOf, dist, lerpVec, normalize, scale, segmentCircleHit, sub, type Vec } from '../sim/math';
+import { seesPoint } from '../sim/sight';
+import { brushAt } from '../sim/terrain';
 import {
   attackRangeOf,
   chargedRange,
@@ -32,7 +34,6 @@ import {
   isStunned,
   recastOf,
   potionOf, riteOf,
-  isHiddenFrom,
   isMinion,
   isStructure,
   isWard,
@@ -44,6 +45,7 @@ import {
   type Projectile,
   type Shadow,
   type SimEvent,
+  type Team,
   type Unit,
   type WindWall,
   type Zone,
@@ -52,7 +54,9 @@ import type { Camera } from './camera';
 import { COMBAT_SOUNDS, CombatSfx } from './combatSfx';
 import type { Controls, MarkerKind } from './controls';
 import { barOrder, makeBar, type UnitBar } from './overlay';
+import { BRUSH_SEEN } from './three/brush';
 import { buildMap, type MapScene } from './three/map';
+import { SightFog } from './three/sightFog';
 import { ARCANE_COLOR, FLUX_GOLD, MARK_COLOR, ULT_COLOR, MissileView, type MissileLook } from './three/missiles';
 import { ChampionModel, MinionModel, championLook, shadowLook, type UnitModel } from './three/models';
 import { TURRET_FILE, TurretModel } from './three/turretModel';
@@ -205,10 +209,15 @@ export class Renderer {
   readonly scene = new Scene();
   private readonly sun = new DirectionalLight(0xfff1d6, 2.6);
   private readonly map: MapScene;
+  private readonly fog = new SightFog();
   private readonly painter = new GroundPainter();
   private readonly vfx = new Vfx();
   private readonly bufferSize = new Vector2();
   private readonly models = new Map<number, UnitModel>();
+  /** Models of units that got out of sight or left the match, fading out. */
+  private leaving: UnitModel[] = [];
+  /** Every champion seen so far, as it was last: whose hit it was that came out of the dark. */
+  private readonly met = new Map<number, Unit>();
   /** How high off the ground each unit was drawn last. */
   readonly lifts = new Map<number, number>();
   private readonly shadowModels = new Map<number, ChampionModel>();
@@ -246,7 +255,7 @@ export class Renderer {
   ) {
     const bank = new SoundBank([...SUMMONER_IDS, ...COMBAT_SOUNDS.map((id) => `combat/${id}`)]);
     this.spellSfx = new SpellSfx(bank);
-    this.combatSfx = new CombatSfx(bank, world, playerId);
+    this.combatSfx = new CombatSfx(bank, world, playerId, this.met);
     // Start fetching the models before anyone spawns.
     for (const file of [TURRET_FILE, ...Object.values(GLTF_CHAMPIONS).map((spec) => spec.file)]) void loadModel(file).catch(() => {});
     gl.shadowMap.enabled = true;
@@ -301,7 +310,7 @@ export class Renderer {
           model.flash = 1;
           model.pop = 1;
         }
-        const attacker = this.world.units.get(ev.sourceId);
+        const attacker = this.world.units.get(ev.sourceId) ?? this.met.get(ev.sourceId);
         const victim = this.world.units.get(ev.targetId);
         const chest = victim ? unitHeight(victim) * 0.55 : ATTACK_HEIGHT;
         const shown = this.hitFx(ev, attacker, chest);
@@ -512,7 +521,14 @@ export class Renderer {
     const target = { x: this.camera.x, y: this.camera.y };
     this.sun.target.position.set(target.x, 0, target.y);
     this.sun.position.set(target.x - 700, 2600, target.y - 1500);
-    this.map.update(dt, [...this.world.units.values()].filter((u) => !ignoresAbilities(u) && this.world.isAlive(u)).map((u) => ({ id: u.id, pos: renderPos(u) })));
+    const player = this.world.units.get(this.playerId);
+    this.fog.update(this.gl, this.world, this.myTeam, renderPos, dt);
+    const around = player && this.world.isAlive(player) ? brushAt(player.pos) : -1;
+    this.map.update(
+      dt,
+      [...this.world.units.values()].filter((u) => !ignoresAbilities(u) && this.world.isAlive(u)).map((u) => ({ id: u.id, pos: renderPos(u) })),
+      this.fog.brush.map((lit, i) => (i === around ? BRUSH_SEEN.inside : BRUSH_SEEN.watched * lit)),
+    );
 
     this.drawGroundFx(renderPos, projectilePos, shadowPos, dt);
     this.drawUnits(renderPos, dt);
@@ -841,11 +857,20 @@ export class Renderer {
     model.root.position.z += step.y;
   }
 
+  private get myTeam(): Team {
+    return this.world.units.get(this.playerId)?.team ?? 'blue';
+  }
+
   private drawUnits(renderPos: RenderPos, dt: number): void {
-    for (const [id, model] of this.models) {
-      if (this.world.units.has(id)) continue;
+    this.leaving = this.leaving.filter((model) => {
+      if (model.leave(dt)) return true;
       model.root.removeFromParent();
       model.dispose();
+      return false;
+    });
+    for (const [id, model] of this.models) {
+      if (this.world.units.has(id)) continue;
+      this.leaving.push(model);
       this.models.delete(id);
       this.lifts.delete(id);
       this.leaps.delete(id);
@@ -855,7 +880,7 @@ export class Renderer {
       this.unitBars.get(id)?.root.destroy({ children: true });
       this.unitBars.delete(id);
     }
-    const myTeam = this.world.units.get(this.playerId)?.team ?? 'blue';
+    const myTeam = this.myTeam;
     const gales = this.vfx.gales;
     for (const g of gales.running()) {
       const u = this.world.units.get(g.caster);
@@ -876,6 +901,7 @@ export class Renderer {
       if (held && gales.pose(u.id) === null) waiting.add(held.targetId);
     }
     for (const u of this.world.units.values()) {
+      if (isChampion(u)) this.met.set(u.id, u);
       let model = this.models.get(u.id);
       if (!model) {
         model = isStructure(u)
@@ -887,6 +913,7 @@ export class Renderer {
             : GLTF_CHAMPIONS[u.def.id]
               ? new GltfChampionModel(GLTF_CHAMPIONS[u.def.id], u.def, championLook(u.team))
               : new ChampionModel(u.def, championLook(u.team));
+        model.arrive();
         this.models.set(u.id, model);
         this.scene.add(model.root);
         const bar = makeBar(u, u.id === this.playerId, u.team === myTeam);
@@ -895,7 +922,7 @@ export class Renderer {
         this.bars.addChild(bar.root);
       }
       const p = renderPos(u);
-      const alive = this.world.isAlive(u) && !isHiddenFrom(u, myTeam);
+      const alive = this.world.isAlive(u) && this.world.canSee(myTeam, u);
       model.hovered = this.controls.hoverId === u.id;
       model.ult = gales.pose(u.id)?.k ?? null;
       model.root.rotation.x = model.root.rotation.z = 0;
@@ -1058,7 +1085,7 @@ export class Renderer {
       const owner = this.world.units.get(p.ownerId);
       let view = this.missiles.get(p.id);
       if (!view) {
-        view = new MissileView(missileLook(p, owner), p, { main: teamColor(p.team), light: teamLight(p.team) });
+        view = new MissileView(missileLook(p), p, { main: teamColor(p.team), light: teamLight(p.team) });
         this.missiles.set(p.id, view);
         this.scene.add(view.root);
         if (view.look === 'tornado') this.vfx.gust(owner ? renderPos(owner) : p.pos, owner ? unitHeight(owner) : 170);
@@ -1110,10 +1137,11 @@ export class Renderer {
       return finish(renderPos(target), unitHeight(target) * 0.55, true);
     }
     const dir = p.dir;
+    // Flew on into the dark: nothing more to see of it.
+    if (p.team !== this.myTeam && !seesPoint(this.world, this.myTeam, add(p.pos, scale(dir, p.speed * 0.07)))) return null;
     const left = Math.max(0, p.range - p.travelled) + dist(at, p.pos);
     if (p.stopsAtFirstHit) {
-      const owner = this.world.units.get(p.ownerId);
-      const ability = owner?.def.abilities[p.slot];
+      const ability = UNIT_DEFS[p.champ]?.abilities[p.slot];
       const championsOnly = ability?.kind === 'skillshot' && !!ability.championsOnly;
       const reach = Math.min(left, dist(at, p.pos) + p.speed * 0.1 + 60);
       const ahead = add(at, scale(dir, reach));
@@ -1247,19 +1275,19 @@ function fxState(u: Unit): UnitFxState {
 }
 
 /** Which 3D figure a missile gets. */
-function missileLook(p: Projectile, owner: Unit | undefined): MissileLook {
+function missileLook(p: Projectile): MissileLook {
   if (p.kind === 'homing') {
-    if (owner && isStructure(owner)) return 'turret';
-    if (owner && isMinion(owner)) return 'minion';
+    const kind = UNIT_DEFS[p.champ]?.kind;
+    if (kind === 'turret' || kind === 'minion') return kind;
     return p.source === 'attack' ? 'attack' : 'bolt';
   }
   if (p.knockup) return 'tornado';
   if (p.sonicMark) return 'sonic';
   if (p.stun) return 'shock';
-  if (p.slot === 'W' && owner?.def.id === 'wayfinder') return 'orb';
-  if (p.slot === 'Q' && owner?.def.id === 'wayfinder') return 'arcane';
-  if (p.slot === 'R' && owner?.def.id === 'wayfinder') return 'barrage';
-  if (owner?.def.id === 'shadeblade' || p.fromShadow) return 'shuriken';
+  if (p.slot === 'W' && p.champ === 'wayfinder') return 'orb';
+  if (p.slot === 'Q' && p.champ === 'wayfinder') return 'arcane';
+  if (p.slot === 'R' && p.champ === 'wayfinder') return 'barrage';
+  if (p.champ === 'shadeblade' || p.fromShadow) return 'shuriken';
   return 'skillshot';
 }
 

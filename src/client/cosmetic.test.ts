@@ -37,6 +37,17 @@ describe('CosmeticMissiles', () => {
     expect(missiles.list[0].pos.x).toBeGreaterThan(1400);
   });
 
+  it('lets a homing attack fly on to where its target was, when that gets out of sight', () => {
+    const { world, me, far, missiles } = setup();
+    missiles.attack(me, far.id, me.pos);
+    flyFor(missiles, world, 0.1);
+    world.removeUnit(far.id);
+    flyFor(missiles, world, 0.1);
+    expect(missiles.list).toHaveLength(1);
+    flyFor(missiles, world, 1);
+    expect(missiles.list).toHaveLength(0);
+  });
+
   it('uses negative ids so they never collide with server projectiles', () => {
     const { me, near, missiles } = setup();
     missiles.attack(me, near.id, me.pos);

@@ -34,6 +34,7 @@ import {
   RESPAWN_SECONDS,
   TICK_RATE,
   WARD,
+  SIGHT,
   WARDING,
   atAverageLevel,
   type AbilityDef,
@@ -84,6 +85,7 @@ import {
   turnToward,
   type Vec,
 } from './math';
+import { seesPoint, type Sight } from './sight';
 import { clampToWorld, nextStop } from './terrain';
 
 // Pure game rules: no DOM, no rendering. The authoritative server runs this module; the
@@ -176,7 +178,9 @@ export type Status =
   /** A ward, until it runs out. */
   | { kind: 'ward'; ownerId: number; remaining: number; total: number }
   /** A ward the enemy can see for a moment: just placed, or just leapt to. */
-  | { kind: 'seen'; remaining: number };
+  | { kind: 'seen'; remaining: number }
+  /** Seen by the enemy wherever it is, with a little ground around it: it attacked from out of their sight, say. */
+  | { kind: 'revealed'; remaining: number };
 
 /** A unit's stats at its current level. */
 export interface UnitStats {
@@ -386,6 +390,8 @@ export type HitSource = HitBy | 'ignite';
 interface ProjectileBase {
   id: number;
   ownerId: number;
+  /** What kind of unit threw it (a UNIT_DEFS id): you may see the missile and not its thrower. */
+  champ: string;
   team: Team;
   pos: Vec;
   /** Position at the start of the last step, for render interpolation. */
@@ -433,7 +439,10 @@ export interface GameView {
   readonly shadows: readonly Shadow[];
   readonly walls: readonly WindWall[];
   readonly zones: readonly Zone[];
+  /** Ground lit up by abilities. */
+  readonly sights: readonly Sight[];
   isAlive(u: Unit): boolean;
+  canSee(team: Team, u: Unit): boolean;
 }
 
 export type SimEvent =
@@ -772,7 +781,7 @@ export const isStructure = (u: Unit): boolean => kindOf(u) === 'turret';
 export const isWard = (u: Unit): boolean => kindOf(u) === 'ward';
 /** Abilities pass turrets and wards by. */
 export const ignoresAbilities = (u: Unit): boolean => isStructure(u) || isWard(u);
-/** Enemies only see a ward for a moment after it is placed or leapt to. */
+/** Enemies only see a ward for a moment after it is placed or leapt to, however close they are. */
 export const isHiddenFrom = (u: Unit, team: Team): boolean => isWard(u) && u.team !== team && !u.statuses.some((s) => s.kind === 'seen');
 
 /** Where a ward aimed at `point` ends up: as far that way as it reaches, on walkable ground and beside any turret. */
@@ -793,9 +802,9 @@ function wardSpot(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, point: Vec
  * of it, and close enough to the cursor. With nobody there, a ward standing where one aimed at
  * the cursor would end up will do, so it can be leapt to at once from any cursor.
  */
-export function pickNear(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, point: Vec, range: number, only: (other: Unit) => boolean): Unit | null {
+export function pickNear(view: Pick<GameView, 'units' | 'isAlive' | 'canSee'>, u: Unit, point: Vec, range: number, only: (other: Unit) => boolean): Unit | null {
   const all = [...view.units.values()].filter(
-    (o) => only(o) && view.isAlive(o) && !isUntargetable(o) && !isHiddenFrom(o, u.team) && dist(u.pos, o.pos) <= range,
+    (o) => only(o) && view.isAlive(o) && !isUntargetable(o) && view.canSee(u.team, o) && dist(u.pos, o.pos) <= range,
   );
   const nearest = (from: Vec, among: Unit[], reach: (o: Unit) => number): Unit | null => {
     let best: Unit | null = null;
@@ -814,7 +823,7 @@ export function pickNear(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, poi
 }
 
 /** What a leap would go to with the cursor at `point`: any unit but a turret, or only allies for Guardian Leap. */
-export const leapGoal = (view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, ability: LeapStrikeAbility | SafeguardAbility, point: Vec): Unit | null =>
+export const leapGoal = (view: Pick<GameView, 'units' | 'isAlive' | 'canSee'>, u: Unit, ability: LeapStrikeAbility | SafeguardAbility, point: Vec): Unit | null =>
   pickNear(view, u, point, ability.range, (o) => o.id !== u.id && !isStructure(o) && (ability.kind === 'leapStrike' || o.team === u.team));
 
 /** An attack or ability that landed on someone, which their allied minions and turrets respond to. */
@@ -859,6 +868,12 @@ export class World {
   shadows: Shadow[] = [];
   walls: WindWall[] = [];
   zones: Zone[] = [];
+  sights: Sight[] = [];
+  /**
+   * Whether anyone can be out of the enemy's sight (see sight.ts); Lane turns it on. Without it only
+   * wards hide. The client's prediction does without: it holds nothing but what its side sees.
+   */
+  fogOfWar = false;
   readonly authoritative: boolean;
   /** Recent hits, newest last, for minion and turret targeting. Authoritative worlds only. */
   calls: CallForHelp[] = [];
@@ -940,6 +955,22 @@ export class World {
     return this.isAlive(u) && !isUntargetable(u);
   }
 
+  /** Whether a side knows where this unit is. Turrets always show, and so do the dead. */
+  canSee(team: Team, u: Unit): boolean {
+    if (u.team === team || isStructure(u) || !this.isAlive(u)) return true;
+    return !isHiddenFrom(u, team) && this.sees(team, u.pos);
+  }
+
+  /** Whether a side sees this spot. */
+  sees(team: Team, p: Vec): boolean {
+    return !this.fogOfWar || seesPoint(this, team, p);
+  }
+
+  /** Whether `u` can aim at `other`: it is targetable, and in sight. */
+  canTarget(u: Unit, other: Unit): boolean {
+    return this.isTargetable(other) && this.canSee(u.team, other);
+  }
+
   attackPeriod(u: Unit): number {
     return 1 / attackSpeedOf(u);
   }
@@ -1016,7 +1047,7 @@ export class World {
         break;
       case 'attack': {
         const target = this.units.get(cmd.targetId);
-        if (target && target.team !== u.team && this.isTargetable(target) && !isHiddenFrom(target, u.team)) {
+        if (target && target.team !== u.team && this.canTarget(u, target)) {
           this.setOrder(u, { kind: 'attack', targetId: target.id });
         }
         break;
@@ -1060,8 +1091,10 @@ export class World {
     this.resolveCollisions();
     this.stepShadows(dt);
     this.walls = this.walls.filter((w) => (w.remaining -= dt) > 0);
+    this.sights = this.sights.filter((s) => (s.remaining -= dt) > 0);
     this.stepZones(dt);
     this.stepProjectiles(dt);
+    if (this.fogOfWar) this.dropUnseenTargets();
     for (const [id, record] of this.casts) if (this.time - record.time > CAST_TRACKING_SECONDS) this.casts.delete(id);
     this.calls = this.calls.filter((c) => this.time - c.time <= CALL_SECONDS);
     // Minions and turrets don't respawn. Their missiles already in flight still land.
@@ -1070,6 +1103,41 @@ export class World {
       this.units.delete(u.id);
       this.heat.delete(u.id);
     }
+  }
+
+  // --- sight --------------------------------------------------------------
+
+  /** Shows a side the ground around `pos` for a while; the same `id` again moves it. */
+  private lightUp(id: number, team: Team, pos: Vec, radius: number, seconds: number): void {
+    if (this.fogOfWar) this.sights = [...this.sights.filter((s) => s.id !== id), { id, team, pos: { ...pos }, radius, remaining: seconds }];
+  }
+
+  private reveal(u: Unit, seconds: number): void {
+    if (!this.fogOfWar || !this.isAlive(u)) return;
+    const current = u.statuses.find((s) => s.kind === 'revealed');
+    if (current) current.remaining = Math.max(current.remaining, seconds);
+    else u.statuses.push({ kind: 'revealed', remaining: seconds });
+  }
+
+  /** An attack or spell aimed at an enemy from out of its side's sight gives the attacker away. */
+  private giveAway(u: Unit, target: Unit | undefined): void {
+    if (!this.fogOfWar || !target || target.team === u.team || isStructure(u)) return;
+    if (!seesPoint(this, target.team, u.pos, u)) this.reveal(u, SIGHT.reveal.seconds);
+  }
+
+  /** Whoever was going for someone now out of sight stops. */
+  private dropUnseenTargets(): void {
+    for (const u of this.units.values()) {
+      if (u.order.kind !== 'attack' && u.order.kind !== 'castMove' && u.order.kind !== 'summonerMove') continue;
+      const target = this.units.get(u.order.targetId);
+      if (target && !this.canSee(u.team, target)) this.loseTarget(u, target);
+    }
+  }
+
+  /** The target went out of sight: a champion told to go after it walks on to where it was last seen. */
+  private loseTarget(u: Unit, target: Unit): void {
+    const chasing = isChampion(u) && !isWard(target) && !(u.order.kind === 'attack' && u.order.auto);
+    u.order = chasing ? { kind: 'move', target: clampToWorld(target.pos) } : IDLE;
   }
 
   // --- orders -------------------------------------------------------------
@@ -1373,6 +1441,8 @@ export class World {
       }
       // Arcane Perfection: shots that hit a champion strengthen the rest of the channel.
       const owner = this.units.get(z.ownerId);
+      const blast = owner?.def.abilities[z.slot];
+      this.lightUp(z.id, z.team, z.pos, blast?.kind === 'eye' ? blast.sight : z.radius, SIGHT.blastSeconds);
       const rite = owner && z.kind === 'rite' ? riteOf(owner) : null;
       if (rite && championHit) rite.stacks++;
     }
@@ -1438,6 +1508,7 @@ export class World {
       const marked = recast.targetId === null ? undefined : this.units.get(recast.targetId);
       if (!marked || !recastInReach(this, u, slot)) return false;
       this.cancelWindup(u);
+      this.giveAway(u, marked);
       const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
       u.dash = { from: { ...u.pos }, to: { ...marked.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: marked.id, speed, slot } };
       u.facing = angleOf(sub(marked.pos, u.pos));
@@ -1498,7 +1569,7 @@ export class World {
     let best: Unit | null = null;
     let bestDist = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || !isChampion(other) || !this.isTargetable(other)) continue;
+      if (other.team === u.team || !isChampion(other) || !this.canTarget(u, other)) continue;
       if (dist(u.pos, other.pos) > range) continue;
       const d = dist(point, other.pos);
       if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
@@ -1514,7 +1585,7 @@ export class World {
     let best: Unit | null = null;
     let bestDist = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || ignoresAbilities(other) || !this.isTargetable(other)) continue;
+      if (other.team === u.team || ignoresAbilities(other) || !this.canTarget(u, other)) continue;
       if (other.statuses.some((s) => s.kind === 'sweptBy' && s.sourceId === u.id)) continue;
       if (dist(u.pos, other.pos) > range) continue;
       const d = dist(point, other.pos);
@@ -1531,7 +1602,7 @@ export class World {
     let best: Unit | null = null;
     let bestDist = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || !isChampion(other) || !this.isTargetable(other) || !isAirborne(other)) continue;
+      if (other.team === u.team || !isChampion(other) || !this.canTarget(u, other) || !isAirborne(other)) continue;
       if (dist(u.pos, other.pos) > ability.range) continue;
       const d = dist(point, other.pos);
       if (d < bestDist) {
@@ -1580,6 +1651,7 @@ export class World {
           return true;
         }
         targetId = victim.id;
+        this.giveAway(u, victim);
         if (!this.authoritative) break;
         if (id === 'ignite') {
           const total = igniteDamage(u.level);
@@ -1626,7 +1698,7 @@ export class World {
     let best: Unit | null = null;
     let bestDist = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || !isChampion(other) || !this.isTargetable(other)) continue;
+      if (other.team === u.team || !isChampion(other) || !this.canTarget(u, other)) continue;
       if (dist(u.pos, other.pos) > range) continue;
       const d = dist(point, other.pos);
       if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
@@ -1683,6 +1755,10 @@ export class World {
       rite.elapsed += dt;
       rite.nextShotIn = Math.max(0, rite.nextShotIn - dt);
       const ability = u.def.abilities[rite.slot];
+      // From his first shot on, he shows himself to any enemy champion he could hit.
+      if (rite.fired > 0 && ability?.kind === 'rite' && [...this.units.values()].some((o) => o.team !== u.team && isChampion(o) && this.isAlive(o) && dist(u.pos, o.pos) <= ability.range)) {
+        this.reveal(u, dt * 2);
+      }
       if (u.postponed?.slot === rite.slot && ability?.kind === 'rite' && this.riteShot(u, ability, u.postponed.target)) u.postponed = null;
       return;
     }
@@ -1713,7 +1789,7 @@ export class World {
 
     if (u.windup) {
       const target = this.units.get(u.windup.targetId);
-      if (!target || !this.isTargetable(target) || isHiddenFrom(target, u.team)) {
+      if (!target || !this.canTarget(u, target)) {
         this.cancelWindup(u);
       } else {
         u.facing = angleOf(sub(target.pos, u.pos));
@@ -1739,8 +1815,10 @@ export class World {
         break;
       case 'attack': {
         const target = this.units.get(u.order.targetId);
-        if (!target || !this.isAlive(target) || isHiddenFrom(target, u.team)) {
+        if (!target || !this.isAlive(target)) {
           u.order = IDLE;
+        } else if (!this.canSee(u.team, target)) {
+          this.loseTarget(u, target);
         } else if (isUntargetable(target)) {
           // Wait it out, like LoL: the order resumes when the target is targetable again.
         } else if (this.inAttackRange(u, target)) {
@@ -1764,7 +1842,7 @@ export class World {
         const { slot, targetId } = u.order;
         const target = this.units.get(targetId);
         const ability = u.def.abilities[slot];
-        if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage' && ability?.kind !== 'leapStrike' && ability?.kind !== 'safeguard')) {
+        if (!target || !this.canTarget(u, target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage' && ability?.kind !== 'leapStrike' && ability?.kind !== 'safeguard')) {
           u.order = IDLE;
         } else if (dist(u.pos, target.pos) <= ability.range) {
           u.order = IDLE;
@@ -1778,7 +1856,7 @@ export class World {
         const { slot, targetId } = u.order;
         const target = this.units.get(targetId);
         const spell = SUMMONERS[u.summoners[slot]];
-        if (!target || !this.isTargetable(target) || !('range' in spell) || u.summonerCooldowns[slot] > 0) {
+        if (!target || !this.canTarget(u, target) || !('range' in spell) || u.summonerCooldowns[slot] > 0) {
           u.order = IDLE;
         } else if (dist(u.pos, target.pos) <= spell.range) {
           u.order = IDLE;
@@ -1966,6 +2044,11 @@ export class World {
   /** A dash that chases its target and lands on contact (Resonating Strike, Safeguard). */
   private stepFollowDash(u: Unit, follow: { targetId: number; speed: number; slot: AbilitySlot }, dt: number): void {
     const target = this.units.get(follow.targetId);
+    if (!target && !this.authoritative) {
+      // Out of your sight, not out of the match: hold course until the server says where it leads.
+      u.pos = clampToWorld(add(u.pos, scale(fromAngle(u.facing), follow.speed * dt)));
+      return;
+    }
     if (!target || !this.isTargetable(target)) {
       u.dash = null; // it vanished or died: stop where we are
       return;
@@ -2047,6 +2130,7 @@ export class World {
 
   private fireAttack(u: Unit, target: Unit): void {
     this.events.push({ type: 'attackFired', unitId: u.id, targetId: target.id });
+    this.giveAway(u, target);
     this.addTempo(u);
     this.enterCombat(u);
     const readied = this.readiedAgainst(u, target);
@@ -2094,6 +2178,7 @@ export class World {
       kind: 'homing',
       id: this.nextId++,
       ownerId: u.id,
+      champ: u.def.id,
       team: u.team,
       pos: muzzle,
       prev: { ...muzzle },
@@ -2110,6 +2195,7 @@ export class World {
     const ability = u.def.abilities[slot];
     if (!ability) return;
     const castPos = { ...u.pos };
+    if (targetId !== null) this.giveAway(u, this.units.get(targetId));
     const whirlwind = ability.kind === 'steelTempest' && stormStacks(u) >= ability.stacksForTornado;
     switch (ability.kind) {
       case 'skillshot':
@@ -2218,6 +2304,7 @@ export class World {
       kind: 'skillshot',
       id: this.nextId++,
       ownerId: u.id,
+      champ: u.def.id,
       team: u.team,
       pos: { ...from },
       prev: { ...from },
@@ -2257,7 +2344,9 @@ export class World {
         bestScore = score;
       }
     }
-    if (best) this.fireHoming(u, best, slot, ability.bolt.speed, atRank(ability.bolt.damage, u.ranks[slot]));
+    if (!best) return;
+    this.reveal(best, ability.bolt.reveals);
+    this.fireHoming(u, best, slot, ability.bolt.speed, atRank(ability.bolt.damage, u.ranks[slot]));
   }
 
   private spawnShadow(u: Unit, slot: AbilitySlot, at: Vec, dashTo: Vec | null, dashSpeed: number, duration: number): void {
@@ -2311,8 +2400,8 @@ export class World {
 
   private startDeathMarkDash(u: Unit, ability: DeathMarkAbility, targetId: number | null): void {
     const victim = targetId === null ? undefined : this.units.get(targetId);
-    if (!victim || !this.isAlive(victim)) {
-      // The target died during the wait: the cast fizzles, like LoL.
+    if (!victim || !this.isAlive(victim) || !this.canSee(u.team, victim)) {
+      // The target died or got out of sight during the wait: the cast fizzles, like LoL.
       u.statuses = u.statuses.filter((s) => s.kind !== 'untargetable');
       this.shadows = this.shadows.filter((s) => !(s.ownerId === u.id && s.slot === 'R'));
       u.cooldowns.R = DEATH_MARK_FIZZLE_COOLDOWN;
@@ -2337,6 +2426,7 @@ export class World {
         kind: 'skillshot',
         id: this.nextId++,
         ownerId: u.id,
+        champ: u.def.id,
         team: u.team,
         pos: { ...u.pos },
         prev: { ...u.pos },
@@ -2385,6 +2475,7 @@ export class World {
       kind: 'skillshot',
       id: this.nextId++,
       ownerId: u.id,
+      champ: u.def.id,
       team: u.team,
       pos: { ...u.pos },
       prev: { ...u.pos },
@@ -2457,8 +2548,8 @@ export class World {
   /** The kick: damage, then the target flies straight away, airborne, crashing into others. */
   private dragonsRage(u: Unit, slot: AbilitySlot, ability: DragonsRageAbility, targetId: number | null): void {
     const victim = targetId === null ? undefined : this.units.get(targetId);
-    if (!victim || !this.isTargetable(victim)) {
-      u.cooldowns[slot] = 0; // the target got away during the wind-up: no cooldown, like LoL
+    if (!victim || !this.canTarget(u, victim)) {
+      u.cooldowns[slot] = 0; // the target got away or out of sight during the wind-up: no cooldown, like LoL
       return;
     }
     if (!this.authoritative) return;
@@ -2539,11 +2630,14 @@ export class World {
   }
 
   private raiseWall(u: Unit, slot: AbilitySlot, ability: WindWallAbility, dir: Vec): void {
+    const id = this.nextId++;
+    const pos = clampToWorld(add(u.pos, scale(dir, ability.distance)));
+    this.lightUp(id, u.team, pos, ability.sight, ability.duration);
     this.walls.push({
-      id: this.nextId++,
+      id,
       ownerId: u.id,
       team: u.team,
-      pos: clampToWorld(add(u.pos, scale(dir, ability.distance))),
+      pos,
       dir,
       width: atRank(ability.width, u.ranks[slot]),
       remaining: ability.duration,
@@ -2957,7 +3051,7 @@ export class World {
     let best: Unit | null = null;
     let bestDist = Infinity;
     for (const other of this.units.values()) {
-      if (other.team === u.team || isWard(other) || !this.isTargetable(other) || (only && !only(other))) continue;
+      if (other.team === u.team || isWard(other) || !this.canTarget(u, other) || (only && !only(other))) continue;
       const d = dist(point, other.pos) - other.def.radius;
       if (d <= maxEdgeDist && d < bestDist) {
         best = other;
@@ -3036,6 +3130,7 @@ export class World {
     const owner = this.units.get(p.ownerId);
     const ability = owner?.def.abilities[p.slot];
     const championsOnly = ability?.kind === 'skillshot' && !!ability.championsOnly;
+    if (ability?.kind === 'skillshot' && ability.sight) this.lightUp(p.id, p.team, next, ability.sight, SIGHT.blastSeconds / 2);
     const minionDamage =
       ability?.kind === 'skillshot' && ability.minionDamage !== undefined ? atRank(ability.minionDamage, owner!.ranks[p.slot]) : undefined;
     const hits: { unit: Unit; at: number }[] = [];

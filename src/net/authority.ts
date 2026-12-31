@@ -1,7 +1,8 @@
 import { BOT_SUMMONERS, PracticeBot } from '../sim/bot';
 import { FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { Knowledge } from '../sim/knowledge';
 import { Lane } from '../sim/lane';
-import { World, isHiddenFrom, type Team } from '../sim/world';
+import { World, type Team } from '../sim/world';
 import { ChampSelect, type SelectTiming } from './champSelect';
 import { parseCommandMessage, parsePick, toUnitSnapshot, type SelectState, type Snapshot, type Welcome } from './protocol';
 
@@ -37,6 +38,8 @@ export class Authority {
   /** The level champions spawn at on the lane; set it before the match starts. */
   startLevel: StartLevel = START_LEVEL;
   private readonly seats = new Map<string, Seat>();
+  /** What each side knows. */
+  private readonly known: Partial<Record<Team, Knowledge>> = {};
   private bot: PracticeBot | null = null;
   /** Minions start marching once both champions are in. */
   private started = false;
@@ -164,7 +167,7 @@ export class Authority {
     if (msg.cmd) this.world.issue({ ...msg.cmd, unitId: seat.unitId });
   }
 
-  /** Advances one tick and returns the snapshot shared by everyone, or null during champion select. */
+  /** Advances one tick and returns the whole match (see snapshotFor), or null during champion select. */
   step(dt: number): Snapshot | null {
     if (this.select) {
       const select = this.select;
@@ -182,18 +185,31 @@ export class Authority {
       shadows: this.world.shadows,
       walls: this.world.walls,
       zones: this.world.zones,
+      sights: this.world.sights,
       events: this.world.drainEvents(),
     };
   }
 
-  /** What this seat may know: the shared snapshot without the enemy's hidden wards, plus its private part (acks and its own order). */
+  /** What this seat may know: the part of the match its side can see, plus its private part (acks and its own order). Call it once a tick. */
   snapshotFor(seatId: string, shared: Snapshot): Snapshot {
     const seat = this.seats.get(seatId);
     const unit = seat && this.world.units.get(seat.unitId);
     if (!seat || !unit) return shared;
     const { order, postponed, autoAttack, holdPosition } = unit;
-    const hidden = new Set([...this.world.units.values()].filter((u) => isHiddenFrom(u, seat.team)).map((u) => u.id));
-    const units = hidden.size ? shared.units.filter((u) => !hidden.has(u.id)) : shared.units;
-    return { ...shared, units, you: { ack: seat.lastSeq, ackTick: seat.lastSeqTick, order, postponed, autoAttack, holdPosition } };
+    const known = (this.known[seat.team] ??= new Knowledge(this.world, seat.team));
+    known.update();
+    const { projectiles, shadows, walls, zones, sights, missing } = known;
+    return {
+      tick: shared.tick,
+      units: shared.units.filter((u) => known.units.has(u.id)),
+      projectiles: [...projectiles],
+      shadows: [...shadows],
+      walls: [...walls],
+      zones: [...zones],
+      sights: [...sights],
+      ...(missing.length ? { missing } : {}),
+      events: known.events(shared.events),
+      you: { ack: seat.lastSeq, ackTick: seat.lastSeqTick, order, postponed, autoAttack, holdPosition },
+    };
   }
 }

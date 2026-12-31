@@ -1,4 +1,5 @@
 import type { PickMessage, SelectState } from '../net/protocol';
+import type { LastSeen } from '../sim/knowledge';
 import type { Vec } from '../sim/math';
 import type { GameView, PlayerCommand, Projectile, Shadow, SimEvent, Unit } from '../sim/world';
 
@@ -10,6 +11,8 @@ export interface Session {
   readonly view: GameView;
   readonly playerId: number;
   readonly tickRate: number;
+  /** Enemy champions out of your sight, as they were when last seen. */
+  readonly missing: readonly LastSeen[];
   send(cmd: PlayerCommand): void;
   /** Advances time by `dt` seconds and returns the events that became visible. */
   update(dt: number): SimEvent[];

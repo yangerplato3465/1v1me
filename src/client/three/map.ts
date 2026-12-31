@@ -25,10 +25,12 @@ import {
 } from 'three';
 import { FOUNTAINS, FOUNTAIN_RADIUS, LANE_Y, TURRET_POSITIONS, WORLD_SIZE } from '../../sim/defs';
 import type { Vec } from '../../sim/math';
-import { ALCOVE_FLOOR, ALCOVE_WALL } from '../../sim/terrain';
+import { ALCOVE_FLOOR, ALCOVE_WALL, BRUSHES, BRUSH_CORNER } from '../../sim/terrain';
 import type { Team } from '../../sim/world';
 import { teamColor, teamLight } from '../theme';
+import { BrushGrass } from './brush';
 import { RIVER_BOX, Water, buildRiverPlants, shoreDistance, type Walker } from './river';
+import { allUnderFog } from './sightFog';
 
 /** Small deterministic noise, so the scenery looks scattered but never changes. */
 function hash(n: number): number {
@@ -49,8 +51,11 @@ const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
 
 export interface MapScene {
   readonly root: Group;
-  /** Turns the fountain crystals and runs the river, which `walkers` stir. */
-  update(dt: number, walkers: readonly Walker[]): void;
+  /**
+   * Turns the fountain crystals and runs the river and the brush, which `walkers` stir.
+   * `brushSeen`: how see-through each patch of brush is, 0 to 1.
+   */
+  update(dt: number, walkers: readonly Walker[], brushSeen: readonly number[]): void;
 }
 
 /** The mid lane: grass between jungle walls, a dirt path, the river across the middle into the alcove, bases and turret platforms. */
@@ -74,7 +79,8 @@ export function buildMap(maxAnisotropy: number): MapScene {
   root.add(lane);
 
   const water = new Water();
-  root.add(water.mesh, buildRiverPlants(hash), buildWalls(), buildRocks(), buildTrees());
+  const brush = new BrushGrass(hash);
+  root.add(water.mesh, brush.root, buildRiverPlants(hash), buildWalls(), buildRocks(), buildTrees());
   const crystals: Mesh[] = [];
   for (const team of ['blue', 'red'] as Team[]) {
     const base = buildBase(team);
@@ -89,12 +95,15 @@ export function buildMap(maxAnisotropy: number): MapScene {
     root.add(plinth);
   }
 
+  allUnderFog(root);
+
   let time = 0;
   return {
     root,
-    update(dt, walkers) {
+    update(dt, walkers, brushSeen) {
       time += dt;
       water.update(dt, walkers);
+      brush.update(dt, walkers, brushSeen);
       for (const c of crystals) {
         c.rotation.y += dt * 0.6;
         c.position.y = CRYSTAL_HEIGHT + Math.sin(time * 1.2) * 10;
@@ -158,6 +167,16 @@ function paintLane(): HTMLCanvasElement {
     ctx.arc(x, y, 4 + hash(i) * 8, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Dark, trodden ground under the brush.
+  ctx.save();
+  ctx.filter = `blur(${Math.round(16 * s)}px)`;
+  ctx.fillStyle = 'rgba(14, 34, 18, 0.8)';
+  for (const b of BRUSHES) {
+    roundRect(ctx, b.x - b.width / 2, b.y - b.height / 2 - 20, b.width, b.height + 20, BRUSH_CORNER);
+    ctx.fill();
+  }
+  ctx.restore();
 
   paintAlcove(ctx, s);
   paintRiverbed(ctx);

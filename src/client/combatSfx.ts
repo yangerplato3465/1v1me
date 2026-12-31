@@ -239,10 +239,14 @@ export class CombatSfx {
     /** Not just its units: online, every snapshot brings a new map of them. */
     private readonly view: { readonly units: ReadonlyMap<number, Unit> },
     private readonly playerId: number,
+    /** Champions as they were last seen. */
+    private readonly met: ReadonlyMap<number, Unit> = new Map(),
   ) {}
 
   handle(ev: SimEvent): void {
-    const heard = heardIn(ev, this.view.units);
+    // A hit sounds the same whether or not you see whose it was.
+    const unseen = ev.type === 'damage' && !this.view.units.has(ev.sourceId);
+    const heard = heardIn(ev, unseen ? this.met : this.view.units);
     if (heard) this.play(heard);
   }
 

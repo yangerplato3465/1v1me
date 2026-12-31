@@ -154,8 +154,8 @@ loading screen. The sounds are synthesized (`src/client/sfx.ts`).
   `server/DuelRoom.ts` steps it at 30 Hz with Colyseus's fixed timestep. Clients send
   numbered commands (move, attack, cast…). The server validates each one and applies it
   to that client's own unit; a client never picks which unit it controls.
-- **Snapshots.** Every tick each client gets a snapshot: units, projectiles, that tick's
-  events, plus a private part with its own current order and the last command the server
+- **Snapshots.** Every tick each client gets a snapshot: the units, projectiles and events of that
+  tick that its side can see (see "Brush and fog of war"), plus a private part with its own current order and the last command the server
   applied (and on which tick). These are plain messages, not Colyseus Schema state.
 - **Prediction (your champion).** `src/client/prediction.ts` applies your commands to a
   local World immediately. On each snapshot it resets your champion to the server's
@@ -266,7 +266,7 @@ so neither side is closer to it. Riot doesn't publish the size of theirs; these 
 at the feel. The shape is `ALCOVE_WALL` in `src/sim/terrain.ts`, which the server, offline play and
 the client's prediction all use: `clampToWorld` keeps everything out of the walls (blinks, dashes
 and knockbacks land at the nearest open spot), and `nextStop` walks units around the corners of its
-mouth. There is no brush in it: the game has no vision rules, so brush wouldn't hide anyone. Trees
+mouth. Its wall also blocks sight, so from the lane you only see into it through the mouth. Trees
 that would cover its floor from the camera are left out.
 
 **River**: `src/client/three/river.ts`. The bed (sand, mud, stones) is painted on the floor, and the
@@ -385,7 +385,8 @@ Every champion starts with **two** (`POTION` in `src/sim/defs.ts`), with LoL's n
 ## Wards
 
 LoL's Stealth Ward trinket (`WARDING` and `WARD` in `src/sim/defs.ts`; numbers from its wiki, patch 26.03).
-There is no fog of war, so for now wards are for leaping to and don't show you anything:
+It sees **900** around it for its side, and standing in brush it shows you everything in that patch
+(see "Brush and fog of war"):
 
 - **Two charges**, 2 s apart. A charge comes back every 210 s at level 1, down to 90 s at 18, and a ward stands
   90 s, up to 120 s; both go by the two champions' average level. The wiki doesn't say how many LoL starts you with; here it is both.
@@ -398,8 +399,43 @@ There is no fog of war, so for now wards are for leaping to and don't show you a
 - **The enemy sees it for 2 s** after it is placed, and again for 2 s when someone leaps to it. The rest of the time
   the server doesn't even send it to them. Yours turn see-through while hidden. With no sweeper or control ward, that is their only chance at it.
 - It takes three basic attacks from a champion, whatever their damage, and pays 10 gold. Abilities pass it by,
-  and minions, turrets, attack-moves and auto-attack ignore it. The practice bot neither places nor attacks any.
+  and minions, turrets, attack-moves and auto-attack ignore it. The practice bot attacks none,
+  and places one only in brush you just went into.
 - The slot after the potion shows the charges, or the seconds until the next.
+
+## Brush and fog of war
+
+LoL's rules, from its wiki's pages on Brush and Sight. The numbers are `SIGHT` in `src/sim/defs.ts`, and
+the rules are `src/sim/sight.ts`.
+
+**Fog.** You see what anyone on your side sees: champions and turrets **1350** around them, minions **1200**, wards
+**900**, your base always. Enemies anywhere else aren't drawn, can't be clicked and can't be targeted, and the
+ground there is dark. Turrets always show, and so does a champion's death.
+
+**Brush.** Four patches along the lane's upper-left wall, laid out like the ones on that side of the Howling Abyss
+bridge: a pair in the middle, here on either side of the river, and one toward each outer turret, just past its
+reach (`BRUSHES` in `src/sim/terrain.ts`). The bridge has a fifth on its other side, where this lane has the alcove.
+
+- From outside you can't see who is in a patch, however close. From inside you see that whole patch, and out of it.
+- Any sight inside will do: your champion, a minion or a **ward**. Grass you can see into turns see-through.
+- Minions and turrets don't attack who they can't see.
+- **Losing sight** of someone stops an attack or spell on them that is still winding up, and you walk on to where you
+  last saw them. A missile already in the air still lands, and skillshots hit whoever is there, seen or not.
+- **Giving yourself away.** Out of the enemy's sight, a basic attack or a spell aimed at someone shows you, and 300
+  around you, to them for 2 s. Skillshots don't. An idle champion attacks by itself in brush too, as in LoL: S holds it.
+
+Some abilities see: Echo Strike's and Thunder Stomp's marks and Ignite show their target, Phase Step's bolt finds an unseen
+enemy and shows it for 1 s, Squall Wall sees 450 around it, Skyline Barrage 650 around itself as it flies, and Eye of
+Ruin and Rite of Ascension where they land. After his first artillery shot, an Arcane Ascendant shows himself to an enemy
+champion in its range.
+
+The server sends each player only what their side sees (`src/sim/knowledge.ts`): no positions, missiles, casts or
+sounds from the dark. The scoreboard keeps the enemy's level and items as you last saw them, while CS and kills
+stay live. LoL's wiki doesn't say how long a blast lights up the ground ("briefly", 1 s here) or what
+missiles in flight do when their target disappears.
+
+It is drawn by `src/client/three/sightFog.ts` (a small picture of the map from above, light where you see, that every
+piece of scenery looks itself up in) and `src/client/three/brush.ts` (the grass, which sways and parts around whoever walks in it).
 
 ## Armor and magic resist
 
@@ -669,6 +705,8 @@ commands a player sends:
   As Crescent Maw it builds Fury on the wave, cuts in when a fight is on, readies Savage Rend as it
   gets in reach, and dashes back through you to stay close or strip your armor. As Ember Warden it
   raises its guard before leaping in, and lets the strike go before you slip out of it.
+- **Sight.** It knows no more than its side sees. When you get out of sight it goes back to its wave,
+  and when you step into brush within its reach it puts a ward in there.
 - **Dodging.** It sidesteps your skillshots (from your cast or the missile) after
   a 0.25 s reaction, but only tries 60% of the time, and blinks if walking is too slow.
 
@@ -740,6 +778,7 @@ src/sim/      pure game rules (no DOM/Pixi), shared by server and client
   world.ts    units, orders, attacks, abilities, projectiles, fixed-step update
   defs.ts     champions, minions, turret and abilities; map layout, wave timing, tick rate
   lane.ts     turrets, minion waves and LoL's minion/turret targeting rules
+  sight.ts    who sees what: fog of war and brush; knowledge.ts is the match as one side sees it
   bot.ts      practice bot: plays any champion through normal commands (see below)
 src/net/      wire protocol (messages, snapshots, validation) and the Authority (server game logic)
 src/client/   rendering, camera, input, HUD

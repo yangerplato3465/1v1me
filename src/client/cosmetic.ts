@@ -10,6 +10,8 @@ import { ignoresAbilities, type HomingProjectile, type Projectile, type Skillsho
 export class CosmeticMissiles {
   readonly list: Projectile[] = [];
   private nextId = -1;
+  /** Where each homing missile's target was last drawn: it flies on there if the target gets out of sight. */
+  private readonly goals = new Map<number, Vec>();
 
   /** An auto-attack released at `targetId`. */
   attack(owner: Unit, targetId: number, from: Vec): void {
@@ -17,6 +19,7 @@ export class CosmeticMissiles {
       kind: 'homing',
       id: this.nextId--,
       ownerId: owner.id,
+      champ: owner.def.id,
       team: owner.team,
       pos: { ...from },
       prev: { ...from },
@@ -32,6 +35,7 @@ export class CosmeticMissiles {
       kind: 'skillshot',
       id: this.nextId--,
       ownerId: owner.id,
+      champ: owner.def.id,
       team: owner.team,
       pos: { ...from },
       prev: { ...from },
@@ -56,6 +60,7 @@ export class CosmeticMissiles {
       kind: 'skillshot',
       id: this.nextId--,
       ownerId: owner.id,
+      champ: owner.def.id,
       team: owner.team,
       pos: { ...from },
       prev: { ...from },
@@ -85,14 +90,17 @@ export class CosmeticMissiles {
       const p = this.list[i];
       p.prev = { ...p.pos };
       const alive = p.kind === 'homing' ? this.stepHoming(p, dt, enemies, drawnAt) : this.stepSkillshot(p, dt, enemies, drawnAt);
-      if (!alive) this.list.splice(i, 1);
+      if (alive) continue;
+      this.list.splice(i, 1);
+      this.goals.delete(p.id);
     }
   }
 
   private stepHoming(p: HomingProjectile, dt: number, units: Unit[], drawnAt: (u: Unit) => Vec): boolean {
     const target = units.find((u) => u.id === p.targetId);
-    if (!target) return false;
-    const goal = drawnAt(target);
+    const goal = target ? drawnAt(target) : this.goals.get(p.id);
+    if (!goal) return false;
+    this.goals.set(p.id, goal);
     const d = dist(p.pos, goal);
     const stepLen = p.speed * dt;
     if (d <= stepLen) return false;

@@ -46,6 +46,39 @@ export const ALCOVE_FLOOR: readonly Vec[] = (() => {
 const MOUTH_LEFT = ALCOVE_FLOOR[0].x;
 const MOUTH_RIGHT = ALCOVE_FLOOR[ALCOVE_FLOOR.length - 1].x;
 
+/** A patch of brush: a rectangle with round corners, by its center. */
+export interface Brush {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export const BRUSH_CORNER = 70;
+
+/**
+ * Four patches along the upper wall, laid out like the ones on the upper-left side of the Howling
+ * Abyss bridge: one toward each outer turret, just past its reach, and a pair in the middle, here
+ * on either side of the river. The same distance from both bases.
+ */
+export const BRUSHES: readonly Brush[] = [-1300, -510, 510, 1300].map((x) => ({ x: WORLD_SIZE.width / 2 + x, y: 130, width: Math.abs(x) > 1000 ? 480 : 440, height: 240 }));
+
+/** Which patch of brush (its place in BRUSHES) a point is in; -1 for none. */
+export function brushAt(p: Vec): number {
+  return BRUSHES.findIndex((b) => {
+    const dx = Math.abs(p.x - b.x) - b.width / 2 + BRUSH_CORNER;
+    const dy = Math.abs(p.y - b.y) - b.height / 2 + BRUSH_CORNER;
+    return Math.hypot(Math.max(0, dx), Math.max(0, dy)) + Math.min(0, Math.max(dx, dy)) <= BRUSH_CORNER;
+  });
+}
+
+/** Whether the lane's lower wall stands between two points, one of them in the alcove. */
+export function wallBetween(a: Vec, b: Vec): boolean {
+  const { height } = WORLD_SIZE;
+  if (a.y > height === b.y > height) return false;
+  const x = a.x + ((b.x - a.x) * (height - a.y)) / (b.y - a.y);
+  return x < ALCOVE_WALL[0].x || x > ALCOVE_WALL[ALCOVE_WALL.length - 1].x;
+}
+
 /** Whether a point past the lane's edge is on the alcove's floor. */
 function inAlcove(p: Vec): boolean {
   return ALCOVE_FLOOR.every((a, i) => {

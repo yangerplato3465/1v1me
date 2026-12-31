@@ -12,9 +12,11 @@ import {
   type Snapshot,
   type Welcome,
 } from '../net/protocol';
+import type { LastSeen } from '../sim/knowledge';
 import { clamp, dist, lerpVec, normalize, sub, type Vec } from '../sim/math';
+import type { Sight } from '../sim/sight';
 import { ZoneClock } from './zoneClock';
-import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit, type WindWall, type Zone } from '../sim/world';
+import { isChampion, isHiddenFrom, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 import { CosmeticMissiles } from './cosmetic';
 import { Predictor } from './prediction';
 import { Smoothing } from './smoothing';
@@ -56,9 +58,15 @@ class MirrorView implements GameView {
   shadows: Shadow[] = [];
   walls: WindWall[] = [];
   zones: Zone[] = [];
+  sights: Sight[] = [];
 
   isAlive(u: Unit): boolean {
     return u.respawnIn <= 0;
+  }
+
+  /** The server only sends what your side sees. */
+  canSee(team: Team, u: Unit): boolean {
+    return !isHiddenFrom(u, team);
   }
 }
 
@@ -90,6 +98,7 @@ export interface ConnectOptions {
  */
 export class OnlineSession implements Session, Lobby {
   readonly view = new MirrorView();
+  missing: readonly LastSeen[] = [];
   playerId = -1;
   tickRate = 30;
   private frames: Frame[] = [];
@@ -263,7 +272,7 @@ export class OnlineSession implements Session, Lobby {
    */
   private waitingForOpponent(): boolean {
     if (this.practice || this.disconnected || this.matched) return false;
-    this.matched = [...this.view.units.values()].filter(isChampion).length >= 2;
+    this.matched = [...this.view.units.values()].filter(isChampion).length + this.missing.length >= 2;
     return !this.matched;
   }
   private matched = false;
@@ -288,6 +297,8 @@ export class OnlineSession implements Session, Lobby {
     this.serverProjectiles = s.projectiles;
     this.serverShadows = s.shadows;
     this.view.walls = s.walls ?? [];
+    this.view.sights = s.sights ?? [];
+    this.missing = s.missing ?? [];
     this.zoneClock.onSnapshot(s.tick, s.zones ?? [], this.tickRate, Math.max(this.renderTick, s.tick - this.smoothing.delay - RESYNC_TICKS));
     this.showProjectiles();
     this.frames.push({

@@ -44,8 +44,8 @@ async function until<T>(read: () => T | null | undefined | false | Promise<T | n
 
 const client = () => new Client(`http://localhost:${PORT}`);
 const unitIn = (s: Snapshot | null, id: number) => s?.units.find((u) => u.id === id);
-/** Champions in a snapshot; the rest are turrets and minions. */
-const champions = (s: Snapshot | null) => s?.units.filter((u) => u.champ in CHAMPIONS) ?? [];
+/** The champions a snapshot tells of, the enemy's too while it is out of sight; the other units are turrets and minions. */
+const champions = (s: Snapshot | null) => (s ? [...s.units.filter((u) => u.champ in CHAMPIONS), ...(s.missing ?? [])] : []);
 
 beforeAll(async () => {
   await server.listen(PORT);
@@ -66,16 +66,17 @@ describe('DuelRoom', () => {
     expect(new Set(champions(s).map((u) => u.team))).toEqual(new Set(['blue', 'red']));
     expect(s.units.filter((u) => u.champ === 'turret-outer')).toHaveLength(2);
 
+    // Each is at its own end of the lane, out of the other's sight.
+    expect(unitIn(s, wb.unitId)).toBeUndefined();
+    expect(s.missing!.map((m) => m.id)).toEqual([wb.unitId]);
+
     const startA = unitIn(s, wa.unitId)!.pos;
-    const startB = unitIn(s, wb.unitId)!.pos;
+    const startB = unitIn(await until(b.latest), wb.unitId)!.pos;
     // The forged unitId must be ignored: commands always drive the sender's own unit.
     a.room.send(MSG.command, { seq: 0, cmd: { type: 'move', target: { x: startA.x, y: startA.y - 300 }, unitId: wb.unitId } });
 
-    const moved = await until(() => {
-      const u = unitIn(b.latest(), wa.unitId);
-      return u && u.pos.y < startA.y - 50 ? b.latest() : null;
-    });
-    expect(unitIn(moved, wb.unitId)!.pos).toEqual(startB);
+    await until(() => unitIn(a.latest(), wa.unitId)!.pos.y < startA.y - 50);
+    expect(unitIn(b.latest(), wb.unitId)!.pos).toEqual(startB);
 
     await Promise.all([a.room.leave(), b.room.leave()]);
   });
@@ -101,7 +102,7 @@ describe('DuelRoom', () => {
     const [wa, wb] = await Promise.all([a.welcome, b.welcome]);
     const s = await until(() => (champions(a.latest()).length === 2 ? a.latest() : null));
     // b's hover locked in; a hovered nothing, so got a random champion.
-    expect(unitIn(s, wb.unitId)!.champ).toBe('exiledblade');
+    expect(champions(s).find((u) => u.id === wb.unitId)!.champ).toBe('exiledblade');
     expect(PLAYABLE.map((c) => c.id)).toContain(unitIn(s, wa.unitId)!.champ);
     expect(selects.get(a.room)!.some((st) => st.phase === 'final' && st.enemy?.champ === 'exiledblade')).toBe(true);
     await Promise.all([a.room.leave(), b.room.leave()]);
@@ -176,7 +177,7 @@ describe('DuelRoom', () => {
     const me = () => session.view.units.get(session.playerId);
     await until(async () => {
       await frame();
-      return [...session.view.units.values()].filter((u) => !u.def.kind || u.def.kind === 'champion').length === 2 && me();
+      return session.missing.length === 1 && me();
     });
     for (let i = 0; i < 10; i++) await frame();
     const start = session.renderPos(me()!);
@@ -292,8 +293,10 @@ describe('room codes', () => {
       // What the friend asks for changes nothing: the creator chose.
       const friend = track(await client().joinById(host.room.roomId, { startLevel: 1 }));
       const s = await until(() => (champions(host.latest()).length === 2 ? host.latest() : null));
-      for (const u of champions(s)) {
-        expect(u).toMatchObject({ level: startLevel, skillPoints: startLevel, ranks: { Q: 0, W: 0, E: 0, R: 0 } });
+      expect(champions(s).map((u) => u.level)).toEqual([startLevel, startLevel]);
+      for (const player of [host, friend]) {
+        const mine = unitIn(await until(player.latest), (await player.welcome).unitId);
+        expect(mine).toMatchObject({ level: startLevel, skillPoints: startLevel, ranks: { Q: 0, W: 0, E: 0, R: 0 } });
       }
       expect(selects.get(friend.room)!.every((state) => state.startLevel === startLevel)).toBe(true);
       expect(selects.get(friend.room)!.length).toBeGreaterThan(0);

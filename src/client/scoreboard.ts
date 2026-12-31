@@ -9,7 +9,8 @@ import { COLORS, SUMMONER_COLORS } from './theme';
 import { renderPortraits } from './three/showcase';
 
 export interface ScoreRow {
-  unit: Unit;
+  /** The champion, or the enemy's as you last saw it. */
+  unit: Pick<Unit, 'def' | 'team' | 'level' | 'summoners' | 'item' | 'potions'>;
   cs: number;
   kills: number;
   deaths: number;

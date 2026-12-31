@@ -3,6 +3,7 @@ import {
   FOUNTAIN_RADIUS,
   SUMMONERS,
   SUMMONER_SLOTS,
+  WARDING,
   atRank,
   igniteDamage,
   type AbilityDef,
@@ -11,7 +12,8 @@ import {
   type SummonerSlot,
 } from './defs';
 import { add, clamp, dist, len, lerpVec, normalize, scale, sub, type Vec } from './math';
-import { bonusAttackDamage, canDrinkPotion, canRankUp, chargedRange, chargingOf, evasionOf, hasFury, isAirborne, isChampion, isMinion, isStructure, isStunned, mitigate, potionOf, readiedOf, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
+import { BRUSHES, brushAt } from './terrain';
+import { bonusAttackDamage, canDrinkPotion, canPlaceWard, canRankUp, chargedRange, chargingOf, evasionOf, hasFury, isAirborne, isChampion, isMinion, isStructure, isStunned, mitigate, potionOf, readiedOf, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
 
 export interface BotOptions {
   /** Seconds before it reacts to a skillshot it can see coming (from the start of the cast). */
@@ -40,12 +42,17 @@ const DODGE_MARGIN = 35;
 const TURRET_MARGIN = 120;
 /** How far behind its frontmost minion it waits for the wave. */
 const WAVE_SPACING = 300;
+/** A foe last seen this close to a patch of brush went into it. */
+const INTO_BRUSH = 100;
+/** Seconds it remembers where it last saw the foe. */
+const REMEMBERS = 6;
 
 /**
  * Practice opponent that plays any champion through the same commands a player uses:
  * auto-attacks (orb-walking when ranged), casts its abilities by kind, and sidesteps
  * skillshots after a reaction delay, but not always, so it stays beatable. On a lane it
- * also farms minions and respects the enemy turret.
+ * also farms minions and respects the enemy turret. It only knows what its side sees: when you
+ * disappear into brush in front of it, it wards that brush if it can.
  */
 export class PracticeBot {
   private thinkIn = 0;
@@ -54,6 +61,8 @@ export class PracticeBot {
   private time = 0;
   private foeVel: Vec = { x: 0, y: 0 };
   private lastFoePos: Vec | null = null;
+  /** Where it last saw a foe now out of sight, until it stops looking for it. */
+  private lostAt: { pos: Vec; time: number } | null = null;
   /** Threats already judged (dodge or not), so each skillshot is decided once. */
   private readonly judged = new Map<string, { dodge: boolean; at: number }>();
 
@@ -110,7 +119,13 @@ export class PracticeBot {
     this.spendSkillPoints(me);
     // Its starting item: the one its champion suggests.
     if (!me.item) this.issue({ type: 'buy', item: me.def.starterItem ?? 'guardiansHorn' });
-    this.trackFoe(foe, dt);
+    const seesFoe = this.world.canSee(me.team, foe);
+    if (seesFoe) this.trackFoe(foe, dt);
+    else if (this.lastFoePos) {
+      this.lostAt = { pos: this.lastFoePos, time: this.time };
+      this.lastFoePos = null;
+      this.foeVel = { x: 0, y: 0 };
+    }
     if (!this.world.isAlive(me) || me.cast || me.dash) return;
 
     this.thinkIn -= dt;
@@ -119,6 +134,11 @@ export class PracticeBot {
     this.thinkIn = THINK_SECONDS * (0.7 + this.rng() * 0.6);
 
     const laning = !!this.world.fountains[me.team];
+    if (!seesFoe) {
+      this.withoutFoe(me, laning);
+      return;
+    }
+    this.lostAt = null;
     if (!this.world.isAlive(foe)) {
       if (laning) this.farm(me);
       else if (dist(me.pos, me.spawn) > 50) this.issue({ type: 'move', target: me.spawn });
@@ -148,6 +168,46 @@ export class PracticeBot {
       return;
     }
     this.fight(me, foe);
+  }
+
+  /** The foe is somewhere out of sight: it finishes what it was casting, wards the brush the foe went into, and farms. */
+  private withoutFoe(me: Unit, laning: boolean): void {
+    this.usePotion(me);
+    const rite = riteOf(me);
+    if (rite) {
+      // Nothing to shoot: walk off to end it once it may.
+      const ability = me.def.abilities[rite.slot];
+      if (ability?.kind === 'rite' && rite.elapsed > ability.rootTime) this.issue({ type: 'move', target: me.spawn });
+      return;
+    }
+    if (this.dodge(me)) return;
+    if (this.lostAt && this.time - this.lostAt.time > REMEMBERS) this.lostAt = null;
+    const lost = this.lostAt?.pos;
+    const charge = chargingOf(me);
+    if (charge) {
+      this.issue({ type: 'cast', slot: charge.slot, target: lost ?? me.pos, release: true });
+      return;
+    }
+    if (lost) this.wardBrush(me, lost);
+    if (laning) {
+      if (!this.avoidTurret(me)) this.farm(me);
+    } else if (lost && dist(me.pos, lost) > 50) this.issue({ type: 'move', target: lost });
+  }
+
+  /** Puts a ward in the brush the foe went into, if there is one in reach. */
+  private wardBrush(me: Unit, lost: Vec): void {
+    if (!canPlaceWard(me)) return;
+    const inside = (b: (typeof BRUSHES)[number], p: Vec): Vec => ({
+      x: clamp(p.x, b.x - b.width / 2 + 60, b.x + b.width / 2 - 60),
+      y: clamp(p.y, b.y - b.height / 2 + 60, b.y + b.height / 2 - 60),
+    });
+    const brush = BRUSHES.findIndex((b) => dist(lost, inside(b, lost)) <= INTO_BRUSH + 60);
+    if (brush < 0 || brush === brushAt(me.pos)) return;
+    // The nearest of it, a little way in.
+    const spot = inside(BRUSHES[brush], me.pos);
+    if (dist(me.pos, spot) > WARDING.range) return;
+    this.issue({ type: 'ward', target: spot });
+    this.lostAt = null;
   }
 
   private issue(cmd: PlayerCommand): void {
@@ -213,12 +273,12 @@ export class PracticeBot {
     };
 
     for (const p of this.world.projectiles) {
-      if (p.kind !== 'skillshot' || p.team === me.team || p.hitIds.includes(me.id)) continue;
+      if (p.kind !== 'skillshot' || p.team === me.team || p.hitIds.includes(me.id) || !this.world.sees(me.team, p.pos)) continue;
       // It saw the cast telegraph before the missile left, so count that time too.
       consider(`p${p.id}`, p.pos, p.dir, p.width, p.speed, p.range - p.travelled, p.travelled / p.speed + 0.25, 0);
     }
     for (const u of this.world.units.values()) {
-      if (u.team === me.team || !u.cast) continue;
+      if (u.team === me.team || !u.cast || !this.world.canSee(me.team, u)) continue;
       const ability = u.def.abilities[u.cast.slot];
       if (ability?.kind !== 'skillshot') continue;
       const castStart = Math.round((this.time - (u.cast.total - u.cast.remaining)) * 10);
@@ -268,7 +328,7 @@ export class PracticeBot {
   /** An enemy skillshot about to reach it, for a wind wall. */
   private incomingSkillshot(me: Unit): Vec | null {
     for (const p of this.world.projectiles) {
-      if (p.kind !== 'skillshot' || p.team === me.team || p.hitIds.includes(me.id)) continue;
+      if (p.kind !== 'skillshot' || p.team === me.team || p.hitIds.includes(me.id) || !this.world.sees(me.team, p.pos)) continue;
       const r = sub(me.pos, p.pos);
       const along = r.x * p.dir.x + r.y * p.dir.y;
       const cross = Math.abs(p.dir.x * r.y - p.dir.y * r.x);
@@ -459,7 +519,7 @@ export class PracticeBot {
           return true;
         }
         case 'cull': {
-          const near = (u: Unit) => u.team !== me.team && !isStructure(u) && this.world.isTargetable(u) && dist(me.pos, u.pos) <= ability.radius;
+          const near = (u: Unit) => u.team !== me.team && !isStructure(u) && this.world.canTarget(me, u) && dist(me.pos, u.pos) <= ability.radius;
           const crowd = [...this.world.units.values()].filter((u) => isMinion(u) && near(u)).length;
           // On the foe, or on a wave to build Fury (never spending it there).
           if (!(targetable && near(foe)) && (crowd < 3 || hasFury(me))) break;
@@ -640,7 +700,7 @@ export class PracticeBot {
     if (me.windup) return;
     const reach = (u: Unit) => me.def.attackRange + me.def.radius + u.def.radius;
     const minions = [...this.world.units.values()]
-      .filter((u) => u.team !== me.team && isMinion(u) && this.world.isTargetable(u))
+      .filter((u) => u.team !== me.team && isMinion(u) && this.world.canTarget(me, u))
       .sort((a, b) => a.hp - b.hp);
     const target =
       minions.find((m) => m.hp <= mitigate(me.stats.attackDamage, 'physical', m, me) && dist(me.pos, m.pos) <= reach(m) + 200) ??

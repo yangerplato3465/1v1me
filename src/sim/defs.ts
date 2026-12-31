@@ -188,6 +188,8 @@ export interface SkillshotAbility extends DamagingAbility {
   dodgeable?: boolean;
   /** Stuns the enemy hit, longer the further the missile flew (LoL's Shocking Orb). */
   stun?: { min: number; max: number; perUnit: number };
+  /** Its side sees this far around the missile as it flies. */
+  sight?: number;
 }
 
 /**
@@ -228,6 +230,8 @@ export interface EyeAbility extends DamagingAbility {
   slow: number;
   centerSlow: Ranked;
   slowDuration: number;
+  /** Its side sees this far around where it lands, for a moment. */
+  sight: number;
 }
 
 /**
@@ -341,7 +345,14 @@ export interface BlinkAbility extends AbilityBase {
   /** Maximum teleport distance; aiming further blinks this far in that direction. */
   range: number;
   /** Homing bolt fired on landing at the nearest enemy in range, preferring ones you marked. */
-  bolt?: { range: number; speed: number; damage: Ranked; damageType: DamageType };
+  bolt?: {
+    range: number;
+    speed: number;
+    damage: Ranked;
+    damageType: DamageType;
+    /** Seconds its target is revealed. It needn't be in sight to be hit. */
+    reveals: number;
+  };
 }
 
 /**
@@ -428,6 +439,8 @@ export interface WindWallAbility extends AbilityBase {
   /** How far in front of the caster's center the wall stands. */
   distance: number;
   duration: number;
+  /** Its side sees this far around the wall while it stands. */
+  sight: number;
 }
 
 /**
@@ -916,6 +929,23 @@ export const WARDING = {
   seen: 2,
 } as const;
 
+/**
+ * LoL's sight (wiki: Sight, Brush). Everyone on a side shares what any of them sees; distances are
+ * center to center. A basic attack or a spell aimed at someone, from out of the enemy's sight, shows
+ * them the attacker and `reveal.radius` around it for a while.
+ */
+export const SIGHT = {
+  champion: 1350,
+  turret: 1350,
+  minion: 1200,
+  ward: 900,
+  /** Around its own fountain. */
+  base: 1350,
+  reveal: { radius: 300, seconds: 2 },
+  /** How long a blast lights up where it landed ("briefly" on the wiki). */
+  blastSeconds: 1,
+} as const;
+
 /** What `range` (level 1 to 18) comes to at this average level. */
 export const atAverageLevel = ([first, last]: readonly [number, number], level: number): number =>
   first + ((last - first) * (level - 1)) / (MAX_LEVEL - 1);
@@ -1020,7 +1050,7 @@ export const WAYFINDER: ChampionDef = {
       manaCost: 70,
       castTime: 0.25,
       range: 475,
-      bolt: { range: 750, speed: 2000, damage: [80, 130, 180, 230, 280], damageType: 'magic' },
+      bolt: { range: 750, speed: 2000, damage: [80, 130, 180, 230, 280], damageType: 'magic', reveals: 1 },
     },
     R: {
       kind: 'skillshot',
@@ -1037,6 +1067,7 @@ export const WAYFINDER: ChampionDef = {
       apRatio: 1.2,
       stopsAtFirstHit: false,
       minionDamage: [150, 225, 300], // against minions and non-epic monsters
+      sight: 650,
     },
   },
 };
@@ -1206,6 +1237,7 @@ export const EXILED_BLADE: ChampionDef = {
       width: [320, 390, 460, 530, 600],
       distance: 300, // LoL: it drifts out to about 300 in front of him
       duration: 4,
+      sight: 450,
     },
     E: {
       kind: 'sweepingBlade',
@@ -1412,6 +1444,7 @@ export const ARCANE_ASCENDANT: ChampionDef = {
       slow: 0.25,
       centerSlow: [0.6, 0.65, 0.7, 0.75, 0.8],
       slowDuration: 2.5,
+      sight: 250,
     },
     E: {
       kind: 'skillshot',
