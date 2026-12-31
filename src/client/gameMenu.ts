@@ -43,7 +43,6 @@ export class GameMenu {
     this.dialog.addEventListener('mousedown', (e) => {
       if (e.target === this.dialog) this.close();
     });
-    this.dialog.addEventListener('contextmenu', (e) => e.preventDefault());
     document.body.append(this.dialog);
   }
 

@@ -46,7 +46,6 @@ export class Controls {
     /** Where a unit is drawn right now, so clicks test what you see. */
     private readonly drawnAt: (u: Unit) => Drawn = (u) => ({ pos: u.pos, lift: 0 }),
   ) {
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
     // LoL's mouse-wheel zoom: scroll down to zoom out, up to zoom in.
     canvas.addEventListener(

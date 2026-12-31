@@ -59,6 +59,9 @@ function translatePage(): void {
 }
 
 async function runGame(session: Session, settings: Settings): Promise<void> {
+  // Right-click is an order here, so the browser's menu stays shut over everything: the game, its panels and
+  // the end screen, which can come up under a click. Leaving the match reloads the page, which ends this.
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
   const resolution = Math.min(window.devicePixelRatio, 2);
   // Two layers: three.js draws the 3D world, and a transparent Pixi canvas on top draws the
   // HUD, health bars and combat text. Input goes to the top canvas.
