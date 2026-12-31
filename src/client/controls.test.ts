@@ -117,6 +117,33 @@ describe('right-click', () => {
   });
 });
 
+describe('cursor', () => {
+  it('shows what a click would do: move, attack, aim, or champions only', () => {
+    const { world, camera, controls, key } = setup('normal');
+    const minion = world.addUnit(MELEE_MINION, 'red', { x: 1250, y: 800 });
+    const foe = world.addUnit(EXILED_BLADE, 'red', { x: 1000, y: 1150 });
+    const friend = world.addUnit(MELEE_MINION, 'blue', { x: 750, y: 800 });
+    const canvas = document.querySelector('canvas')!;
+    const over = (p: { x: number; y: number }) => {
+      const s = camera.worldToScreen(p, 40);
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: s.x, clientY: s.y }));
+      controls.update(1 / 60);
+      return controls.cursor;
+    };
+    const ground = { x: 1000, y: 500 };
+    expect([over(ground), over(friend.pos), over(minion.pos), over(foe.pos)]).toEqual(['normal', 'ally', 'enemy', 'enemy']);
+    expect(canvas.style.cursor).toContain('url(');
+    key('keydown', 'Backquote');
+    expect([over(ground), over(minion.pos), over(foe.pos)]).toEqual(['championsOnly', 'championsOnly', 'enemyChampion']);
+    key('keyup', 'Backquote');
+    key('keydown', 'KeyA');
+    expect([over(ground), over(minion.pos)]).toEqual(['aim', 'aimEnemy']);
+    key('keydown', 'Escape');
+    key('keydown', 'KeyQ');
+    expect([over(ground), over(friend.pos), over(foe.pos)]).toEqual(['aim', 'aim', 'aimEnemy']);
+  });
+});
+
 describe('Escape', () => {
   it('puts away what is being aimed first, and opens the menu when nothing is', () => {
     const { controls, key } = setup('normal');

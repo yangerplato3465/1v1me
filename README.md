@@ -626,6 +626,10 @@ champion you choose for it in champion select.
   unit's original (`CLICK_ZONES`), so a minion can be clicked within 115 units of its center
   though its body only reaches about 45. A new champion should get an entry there. Clicks are
   tested where a unit is drawn, which online trails its newest known position by about 70 ms.
+- **Mouse cursors.** Our own drawings with LoL's meanings (`src/client/cursors.ts`): an arrowhead,
+  with a blue gem over an ally and a red one while "target champions only" is held; a red sword
+  over an enemy, silver with a small sight when only champions count; a round sight while
+  aiming, ringed in red over an enemy.
 - **Size and framing.** Ranges are LoL's own numbers, so they only look right if the camera
   and the models are LoL-sized too. The camera sits 2250 units from what it looks at (1000
   fully zoomed in), LoL's own limits, so about 1640 world units fit the screen height
@@ -650,6 +654,7 @@ src/client/   rendering, camera, input, HUD
   renderer.ts the 3D scene (three.js) plus a Pixi overlay for health bars and combat text
   camera.ts   LoL-style perspective camera: follow, free pan, per-side offset, zoom
   picking.ts  which unit the cursor is on
+  cursors.ts  the match's mouse cursors, drawn as SVG
   overlay.ts  health bars and labels pinned above 3D models
   three/      map, unit models, missiles, and the floor painter for rings and aim indicators
   hud.ts      the HUD (Pixi, drawn on a transparent canvas over the 3D one)

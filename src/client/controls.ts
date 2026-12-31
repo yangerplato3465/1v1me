@@ -2,6 +2,7 @@ import type { AbilitySlot, SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
 import { AROUND_SELF, chargingOf, isChampion, isUntargetable, recastOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
 import type { Camera } from './camera';
+import { cursorCss, type CursorKind } from './cursors';
 import { pickUnit, type Drawn } from './picking';
 import { castModeFor, type Settings } from './settings';
 
@@ -25,6 +26,8 @@ export class Controls {
   private selfHeld = false;
   private backquoteHeld = false;
   hoverId: number | null = null;
+  /** The mouse cursor showing. */
+  cursor: CursorKind | null = null;
   /** Tab held: the scoreboard is up. */
   scoreHeld = false;
   /** Escape pressed with nothing to cancel. */
@@ -125,13 +128,26 @@ export class Controls {
 
   update(dt: number): void {
     this.hoverId = this.pickEnemy()?.id ?? null;
-    this.canvas.style.cursor = this.hoverId !== null || this.attackMoveArmed || this.aiming ? 'crosshair' : 'default';
+    const cursor = this.cursorKind();
+    if (cursor !== this.cursor) {
+      this.cursor = cursor;
+      this.canvas.style.cursor = cursorCss(cursor);
+    }
     if (!this.rightHeld) return;
     this.repeatIn -= dt;
     if (this.repeatIn <= 0) {
       this.issueMove(false);
       this.repeatIn = MOVE_REPEAT_SECONDS;
     }
+  }
+
+  /** What a click would do here, as LoL's cursors tell it. */
+  private cursorKind(): CursorKind {
+    const enemy = this.hoverId !== null;
+    if (this.attackMoveArmed || this.aiming) return enemy ? 'aimEnemy' : 'aim';
+    if (enemy) return this.championsOnly ? 'enemyChampion' : 'enemy';
+    if (this.championsOnly) return 'championsOnly';
+    return this.pickAlly() ? 'ally' : 'normal';
   }
 
   private onMouseDown(e: MouseEvent): void {
@@ -319,6 +335,14 @@ export class Controls {
     const target = this.mouseWorld;
     this.send({ type: 'move', target });
     if (withMarker) this.onMarker(target, 'move');
+  }
+
+  /** Someone on your side under the cursor, other than you. */
+  private pickAlly(): Unit | null {
+    const player = this.player;
+    if (!player) return null;
+    const allies = [...this.view.units.values()].filter((u) => u.team === player.team && u.id !== player.id && this.view.isAlive(u));
+    return pickUnit(allies, this.camera, this.mouse, this.drawnAt);
   }
 
   /** The enemy under the cursor (see picking.ts), if any. */

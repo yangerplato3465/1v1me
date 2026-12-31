@@ -1,6 +1,7 @@
 import { Application } from 'pixi.js';
 import './client/menu.css';
 import { WebGLRenderer } from 'three';
+import { showMatchCursor } from './client/cursors';
 import { Camera } from './client/camera';
 import { Controls } from './client/controls';
 import { showEndScreen } from './client/endScreen';
@@ -70,6 +71,9 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     resolution,
   });
   app.canvas.id = 'overlay';
+  showMatchCursor();
+  // The match's own cursors stay up over the HUD's buttons.
+  Object.assign(app.renderer.events.cursorStyles, { default: () => {}, pointer: () => {} });
   document.getElementById('app')!.append(gl.domElement, app.canvas);
   const fullscreenButton = document.getElementById('fullscreen-game') as HTMLButtonElement;
   fullscreenButton.hidden = false;
