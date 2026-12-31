@@ -202,7 +202,7 @@ export class Renderer {
   private readonly bufferSize = new Vector2();
   private readonly models = new Map<number, UnitModel>();
   /** How high off the ground each unit was drawn last. */
-  private readonly lifts = new Map<number, number>();
+  readonly lifts = new Map<number, number>();
   private readonly shadowModels = new Map<number, ChampionModel>();
   private readonly missiles = new Map<number, MissileView>();
   private readonly missilesSeen = new Map<number, MissileSeen>();

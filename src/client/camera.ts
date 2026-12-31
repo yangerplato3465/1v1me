@@ -84,6 +84,13 @@ export class Camera {
     return this.viewH / (VIEW_HEIGHT_UNITS * this.zoomLevel * this.widen);
   }
 
+  /** The same at a ground point anywhere in view: less the farther up the screen it is. */
+  pixelsPerUnitAt(p: Vec): number {
+    const eye = this.three.position;
+    const depth = this.three.getWorldDirection(scratch).dot({ x: p.x - eye.x, y: -eye.y, z: p.y - eye.z });
+    return (this.pixelsPerUnit * this.distance) / Math.max(depth, 1);
+  }
+
   resize(w: number, h: number): void {
     if (w === this.viewW && h === this.viewH) return;
     this.viewW = w;

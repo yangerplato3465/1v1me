@@ -88,6 +88,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     (cmd) => session.send(cmd),
     (pos, kind) => renderer.addMarker(pos, kind),
     settings,
+    (u) => ({ pos: session.renderPos(u), lift: renderer.lifts.get(u.id) ?? 0 }),
   );
   const renderer = new Renderer(gl, app.stage, session.view, camera, controls, session.playerId);
   const hud = new Hud(

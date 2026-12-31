@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
-import { WAYFINDER } from '../sim/defs';
+import { EXILED_BLADE, MELEE_MINION, WAYFINDER } from '../sim/defs';
 import { World, type PlayerCommand } from '../sim/world';
 import { Camera } from './camera';
 import { Controls } from './controls';
@@ -19,7 +19,7 @@ function setup(castMode: CastMode, overrides: Partial<Settings['slotCastModes']>
   window.dispatchEvent(new MouseEvent('mousemove', { clientX: 700, clientY: 400 }));
   const key = (type: 'keydown' | 'keyup', code: string) => window.dispatchEvent(new KeyboardEvent(type, { code }));
   const click = (button: 0 | 2) => canvas.dispatchEvent(new MouseEvent('mousedown', { button, clientX: 700, clientY: 400 }));
-  return { controls, sent, key, click, casts: () => sent.filter((c) => c.type === 'cast') };
+  return { world, me, camera, settings, controls, sent, key, click, casts: () => sent.filter((c) => c.type === 'cast') };
 }
 
 afterEach(() => {
@@ -83,6 +83,37 @@ describe('summoner spells', () => {
       { type: 'summoner', slot: 'F', target: controls.mouseWorld },
     ]);
     expect(controls.aiming).toBeNull();
+  });
+
+  it('Ignite goes on the champion under the cursor, Flash to the cursor itself', () => {
+    const { world, camera, controls, sent, key, settings } = setup('quick');
+    const foe = world.addUnit(EXILED_BLADE, 'red', { x: 1200, y: 800 });
+    const chest = camera.worldToScreen(foe.pos, 120);
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: chest.x, clientY: chest.y }));
+    expect(settings.summoners).toEqual({ D: 'flash', F: 'ignite' });
+    key('keydown', 'KeyD');
+    key('keydown', 'KeyF');
+    expect(sent.map((c) => c.type === 'summoner' && c.target)).toEqual([controls.mouseWorld, foe.pos]);
+  });
+});
+
+describe('right-click', () => {
+  it('attacks a minion clicked a little beside its body, where it is drawn, and moves otherwise', () => {
+    const { world, me, camera, settings } = setup('quick');
+    const minion = world.addUnit(MELEE_MINION, 'red', { x: 1300, y: 800 });
+    const canvas = document.createElement('canvas');
+    const sent: PlayerCommand[] = [];
+    const drawn = { x: 1200, y: 800 };
+    new Controls(canvas, world, camera, me.id, (c) => sent.push(c), () => {}, settings, (u) => ({ pos: u === minion ? drawn : u.pos, lift: 0 }));
+    const click = (x: number, y: number) => {
+      const s = camera.worldToScreen({ x, y });
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, clientX: s.x, clientY: s.y }));
+      return sent.at(-1);
+    };
+    expect(click(drawn.x, drawn.y + 100)).toEqual({ type: 'attack', targetId: minion.id });
+    expect(click(drawn.x + 180, drawn.y)?.type).toBe('move');
+    minion.statuses.push({ kind: 'untargetable', remaining: 1 } as never);
+    expect(click(drawn.x, drawn.y)?.type).toBe('move');
   });
 });
 

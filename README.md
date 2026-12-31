@@ -619,8 +619,13 @@ champion you choose for it in champion select.
 - **Camera.** A perspective camera like LoL's: it looks down at 56° through a 40° lens
   (`PITCH`, `FOV` in `src/client/camera.ts`). The sim's lane runs straight along x; the
   camera is turned 45° (`VIEW_ROTATION`) so it reads diagonally like LoL's mid lane. Clicks
-  are rays from the camera onto the floor, and clicking anywhere on an enemy's body (its
-  head included) targets it. The mouse wheel zooms.
+  are rays from the camera onto the floor. The mouse wheel zooms.
+- **Clicking on units.** Picked like in LoL (`src/client/picking.ts`): first the body you point
+  at, head included; if the cursor is on nobody's body, the invisible zone around each unit
+  counts, and the nearest body wins. The zones are LoL's selection radius and height for each
+  unit's original (`CLICK_ZONES`), so a minion can be clicked within 115 units of its center
+  though its body only reaches about 45. A new champion should get an entry there. Clicks are
+  tested where a unit is drawn, which online trails its newest known position by about 70 ms.
 - **Size and framing.** Ranges are LoL's own numbers, so they only look right if the camera
   and the models are LoL-sized too. The camera sits 2250 units from what it looks at (1000
   fully zoomed in), LoL's own limits, so about 1640 world units fit the screen height
@@ -644,6 +649,7 @@ src/net/      wire protocol (messages, snapshots, validation) and the Authority 
 src/client/   rendering, camera, input, HUD
   renderer.ts the 3D scene (three.js) plus a Pixi overlay for health bars and combat text
   camera.ts   LoL-style perspective camera: follow, free pan, per-side offset, zoom
+  picking.ts  which unit the cursor is on
   overlay.ts  health bars and labels pinned above 3D models
   three/      map, unit models, missiles, and the floor painter for rings and aim indicators
   hud.ts      the HUD (Pixi, drawn on a transparent canvas over the 3D one)

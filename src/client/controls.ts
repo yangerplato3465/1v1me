@@ -1,9 +1,9 @@
 import type { AbilitySlot, SummonerSlot } from '../sim/defs';
 import type { Vec } from '../sim/math';
-import { AROUND_SELF, chargingOf, recastOf, riteOf, sizeOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
+import { AROUND_SELF, chargingOf, isChampion, isUntargetable, recastOf, riteOf, type GameView, type PlayerCommand, type Unit } from '../sim/world';
 import type { Camera } from './camera';
+import { pickUnit, type Drawn } from './picking';
 import { castModeFor, type Settings } from './settings';
-import { bodyRadius, unitHeight } from './theme';
 
 export type MarkerKind = 'move' | 'attack';
 
@@ -46,6 +46,8 @@ export class Controls {
     private readonly send: (cmd: PlayerCommand) => void,
     private readonly onMarker: (pos: Vec, kind: MarkerKind) => void,
     private readonly settings: Settings,
+    /** Where a unit is drawn right now, so clicks test what you see. */
+    private readonly drawnAt: (u: Unit) => Drawn = (u) => ({ pos: u.pos, lift: 0 }),
   ) {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
@@ -151,7 +153,7 @@ export class Controls {
       const target = this.pickEnemy();
       if (target) {
         this.send({ type: 'attack', targetId: target.id });
-        this.onMarker(target.pos, 'attack');
+        this.onMarker(this.drawnAt(target).pos, 'attack');
         return;
       }
       this.issueMove(true);
@@ -177,7 +179,7 @@ export class Controls {
           championsOnly: this.championsOnly,
         });
       }
-      this.onMarker(target?.pos ?? this.mouseWorld, 'attack');
+      this.onMarker(target ? this.drawnAt(target).pos : this.mouseWorld, 'attack');
     }
   }
 
@@ -199,8 +201,10 @@ export class Controls {
     // Summoner spells always quick cast at the cursor, like LoL's default for them.
     const summoner = SUMMONER_KEYS[e.code];
     if (summoner) {
-      // Over an enemy's body (often its head, above its feet), aim at that enemy.
-      const hovered = this.pickEnemy();
+      // Ignite and Exhaust over an enemy champion's body (often its head, above its feet) aim at
+      // that champion. Flash always goes to the cursor itself.
+      const id = this.player?.summoners[summoner];
+      const hovered = id === 'ignite' || id === 'exhaust' ? this.pickEnemy(true) : null;
       this.send({ type: 'summoner', slot: summoner, target: hovered ? { ...hovered.pos } : this.mouseWorld });
       return;
     }
@@ -317,38 +321,13 @@ export class Controls {
     if (withMarker) this.onMarker(target, 'move');
   }
 
-  /**
-   * Hit-tests each enemy's body as it stands on screen, not just its footprint, so clicking a
-   * champion's head works: a capsule from its feet to the top of its model, a bit wider than
-   * the body.
-   */
-  private pickEnemy(): Unit | null {
+  /** The enemy under the cursor (see picking.ts), if any. */
+  private pickEnemy(championsOnly = this.championsOnly): Unit | null {
     const player = this.player;
     if (!player) return null;
-    let best: Unit | null = null;
-    let bestDist = Infinity;
-    for (const u of this.view.units.values()) {
-      if (u.team === player.team || !this.view.isAlive(u)) continue;
-      if (this.championsOnly && u.def.kind && u.def.kind !== 'champion') continue;
-      const feet = this.camera.worldToScreen(u.pos);
-      const head = this.camera.worldToScreen(u.pos, unitHeight(u));
-      const side = this.camera.worldToScreen({ x: u.pos.x + bodyRadius(u.def) * sizeOf(u), y: u.pos.y });
-      const r = Math.max(Math.hypot(side.x - feet.x, side.y - feet.y) * 1.25, 10);
-      const d = distanceToSegment(this.mouse, feet, head);
-      if (d > r) continue;
-      if (d < bestDist) {
-        best = u;
-        bestDist = d;
-      }
-    }
-    return best;
+    const enemies = [...this.view.units.values()].filter(
+      (u) => u.team !== player.team && this.view.isAlive(u) && !isUntargetable(u) && (!championsOnly || isChampion(u)),
+    );
+    return pickUnit(enemies, this.camera, this.mouse, this.drawnAt);
   }
-}
-
-function distanceToSegment(p: Vec, a: Vec, b: Vec): number {
-  const abx = b.x - a.x;
-  const aby = b.y - a.y;
-  const l2 = abx * abx + aby * aby;
-  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2)) : 0;
-  return Math.hypot(p.x - (a.x + abx * t), p.y - (a.y + aby * t));
 }
