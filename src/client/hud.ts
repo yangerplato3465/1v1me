@@ -1,13 +1,17 @@
-import { Container, Graphics, GraphicsPath, Text } from 'pixi.js';
+import { Container, Graphics, GraphicsPath, Sprite, Text } from 'pixi.js';
 import { clamp } from '../sim/math';
-import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, SUMMONERS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
-import { canRankUp, dominusOf, evasionOf, grandmasterOf, hasFury, readiedOf, resistsOf, shieldOf, type Unit } from '../sim/world';
+import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, POTION, SUMMONERS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
+import { canDrinkPotion, canRankUp, chargingOf, cooldownOf, dominusOf, evasionOf, grandmasterOf, hasFury, potionOf, readiedOf, recastInReach, recastOf, resistsOf, riteOf, shieldOf, tempestHaste, type GameView, type Unit } from '../sim/world';
 import { VERSION } from '../net/version';
+import { POTION_ICON, abilityIcon, showsSecond } from './abilityIcons';
+import { iconTexture } from './iconTexture';
 import { t, tName } from './i18n';
 import { GLYPH_SIZE, SPELL_GLYPHS } from './spellGlyphs';
 import { COLORS, FONT, MONO, SUMMONER_COLORS, resourceColor } from './theme';
 
 export interface HudInfo {
+  /** The match, for what your second parts can reach. */
+  view: GameView;
   fps: number;
   tickRate: number;
   kills: number;
@@ -27,7 +31,7 @@ export interface HudInfo {
 
 const SLOT = 64;
 const SLOT_GAP = 10;
-const PANEL_W = 440;
+const PANEL_W = 526;
 const SUMMONER = 48;
 const SUMMONER_GAP = 8;
 /** The icon inside a summoner spell's button. */
@@ -51,6 +55,27 @@ function label(size: number, opts: { color?: number; bold?: boolean; mono?: bool
   });
 }
 
+/** Whole seconds, then tenths in the last one, never reading 0 while there's still some left. */
+const seconds = (left: number): string => (left < 1 ? Math.max(0.1, left).toFixed(1) : String(Math.ceil(left)));
+
+/** Darkens the part of a square still to wait for (`share`), sweeping away clockwise from the top like LoL's. */
+function pie(g: Graphics, x: number, y: number, size: number, share: number): void {
+  const left = clamp(share, 0, 1);
+  if (left <= 0) return;
+  const h = size / 2;
+  /** The square's edge in the direction `turn` (0 = up, clockwise). */
+  const edge = (turn: number) => {
+    const a = turn * Math.PI * 2;
+    const dx = Math.sin(a);
+    const dy = -Math.cos(a);
+    const k = h / Math.max(Math.abs(dx), Math.abs(dy));
+    return [x + h + dx * k, y + h + dy * k];
+  };
+  const from = 1 - left;
+  const corners = [0.125, 0.375, 0.625, 0.875].filter((c) => c > from);
+  g.poly([x + h, y + h, ...[from, ...corners, 1].flatMap(edge)]).fill({ color: 0x000000, alpha: 0.5 });
+}
+
 interface SummonerLabels {
   /** The spell's icon, the same as in champion select; redrawn when the spell changes. */
   icon: Graphics;
@@ -61,6 +86,7 @@ interface SummonerLabels {
 }
 
 interface SlotLabels {
+  icon: Sprite;
   key: Text;
   cooldown: Text;
   /** Level-up button above the slot, shown while a skill point can go into it. */
@@ -70,6 +96,9 @@ interface SlotLabels {
 export class Hud {
   readonly root = new Container();
   private readonly panel = new Graphics();
+  /** Cooldown shades and frames, over the icons. */
+  private readonly over = new Graphics();
+  private readonly potion = { icon: new Sprite(), key: label(12, { bold: true }), count: label(13, { bold: true }), left: label(16, { bold: true }), name: label(10, { color: COLORS.muted }) };
   private readonly slots: Record<AbilitySlot, SlotLabels>;
   private readonly summonerSlots: Record<SummonerSlot, SummonerLabels>;
   private readonly info = label(13, { mono: true, color: COLORS.muted });
@@ -89,7 +118,7 @@ export class Hud {
   private readonly manaText = label(11, { bold: true });
   private readonly manaRegen = label(11, { bold: true, color: 0xc6dcff });
 
-  constructor(onLevelUp: (slot: AbilitySlot) => void) {
+  constructor(onLevelUp: (slot: AbilitySlot) => void, onPotion: () => void) {
     this.info.anchor.set(1, 0);
     this.score.anchor.set(0.5, 0);
     this.farm.anchor.set(0.5, 0);
@@ -108,6 +137,10 @@ export class Hud {
       this.hpText, this.hpRegen, this.manaText, this.manaRegen, this.banner, this.bannerNote,
     );
     const slots = {} as Record<AbilitySlot, SlotLabels>;
+    const icons = Object.fromEntries(ABILITY_SLOTS.map((slot) => [slot, new Sprite()])) as Record<AbilitySlot, Sprite>;
+    // Icons sit on the panel, under the shades, and those under the text.
+    this.root.addChildAt(this.over, 1);
+    for (const icon of [...Object.values(icons), this.potion.icon]) this.root.addChildAt(icon, 1);
     for (const slot of ABILITY_SLOTS) {
       const key = label(14, { bold: true });
       key.text = slot;
@@ -129,7 +162,7 @@ export class Hud {
         onLevelUp(slot);
       });
       this.root.addChild(key, cooldown, plus);
-      slots[slot] = { key, cooldown, plus };
+      slots[slot] = { icon: icons[slot], key, cooldown, plus };
     }
     this.slots = slots;
     const summonerSlots = {} as Record<SummonerSlot, SummonerLabels>;
@@ -147,12 +180,26 @@ export class Hud {
       summonerSlots[slot] = { icon, spell: null, key, cooldown, name };
     }
     this.summonerSlots = summonerSlots;
+    const { icon, key, count, left, name } = this.potion;
+    key.text = '1';
+    count.anchor.set(1);
+    left.anchor.set(0.5);
+    name.anchor.set(0.5, 0);
+    name.text = t().hud.potion;
+    icon.eventMode = 'static';
+    icon.cursor = 'pointer';
+    icon.on('pointerdown', (e) => {
+      e.stopPropagation();
+      onPotion();
+    });
+    this.root.addChild(key, count, left, name);
   }
 
   update(screenW: number, screenH: number, player: Unit, alive: boolean, info: HudInfo): void {
     const px = Math.round(screenW / 2 - PANEL_W / 2);
     const py = Math.round(screenH - PANEL_H - 14);
     const g = this.panel.clear();
+    const over = this.over.clear();
     g.roundRect(px, py, PANEL_W, PANEL_H, 12)
       .fill({ color: 0x0c1410, alpha: 0.9 })
       .stroke({ width: 2, color: COLORS.gold, alpha: 0.7 });
@@ -177,7 +224,7 @@ export class Hud {
 
     // Ability slots with a top-down cooldown shade; empty slots are dimmed.
     const rowW = ABILITY_SLOTS.length * SLOT + (ABILITY_SLOTS.length - 1) * SLOT_GAP;
-    const groupW = rowW + GROUP_GAP + SUMMONER_SLOTS.length * SUMMONER + (SUMMONER_SLOTS.length - 1) * SUMMONER_GAP;
+    const groupW = rowW + GROUP_GAP + SUMMONER_SLOTS.length * SUMMONER + (SUMMONER_SLOTS.length - 1) * SUMMONER_GAP + GROUP_GAP + SUMMONER;
     const rowX = px + (PANEL_W - groupW) / 2;
 
     // Summoner spells right of R, like LoL: the spell's icon on its color, dark while on cooldown.
@@ -202,12 +249,14 @@ export class Hud {
       labels.icon.alpha = cd > 0 ? 0.3 : 1;
       labels.key.position.set(sx + 5, sy + 2);
       labels.cooldown.position.set(sx + SUMMONER / 2, sy + SUMMONER / 2 + 2);
-      labels.cooldown.text = cd <= 0 ? '' : cd < 1 ? cd.toFixed(1) : String(Math.ceil(cd));
+      labels.cooldown.text = cd <= 0 ? '' : seconds(cd);
       labels.name.text = tName(spell.name);
       labels.name.position.set(sx + SUMMONER / 2, sy + SUMMONER + 3);
     });
 
-    const active = new Set([readiedOf(player), evasionOf(player), dominusOf(player), grandmasterOf(player)].map((s) => s?.slot));
+    this.drawPotion(g, over, player, rowX + groupW - SUMMONER, py + 12 + (SLOT - SUMMONER) / 2);
+
+    const active = new Set([readiedOf(player), evasionOf(player), dominusOf(player), grandmasterOf(player), chargingOf(player)].map((s) => s?.slot));
     ABILITY_SLOTS.forEach((slot, i) => {
       const ability = player.def.abilities[slot];
       const sx = rowX + i * (SLOT + SLOT_GAP);
@@ -221,25 +270,55 @@ export class Hud {
       if (!ability) {
         g.roundRect(sx, sy, SLOT, SLOT, 8).fill({ color: 0x141c18, alpha: 0.9 }).stroke({ width: 1, color: 0x2c3833 });
         labels.cooldown.text = '';
+        labels.icon.visible = false;
         return;
       }
       const rank = player.ranks[slot];
       const cd = player.cooldowns[slot];
       const ready = cd <= 0;
-      const affordable = player.mana >= atRank(ability.manaCost, rank);
+      // A second part is another skill for as long as it's open: its own icon and cost, and no cooldown
+      // shown. The first part's cooldown runs on underneath and shows once this is used or lapses, like LoL.
+      const recast = recastOf(player, slot);
+      // Channeling artillery: each press fires a shot, and the number is how many are left.
+      const rite = riteOf(player)?.slot === slot ? riteOf(player) : null;
+      const cost = recast ? ('recastCost' in ability ? ability.recastCost : 0) : ability.manaCost;
+      const affordable = player.mana >= atRank(cost, rank);
+      const usable = affordable && (!recast || ((recast.delay ?? 0) <= 0 && recastInReach(info.view, player, slot)));
       // Being aimed, readied for the next attack, or still running.
-      const lit = info.aiming === slot || active.has(slot);
+      const lit = info.aiming === slot || active.has(slot) || !!recast || !!rite;
+      // Both are asked for every time, so the second is ready before it's first needed.
+      const [first, second] = [false, true].map((alt) => iconTexture(`${player.def.id}-${slot}-${alt}`, () => abilityIcon(player.def.id, slot, alt)));
+      const texture = showsSecond(player, slot) ? (second ?? first) : first;
+      labels.icon.visible = !!texture;
+      if (texture) {
+        labels.icon.texture = texture;
+        labels.icon.setSize(SLOT - 2);
+        labels.icon.position.set(sx + 1, sy + 1);
+        // LoL's tints: gray before it's learned, blue without the mana for it.
+        labels.icon.tint = rank === 0 ? 0x4a5257 : usable ? 0xffffff : rite ? 0xffffff : recast && affordable ? 0x7d858a : ready || recast ? 0x5f7fd0 : 0xffffff;
+        labels.icon.alpha = rank === 0 ? 0.55 : 1;
+      }
       if (rank === 0) {
         // Not learned yet.
-        g.roundRect(sx, sy, SLOT, SLOT, 8).fill({ color: 0x10171a, alpha: 0.95 }).stroke({ width: 2, color: 0x2c3833 });
+        g.roundRect(sx, sy, SLOT, SLOT, 4).fill({ color: 0x10171a, alpha: 0.95 });
+        over.roundRect(sx, sy, SLOT, SLOT, 4).stroke({ width: 2, color: 0x2c3833 });
         labels.key.alpha = 0.45;
         labels.cooldown.text = '';
       } else {
-        g.roundRect(sx, sy, SLOT, SLOT, 8)
-          .fill(ready && affordable ? 0x1e4f7a : 0x1a2a36)
-          .stroke({ width: lit ? 3 : 2, color: lit ? COLORS.gold : ready ? 0x7fc4ff : 0x44515c });
-        if (!ready) g.rect(sx, sy, SLOT, (SLOT * cd) / atRank(ability.cooldown, rank)).fill({ color: 0x000000, alpha: 0.55 });
-        labels.cooldown.text = ready ? '' : cd < 1 ? cd.toFixed(1) : String(Math.ceil(cd));
+        g.roundRect(sx, sy, SLOT, SLOT, 4).fill(0x1a2a36);
+        const waiting = !ready && !recast && !rite;
+        if (waiting) {
+          const full = cooldownOf(player, ability.cooldown, rank) * (ability.kind === 'steelTempest' ? 1 - tempestHaste(player, ability) : 1);
+          over.rect(sx + 1, sy + 1, SLOT - 2, SLOT - 2).fill({ color: 0x050a10, alpha: 0.45 });
+          pie(over, sx + 1, sy + 1, SLOT - 2, cd / full);
+        }
+        if (recast) {
+          // How long the second part stays open.
+          over.rect(sx + 1, sy + SLOT - 6, SLOT - 2, 5).fill({ color: 0x000000, alpha: 0.7 });
+          over.rect(sx + 1, sy + SLOT - 6, (SLOT - 2) * clamp(recast.remaining / recast.total, 0, 1), 5).fill(0xffe08a);
+        }
+        over.roundRect(sx, sy, SLOT, SLOT, 4).stroke({ width: lit ? 3 : 2, color: lit ? 0xffd97a : waiting ? 0x44515c : 0xa08a55 });
+        labels.cooldown.text = rite ? String(rite.shotsLeft) : !waiting ? '' : seconds(cd);
       }
       // Rank pips under the slot.
       const maxRank = slot === 'R' ? ULTIMATE_MAX_RANK : BASIC_MAX_RANK;
@@ -303,5 +382,30 @@ export class Hud {
     this.banner.position.set(screenW / 2, 100);
     this.bannerNote.position.set(screenW / 2, 148);
     this.farm.position.set(screenW / 2, 44);
+  }
+
+  /** The potion slot: how many are left, and while one runs, its seconds left (with the queued ones). */
+  private drawPotion(g: Graphics, over: Graphics, player: Unit, x: number, y: number): void {
+    const { icon, key, count, left, name } = this.potion;
+    const active = potionOf(player);
+    const texture = iconTexture('potion', () => POTION_ICON);
+    if (texture) icon.texture = texture;
+    icon.setSize(SUMMONER - 2);
+    icon.position.set(x + 1, y + 1);
+    icon.tint = player.potions > 0 || active ? 0xffffff : 0x4a5257;
+    icon.alpha = player.potions > 0 || active ? 1 : 0.55;
+    g.roundRect(x, y, SUMMONER, SUMMONER, 4).fill(0x1a1013);
+    if (active) {
+      over.rect(x + 1, y + 1, SUMMONER - 2, SUMMONER - 2).fill({ color: 0x050a10, alpha: 0.35 });
+      pie(over, x + 1, y + 1, SUMMONER - 2, 1 - clamp(active.remaining / POTION.duration, 0, 1));
+    }
+    const color = active ? 0x7dff9a : canDrinkPotion(player) ? 0xa08a55 : 0x44515c;
+    over.roundRect(x, y, SUMMONER, SUMMONER, 4).stroke({ width: active ? 3 : 2, color });
+    key.position.set(x + 5, y + 2);
+    count.text = String(player.potions);
+    count.position.set(x + SUMMONER - 4, y + SUMMONER);
+    left.text = active ? String(Math.ceil(active.remaining + active.queued * POTION.duration)) : '';
+    left.position.set(x + SUMMONER / 2, y + SUMMONER / 2 - 2);
+    name.position.set(x + SUMMONER / 2, y + SUMMONER + 3);
   }
 }

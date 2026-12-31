@@ -25,6 +25,8 @@ export class Controls {
   private selfHeld = false;
   private backquoteHeld = false;
   hoverId: number | null = null;
+  /** Tab held: the scoreboard is up. */
+  scoreHeld = false;
   /** Escape pressed with nothing to cancel. */
   onMenu: () => void = () => {};
   private rightHeld = false;
@@ -83,6 +85,7 @@ export class Controls {
     this.spaceHeld = false;
     this.selfHeld = false;
     this.backquoteHeld = false;
+    this.scoreHeld = false;
     this.arrows.clear();
     this.dragFrom = null;
   }
@@ -179,7 +182,7 @@ export class Controls {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
-    if (e.code === 'Space' || e.code === 'F1' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.code === 'Space' || e.code === 'F1' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.code.startsWith('Arrow')) this.arrows.add(e.code);
     if (e.repeat) return;
     const slot = SLOT_KEYS[e.code];
@@ -218,6 +221,14 @@ export class Controls {
         break;
       case 'Backquote':
         this.backquoteHeld = true;
+        break;
+      case 'Tab':
+        this.scoreHeld = true;
+        break;
+      case 'Digit1':
+      case 'Numpad1':
+        // At the start of the match, 1 picks an item instead.
+        if (!e.defaultPrevented && this.player?.item) this.send({ type: 'potion' });
         break;
       case 'KeyY':
         this.camera.locked = !this.camera.locked;
@@ -286,6 +297,7 @@ export class Controls {
     if (e.code === 'Space') this.spaceHeld = false;
     if (e.code === 'F1') this.selfHeld = false;
     if (e.code === 'Backquote') this.backquoteHeld = false;
+    if (e.code === 'Tab') this.scoreHeld = false;
     this.arrows.delete(e.code);
   }
 

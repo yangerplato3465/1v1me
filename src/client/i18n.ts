@@ -70,8 +70,10 @@ export interface Messages {
     info: (fps: number, hz: number, locked: boolean) => string;
     score: (kills: number, deaths: number) => string;
     farm: (cs: number, max: number, enemy: number, gold: number) => string;
-    you: string; enemy: string;
+    you: string; enemy: string; potion: string;
   };
+  /** The scoreboard shown while Tab is held. */
+  score: { title: string; champion: string; level: string; spells: string; items: string; kd: string; race: (cs: number) => string; ahead: (n: number) => string; behind: (n: number) => string; even: string };
   floats: { marked: string; ignite: string; exhaust: string; airborne: string; shield: string; level: string; cancel: string; stunned: string; dodged: string };
   status: {
     offline: string; disconnected: string; practice: string; duel: string;
@@ -159,8 +161,9 @@ const en: Messages = {
     info: (fps, hz, locked) => `${fps} fps · sim ${hz} Hz · camera ${locked ? 'locked' : 'free'}`,
     score: (k, d) => `You ${k}  —  ${d} Enemy`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (enemy ${enemy})  ·  ${gold} gold`,
-    you: 'You', enemy: 'Enemy',
+    you: 'You', enemy: 'Enemy', potion: 'Potion',
   },
+  score: { title: 'Scoreboard', champion: 'Champion', level: 'Level', spells: 'Spells', items: 'Items', kd: 'Kills / Deaths', race: (cs) => `First to ${cs} CS wins`, ahead: (n) => `You are ${n} CS ahead`, behind: (n) => `You are ${n} CS behind`, even: 'CS is even' },
   floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel', stunned: 'STUNNED', dodged: 'dodged' },
   status: {
     offline: 'offline', disconnected: 'disconnected from server', practice: 'online practice', duel: 'online duel',
@@ -260,8 +263,9 @@ const zhTW: Messages = {
     info: (fps, hz, locked) => `${fps} fps · 模擬 ${hz} Hz · 鏡頭${locked ? '鎖定' : '自由'}`,
     score: (k, d) => `我方 ${k}  —  ${d} 敵方`,
     farm: (cs, max, enemy, gold) => `補刀 ${cs}/${max}（敵方 ${enemy}）  ·  ${gold} 金幣`,
-    you: '你', enemy: '敵人',
+    you: '你', enemy: '敵人', potion: '藥水',
   },
+  score: { title: '計分板', champion: '英雄', level: '等級', spells: '技能', items: '裝備', kd: '擊殺 / 死亡', race: (cs) => `率先 ${cs} 補刀獲勝`, ahead: (n) => `你領先 ${n} 補刀`, behind: (n) => `你落後 ${n} 補刀`, even: '補刀平手' },
   floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消', stunned: '暈眩', dodged: '閃避' },
   status: {
     offline: '離線', disconnected: '已與伺服器斷線', practice: '線上練習', duel: '線上對決',
@@ -368,8 +372,9 @@ const ja: Messages = {
     info: (fps, hz, locked) => `${fps} fps · シム ${hz} Hz · カメラ${locked ? 'ロック' : 'フリー'}`,
     score: (k, d) => `味方 ${k}  —  ${d} 敵`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max}（敵 ${enemy}）  ·  ${gold} ゴールド`,
-    you: 'あなた', enemy: '敵',
+    you: 'あなた', enemy: '敵', potion: 'ポーション',
   },
+  score: { title: 'スコアボード', champion: 'チャンピオン', level: 'レベル', spells: 'スペル', items: 'アイテム', kd: 'キル / デス', race: (cs) => `先に ${cs} CS で勝利`, ahead: (n) => `${n} CS リード中`, behind: (n) => `${n} CS ビハインド`, even: 'CS は同数' },
   floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル', stunned: 'スタン', dodged: '回避' },
   status: {
     offline: 'オフライン', disconnected: 'サーバーから切断されました', practice: 'オンライン練習', duel: 'オンラインデュエル',
@@ -476,8 +481,9 @@ const ko: Messages = {
     info: (fps, hz, locked) => `${fps} fps · 시뮬 ${hz} Hz · 카메라 ${locked ? '고정' : '자유'}`,
     score: (k, d) => `아군 ${k}  —  ${d} 적`,
     farm: (cs, max, enemy, gold) => `CS ${cs}/${max} (적 ${enemy})  ·  ${gold} 골드`,
-    you: '나', enemy: '적',
+    you: '나', enemy: '적', potion: '물약',
   },
+  score: { title: '점수판', champion: '챔피언', level: '레벨', spells: '주문', items: '아이템', kd: '킬 / 데스', race: (cs) => `먼저 CS ${cs} 달성 시 승리`, ahead: (n) => `CS ${n} 앞서는 중`, behind: (n) => `CS ${n} 뒤처지는 중`, even: 'CS 동률' },
   floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소', stunned: '기절', dodged: '회피' },
   status: {
     offline: '오프라인', disconnected: '서버와 연결이 끊겼습니다', practice: '온라인 연습', duel: '온라인 대결',

@@ -12,7 +12,7 @@ import {
   type SonicWaveAbility,
   type TempestAbility,
 } from './defs';
-import { mitigate, World, attackSpeedOf, isAirborne, moveSpeedOf, recastOf, shieldOf, type SimEvent, type Unit } from './world';
+import { mitigate, World, attackSpeedOf, isAirborne, moveSpeedOf, recastInReach, recastOf, shieldOf, type SimEvent, type Unit } from './world';
 
 const STEP = 1 / TICK_RATE;
 const r1 = (v: Parameters<typeof atRank>[0]) => atRank(v, 1);
@@ -169,5 +169,64 @@ describe('Veiled Fist: Momentum', () => {
     // 20 + 10 from Flurry, plus about 30 regenerated over 3 s.
     expect(me.mana).toBeGreaterThan(PASSIVE.energy[0][1] + PASSIVE.energy[0][2] + 20);
     expect(me.statuses.some((s) => s.kind === 'flurry')).toBe(false);
+  });
+});
+
+describe('Veiled Fist: cooldowns through both parts', () => {
+  it('starts the cooldown on the first cast, and the second part neither restarts nor shortens it', () => {
+    const { world, me, foes } = setup([{ x: 1300, y: 750 }]);
+    cast(world, me, 'Q', foes[0].pos);
+    run(world, 2);
+    const before = me.cooldowns.Q;
+    expect(before).toBeCloseTo(r1(Q.cooldown) - 2, 1);
+    cast(world, me, 'Q', foes[0].pos);
+    run(world, STEP);
+    expect(recastOf(me, 'Q')).toBeNull();
+    expect(me.cooldowns.Q).toBeCloseTo(before - STEP);
+  });
+
+  it('an unused second part lapses, leaving the rest of the cooldown', () => {
+    const { world, me } = setup([]);
+    cast(world, me, 'W', me.pos);
+    run(world, W.recastWindow + 0.1);
+    expect(recastOf(me, 'W')).toBeNull();
+    expect(me.cooldowns.W).toBeCloseTo(r1(W.cooldown) - W.recastWindow - 0.1, 1);
+  });
+
+  it('loses the dash when the marked target dies', () => {
+    const { world, me, foes } = setup([{ x: 1300, y: 750 }]);
+    cast(world, me, 'Q', foes[0].pos);
+    run(world, 0.6);
+    expect(recastOf(me, 'Q')).not.toBeNull();
+    foes[0].hp = 0;
+    foes[0].respawnIn = 5;
+    run(world, STEP);
+    expect(recastOf(me, 'Q')).toBeNull();
+  });
+
+  it('only dashes to a mark within reach', () => {
+    const { world, me, foes } = setup([{ x: 1300, y: 750 }]);
+    cast(world, me, 'Q', foes[0].pos);
+    run(world, 0.6);
+    expect(recastInReach(world, me, 'Q')).toBe(true);
+    foes[0].pos = { x: me.pos.x + Q.recastRange + 20, y: 750 };
+    expect(recastInReach(world, me, 'Q')).toBe(false);
+  });
+
+  it('keeps Cripple until something marked is near, and opens it 0.1 s after the stomp', () => {
+    const { world, me, foes } = setup([{ x: 1300, y: 750 }]);
+    cast(world, me, 'E', me.pos);
+    while (!recastOf(me, 'E')) world.step(STEP);
+    const energy = me.mana;
+    cast(world, me, 'E', me.pos); // too early: it waits, then goes off
+    expect(recastOf(me, 'E')).not.toBeNull();
+    foes[0].pos = { x: me.pos.x + E.recastRange + 200, y: 750 };
+    run(world, 0.2);
+    expect(recastOf(me, 'E')).not.toBeNull(); // nobody in reach: not spent
+    expect(me.mana).toBeGreaterThanOrEqual(energy);
+    foes[0].pos = { x: me.pos.x + 200, y: 750 };
+    cast(world, me, 'E', me.pos);
+    expect(recastOf(me, 'E')).toBeNull();
+    expect(foes[0].statuses.some((s) => s.kind === 'slow')).toBe(true);
   });
 });

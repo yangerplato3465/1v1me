@@ -31,7 +31,7 @@ import {
   isChampion,
   isStunned,
   recastOf,
-  riteOf,
+  potionOf, riteOf,
   isMinion,
   isStructure,
   shieldOf,
@@ -424,6 +424,11 @@ export class Renderer {
         if (u && foe) this.vfx.gales.start(u.id, foe.id, ev.from, ev.to, { ...foe.pos }, unitHeight(u), unitHeight(foe), this.lifts.get(foe.id) ?? 0, ev.seconds);
         break;
       }
+      case 'potion': {
+        const u = this.world.units.get(ev.unitId);
+        if (u) this.slashes.push({ pos: { ...u.pos }, radius: u.def.radius + 30, color: COLORS.hpAlly, age: 0 });
+        break;
+      }
       case 'levelUp': {
         const u = this.world.units.get(ev.unitId);
         if (!u) break;
@@ -545,6 +550,7 @@ export class Renderer {
       if (u.statuses.some((st) => st.kind === 'armorShred')) g.ring(p, u.def.radius + 16, 5, FURY_COLOR, 0.35 + 0.35 * pulse);
       if (shieldOf(u) > 0) g.disc(p, u.def.radius + 4, SUMMONER_COLORS.barrier, 0.15).ring(p, u.def.radius + 4, 6, SUMMONER_COLORS.barrier, 0.85);
       if (u.statuses.some((st) => st.kind === 'tempestMark')) g.ring(p, u.def.radius + 8, 5, KI_COLOR, 0.45);
+      if (potionOf(u)) g.ring(p, u.def.radius + 4, 4, COLORS.hpAlly, 0.3 + 0.3 * pulse);
       if (u.statuses.some((st) => st.kind === 'omnivamp')) g.ring(p, u.def.radius + 10 + pulse * 3, 6, 0xff5a5a, 0.7);
       // An artillery channel: a ring runs out from him to the edge of his reach.
       const channel = riteOf(u);

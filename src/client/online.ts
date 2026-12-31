@@ -43,6 +43,7 @@ const PREDICTED_EVENTS = new Set<SimEvent['type']>([
   'thrust',
   'lastBreath',
   'beam',
+  'potion',
 ]);
 
 interface Frame {

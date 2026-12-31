@@ -8,6 +8,7 @@ import { setupFullscreenButton } from './client/fullscreen';
 import { GameMenu } from './client/gameMenu';
 import { Hud } from './client/hud';
 import { ItemPicker } from './client/itemPicker';
+import { Scoreboard } from './client/scoreboard';
 import { OfflineLobby } from './client/offline';
 import { ChampSelectScreen } from './client/champSelectScreen';
 import { OnlineSession, defaultServerUrl } from './client/online';
@@ -89,10 +90,14 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     settings,
   );
   const renderer = new Renderer(gl, app.stage, session.view, camera, controls, session.playerId);
-  const hud = new Hud((slot) => session.send({ type: 'levelUp', slot }));
+  const hud = new Hud(
+    (slot) => session.send({ type: 'levelUp', slot }),
+    () => session.send({ type: 'potion' }),
+  );
   app.stage.addChild(hud.root);
   // The match opens with the starting-item pick; the game runs behind it.
   const itemPicker = new ItemPicker(session.view, session.playerId, (cmd) => session.send(cmd));
+  const scoreboard = new Scoreboard();
   const gameMenu = new GameMenu(settings, () => {
     session.send({ type: 'forfeit' });
     // The Victory/Defeat screen follows. If the connection is gone it never will: back to the start page.
@@ -105,18 +110,17 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
 
   let kills = 0;
   let deaths = 0;
-  /** Minions you last-hit, and gold from every kill you landed. */
-  let cs = 0;
+  /** Gold from every kill you landed. */
   let gold = 0;
   /** Minions each champion last-hit, for the race to CS_TO_WIN. */
   const csBy = new Map<number, number>();
   let over = false;
 
-  const enemyCs = () => {
+  const enemyOf = () => {
     const me = session.view.units.get(session.playerId);
-    const enemy = [...session.view.units.values()].find((u) => isChampion(u) && u.team !== me?.team);
-    return enemy ? (csBy.get(enemy.id) ?? 0) : 0;
+    return [...session.view.units.values()].find((u) => isChampion(u) && u.team !== me?.team);
   };
+  const csOf = (id: number | undefined) => (id === undefined ? 0 : (csBy.get(id) ?? 0));
 
   app.ticker.add((ticker) => {
     const dt = Math.min(ticker.deltaMS / 1000, 0.25);
@@ -130,18 +134,16 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       if (ev.type === 'death') {
         if (ev.unitId === session.playerId) deaths++;
         else if (ev.kind === 'champion' && ev.killerId === session.playerId) kills++;
-        if (ev.killerId === session.playerId) {
-          gold += ev.bounty;
-          if (ev.kind === 'minion') cs++;
-        }
+        if (ev.killerId === session.playerId) gold += ev.bounty;
         if (ev.kind === 'minion') csBy.set(ev.killerId, (csBy.get(ev.killerId) ?? 0) + 1);
       }
       if (ev.type === 'gameOver' && !over) {
         over = true;
         itemPicker.destroy();
         gameMenu.destroy();
+        scoreboard.destroy();
         const myTeam = session.view.units.get(session.playerId)?.team;
-        showEndScreen(ev.winner === myTeam, ev.reason, { kills, deaths, cs, enemyCs: enemyCs(), gold });
+        showEndScreen(ev.winner === myTeam, ev.reason, { kills, deaths, cs: csOf(session.playerId), enemyCs: csOf(enemyOf()?.id), gold });
       }
       // LoL's "move camera on revive": a free camera jumps back to you when you respawn.
       if (ev.type === 'respawn' && ev.unitId === session.playerId) {
@@ -171,13 +173,19 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     itemPicker.update();
     hud.root.visible = !!player;
     if (player) {
+      const enemy = enemyOf();
+      scoreboard.update(controls.scoreHeld && !over, [
+        { unit: player, cs: csOf(player.id), kills, deaths },
+        ...(enemy ? [{ unit: enemy, cs: csOf(enemy.id), kills: deaths, deaths: kills }] : []),
+      ]);
       hud.update(app.screen.width, app.screen.height, player, session.view.isAlive(player), {
+        view: session.view,
         fps: ticker.FPS,
         tickRate: session.tickRate,
         kills,
         deaths,
-        cs,
-        enemyCs: enemyCs(),
+        cs: csOf(session.playerId),
+        enemyCs: csOf(enemy?.id),
         gold,
         cameraLocked: camera.locked,
         aiming: controls.aiming,

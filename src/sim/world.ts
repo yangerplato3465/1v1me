@@ -30,6 +30,7 @@ import {
   FOUNTAIN_RADIUS,
   FOUNTAIN_REGEN,
   ITEMS,
+  POTION,
   RESPAWN_SECONDS,
   TICK_RATE,
   WORLD_SIZE,
@@ -112,7 +113,9 @@ export type Status =
   /** Mana Surge recharging. */
   | { kind: 'surgeCooldown'; remaining: number }
   /** The second part of a two-part ability is ready; `targetId` is what it goes after (a mark). */
-  | { kind: 'recast'; slot: AbilitySlot; remaining: number; targetId: number | null }
+  | { kind: 'recast'; slot: AbilitySlot; remaining: number; total: number; targetId: number | null; delay?: number }
+  /** Drinking a Health Potion; `queued` more follow it. `cooldown`: seconds until another can be drunk. */
+  | { kind: 'potion'; ticksLeft: number; nextTick: number; queued: number; cooldown: number; remaining: number }
   /** Marked by an Echo Strike missile, or by Thunder Stomp, for their recasts. */
   | { kind: 'sonicMark'; sourceId: number; remaining: number }
   | { kind: 'tempestMark'; sourceId: number; remaining: number }
@@ -268,6 +271,8 @@ export interface Unit {
   statuses: Status[];
   /** The starting item, once chosen (one per champion). */
   item: string | null;
+  /** Health Potions left. */
+  potions: number;
   /** > 0 while dead. */
   respawnIn: number;
   /** A spell pressed while it couldn't be cast yet, cast as soon as it can be (LoL's "postponed spell"). */
@@ -351,6 +356,8 @@ export type PlayerCommand =
   /** Choose the starting item (once). */
   | { type: 'buy'; item: string }
   | { type: 'summoner'; slot: SummonerSlot; target: Vec }
+  /** Drink a Health Potion. */
+  | { type: 'potion' }
   | { type: 'autoAttack'; enabled: boolean }
   /** Give up the match, dead or alive. */
   | { type: 'forfeit' }
@@ -436,6 +443,7 @@ export type SimEvent =
   /** A basic attack missed: its target was dodging. */
   | { type: 'dodged'; unitId: number; attackerId: number; pos: Vec }
   | { type: 'healed'; unitId: number; amount: number }
+  | { type: 'potion'; unitId: number }
   | { type: 'marked'; unitId: number; sourceId: number }
   /** Resonating Strike arrived on the unit Sonic Wave marked. */
   | { type: 'resonate'; unitId: number; targetId: number; pos: Vec }
@@ -678,6 +686,37 @@ export function chargedRange(u: Unit, a: ArcanopulseAbility): number {
 }
 
 export const chargingOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'charging' }> => s.kind === 'charging') ?? null;
+export const potionOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'potion' }> => s.kind === 'potion') ?? null;
+
+/** LoL: not at full health, unless one is already running (then the next one waits its turn). */
+export function canDrinkPotion(u: Unit): boolean {
+  if (u.potions <= 0 || u.respawnIn > 0) return false;
+  const active = potionOf(u);
+  return active ? active.cooldown <= 0 : u.hp < u.stats.maxHp;
+}
+
+/**
+ * Whether an open second part would do anything now: Echo Strike's mark within reach, or
+ * something Thunder Stomp marked nearby. The others always can.
+ */
+export function recastInReach(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, slot: AbilitySlot): boolean {
+  const recast = recastOf(u, slot);
+  const ability = u.def.abilities[slot];
+  if (!recast) return false;
+  if (ability?.kind === 'sonicWave') {
+    const marked = recast.targetId === null ? undefined : view.units.get(recast.targetId);
+    return !!marked && view.isAlive(marked) && !isUntargetable(marked) && dist(u.pos, marked.pos) <= ability.recastRange;
+  }
+  if (ability?.kind === 'tempest') {
+    for (const other of view.units.values()) {
+      if (!view.isAlive(other) || dist(u.pos, other.pos) > ability.recastRange) continue;
+      if (other.statuses.some((s) => s.kind === 'tempestMark' && s.sourceId === u.id)) return true;
+    }
+    return false;
+  }
+  return true;
+}
+
 export const recastOf = (u: Unit, slot: AbilitySlot) =>
   u.statuses.find((s): s is Extract<Status, { kind: 'recast' }> => s.kind === 'recast' && s.slot === slot) ?? null;
 export const riteOf = (u: Unit) => u.statuses.find((s): s is Extract<Status, { kind: 'rite' }> => s.kind === 'rite') ?? null;
@@ -807,6 +846,7 @@ export class World {
       cooldowns: noCooldowns(),
       statuses: [],
       item: null,
+      potions: (def.kind ?? 'champion') === 'champion' ? POTION.startWith : 0,
       respawnIn: 0,
       postponed: null,
       autoAttack: false,
@@ -885,6 +925,11 @@ export class World {
     // Summoner spells aren't orders: they keep what you were doing.
     if (cmd.type === 'summoner') {
       this.castSummoner(u, cmd.slot, cmd.target);
+      return;
+    }
+    // Neither are potions, and they work while stunned or mid-dash too.
+    if (cmd.type === 'potion') {
+      this.drinkPotion(u);
       return;
     }
     // Channeling artillery: rooted at first; after that, any order but a cast ends the channel.
@@ -1017,7 +1062,9 @@ export class World {
     const locked = u.statuses.some((s) => s.kind === 'lockout' && s.slots.includes(slot));
     const busy = !!u.cast || (!!u.dash && !this.castableInDash(u, ability)) || isDisabled(u) || locked;
     const almostReady = u.cooldowns[slot] > 0 && u.cooldowns[slot] <= SPELL_BUFFER_SECONDS && !this.hasRecast(u, slot, ability);
-    if (busy || almostReady) {
+    // The second part of Thunder Stomp opens a moment after it hits.
+    const opening = (recastOf(u, slot)?.delay ?? 0) > 0;
+    if (busy || almostReady || opening) {
       if (!fromBuffer) u.postponed = { slot, target: { ...target }, remaining: SPELL_BUFFER_SECONDS };
       return false;
     }
@@ -1331,7 +1378,7 @@ export class World {
     if (u.mana < cost) return false;
     if (ability.kind === 'sonicWave') {
       const marked = recast.targetId === null ? undefined : this.units.get(recast.targetId);
-      if (!marked || !this.isTargetable(marked) || dist(u.pos, marked.pos) > ability.recastRange) return false;
+      if (!marked || !recastInReach(this, u, slot)) return false;
       this.cancelWindup(u);
       const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
       u.dash = { from: { ...u.pos }, to: { ...marked.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: marked.id, speed, slot } };
@@ -1340,6 +1387,8 @@ export class World {
       const rank = u.ranks[slot];
       u.statuses.push({ kind: 'omnivamp', amount: atRank(ability.vamp, rank), remaining: ability.vampDuration });
     } else {
+      // Without a marked enemy nearby it can't be cast, so it isn't wasted.
+      if (!recastInReach(this, u, slot)) return false;
       const rank = u.ranks[slot];
       const slow = atRank(ability.slow, rank);
       for (const enemy of this.units.values()) {
@@ -1361,9 +1410,9 @@ export class World {
   }
 
   /** Opens (or reopens) a recast window. */
-  private openRecast(u: Unit, slot: AbilitySlot, seconds: number, targetId: number | null): void {
+  private openRecast(u: Unit, slot: AbilitySlot, seconds: number, targetId: number | null, delay = 0): void {
     u.statuses = u.statuses.filter((s) => !(s.kind === 'recast' && s.slot === slot));
-    u.statuses.push({ kind: 'recast', slot, remaining: seconds, targetId });
+    u.statuses.push({ kind: 'recast', slot, remaining: seconds + delay, total: seconds + delay, targetId, ...(delay > 0 ? { delay } : {}) });
   }
 
   /** Flurry: every ability readies the next attacks. */
@@ -1683,6 +1732,41 @@ export class World {
     }
   }
 
+  /** Heals over time. More potions queue up behind the one running, as in LoL. */
+  private drinkPotion(u: Unit): void {
+    if (!canDrinkPotion(u)) return;
+    u.potions--;
+    const active = potionOf(u);
+    if (active) {
+      active.queued++;
+      active.cooldown = POTION.cooldown;
+    } else {
+      const every = POTION.duration / POTION.ticks;
+      u.statuses.push({ kind: 'potion', ticksLeft: POTION.ticks, nextTick: every, queued: 0, cooldown: POTION.cooldown, remaining: POTION.duration });
+    }
+    this.events.push({ type: 'potion', unitId: u.id });
+  }
+
+  private tickPotion(u: Unit, dt: number): void {
+    const potion = potionOf(u);
+    if (!potion) return;
+    potion.cooldown = Math.max(0, potion.cooldown - dt);
+    potion.remaining -= dt;
+    potion.nextTick -= dt;
+    if (potion.nextTick > 1e-9) return;
+    u.hp = Math.min(u.stats.maxHp, u.hp + (POTION.heal / POTION.ticks) * healingFactor(u));
+    potion.nextTick += POTION.duration / POTION.ticks;
+    potion.ticksLeft--;
+    if (potion.ticksLeft > 0) return;
+    if (potion.queued <= 0) {
+      potion.remaining = 0;
+      return;
+    }
+    potion.queued--;
+    potion.ticksLeft = POTION.ticks;
+    potion.remaining = POTION.duration;
+  }
+
   private tickStatuses(u: Unit, dt: number): void {
     // Ignite's burn ticks once a second; its caster gets the kill.
     for (const s of u.statuses) {
@@ -1695,7 +1779,15 @@ export class World {
       if (this.authoritative) this.damage(u, s.sourceId, s.perTick, 'true', 'ignite', false);
       if (!this.isAlive(u)) return;
     }
-    for (const s of u.statuses) if (s.kind !== 'burn') s.remaining -= dt;
+    this.tickPotion(u, dt);
+    for (const s of u.statuses) {
+      if (s.kind !== 'burn' && s.kind !== 'potion') s.remaining -= dt;
+      if (s.kind !== 'recast') continue;
+      if (s.delay) s.delay = Math.max(0, s.delay - dt);
+      // The mark died with its target: nothing left to dash to.
+      const marked = s.targetId === null ? null : this.units.get(s.targetId);
+      if (marked === undefined || (marked && !this.isAlive(marked))) s.remaining = 0;
+    }
     const evasion = evasionOf(u);
     if (evasion) {
       const ability = u.def.abilities[evasion.slot];
@@ -2246,7 +2338,7 @@ export class World {
       enemy.statuses.push({ kind: 'tempestMark', sourceId: u.id, remaining: ability.markDuration });
       hitAny = true;
     }
-    if (hitAny) this.openRecast(u, slot, ability.recastWindow, null);
+    if (hitAny) this.openRecast(u, slot, ability.recastWindow, null, ability.recastDelay);
   }
 
   /** The kick: damage, then the target flies straight away, airborne, crashing into others. */

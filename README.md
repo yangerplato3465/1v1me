@@ -32,6 +32,8 @@ port 2568), and `PORT` to change the server port.
 | ` (hold) | Target champions only: clicks and attack-moves ignore minions and turrets |
 | Q W E R | Cast, per your cast mode (see Settings). Right-click while aiming cancels |
 | D F | Summoner spells (Flash and Ignite by default; pick them in champion select). They cast at the cursor at once; Ignite and Exhaust go on the enemy champion under or nearest the cursor |
+| 1, or click the potion | Drink a Health Potion (see [Health Potions](#health-potions)) |
+| Tab (hold) | Scoreboard: both champions' CS, kills, level, summoner spells, item and potions left |
 | S | Stop, and pause auto-attack until your next order |
 | Ctrl/Alt + Q W E R, or click **+** | Spend a skill point on that ability. Browsers keep Ctrl+W for closing the tab, so Alt works too; in full screen (Chrome/Edge) Ctrl+W reaches the game |
 | **Full screen** button (menu, or bottom-right in game) | Toggle full screen. In Chrome/Edge it also captures the keyboard, so hold Esc to leave |
@@ -296,6 +298,17 @@ starting gold.
 - The practice bot buys its champion's suggested item: the Blade for Wayfinder and Crescent Maw,
   the Hammer for Exiled Blade, Veiled Fist and Ember Warden, and the Orb for Arcane Ascendant.
 
+## Health Potions
+
+Every champion starts with **two** (`POTION` in `src/sim/defs.ts`), with LoL's numbers from its wiki (patch 26.24):
+
+- **120 health over 15 s**, 4 every half second. Grievous Wounds cuts it.
+- It can't be drunk at full health. While one runs, another can be queued behind it (after 1 s), and that one
+  heals once the first is done, even at full health.
+- It isn't an order: it works while attacking, casting, stunned or mid-dash, and keeps what you were doing.
+- Dying ends it. There is no shop, so two is all you get. The practice bot has two as well, and drinks below 65% health.
+- The slot right of the summoner spells shows how many are left, and the seconds still to heal while one runs.
+
 ## Armor and magic resist
 
 League's rules and live values (patch 26.24); sources are in `reports/Armor and magic resist.md`.
@@ -455,6 +468,13 @@ A melee fighter whose kit mirrors **Lee Sin's** (rank-1 numbers from LoL's live 
 | W | Guardian Leap | Dash up to 700 to an allied minion (or champion) under the cursor, or with none there, stay put: a 60 shield for 2 s. **Again** within 3 s: 10% omnivamp (heals for a share of all damage dealt) for 4 s. 50 + 25 energy, 8 s cooldown |
 | E | Thunder Stomp | After 0.25 s, 35 (+90% AD) to every enemy within 450, marking them for 4 s. **Again** within 3 s (if it hit): marked enemies within 575 are slowed 35%, fading to nothing over 4 s. 50 + 25 energy, 8 s cooldown |
 | R | Serpent Kick | An enemy champion within 375 is rooted for the 0.25 s wind-up, then takes 150 (+200% bonus AD) and flies 800 away over 0.8 s, airborne for 1 s. Enemies it crashes into (within 160) take the same damage and are knocked up for 1 s. 110 s cooldown; no cooldown if the target got away during the wind-up |
+
+**Cooldowns, as in LoL.** Each cooldown starts with the first cast and runs on underneath. While the second part
+is open, its key shows that part's own icon in a gold frame, with a bar for the time left to use it (3 s) and no
+cooldown; used or lapsed, the first icon returns with whatever is left of the cooldown. The second icon is dimmed
+while it can't be used: the mark is out of reach, or nothing marked by Thunder Stomp is near (pressing it then
+does nothing, so it isn't wasted). Echo Strike's dash is lost if its target dies. Thunder Stomp's second part
+opens 0.1 s after it hits.
 
 In every cast mode a second part goes off at once (there's nothing to aim). The collision bonus of
 12% of the kicked target's bonus health is left out.
@@ -625,6 +645,8 @@ src/client/   rendering, camera, input, HUD
   overlay.ts  health bars and labels pinned above 3D models
   three/      map, unit models, missiles, and the floor painter for rings and aim indicators
   hud.ts      the HUD (Pixi, drawn on a transparent canvas over the 3D one)
+  abilityIcons.ts  every ability's icon as an SVG scene, with a second one for second parts
+  scoreboard.ts    the Tab scoreboard
   session.ts  where state comes from: OfflineSession (local World) or OnlineSession (server)
   prediction.ts  client-side prediction and reconciliation for your own champion
 server/       Colyseus server and the DuelRoom

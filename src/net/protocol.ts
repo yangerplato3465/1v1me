@@ -130,6 +130,7 @@ export interface UnitSnapshot {
   summoners: Unit['summoners'];
   summonerCooldowns: Unit['summonerCooldowns'];
   item: string | null;
+  potions: number;
   /** What a minion or turret is attacking. Champions' orders stay private. */
   targetId?: number;
 }
@@ -170,6 +171,7 @@ export function toUnitSnapshot(u: Unit): UnitSnapshot {
     summoners: u.summoners,
     summonerCooldowns: u.summonerCooldowns,
     item: u.item,
+    potions: u.potions,
     ...(u.def.kind && u.def.kind !== 'champion' && u.order.kind === 'attack' ? { targetId: u.order.targetId } : {}),
   };
 }
@@ -188,6 +190,7 @@ export function fromUnitSnapshot(s: UnitSnapshot): Unit {
     ranks: s.ranks,
     stats: unitStats({ def, level: s.level, item: s.item ?? null, statuses: s.statuses }),
     item: s.item ?? null,
+    potions: s.potions ?? 0,
     spawn: s.spawn,
     pos: s.pos,
     facing: s.facing,
@@ -249,6 +252,8 @@ export function parsePlayerCommand(raw: unknown): PlayerCommand | null {
       return isSummonerSlot(m.slot) && isVec(m.target)
         ? { type: 'summoner', slot: m.slot, target: { x: m.target.x, y: m.target.y } }
         : null;
+    case 'potion':
+      return { type: 'potion' };
     case 'forfeit':
       return { type: 'forfeit' };
     case 'stop':

@@ -308,6 +308,8 @@ export interface TempestAbility extends DamagingAbility {
   adRatio: number;
   markDuration: number;
   recastWindow: number;
+  /** Seconds after the stomp before the second part can be cast. */
+  recastDelay: number;
   recastCost: Ranked;
   recastRange: number;
   slow: Ranked;
@@ -888,6 +890,12 @@ export const STARTER_ITEMS: readonly StarterItem[] = [
     block: 15,
   },
 ];
+
+/**
+ * LoL's Health Potion (patch 26.24): 120 health over 15 s, in ticks of 4 every half second.
+ * Every champion starts with two; there is no shop to buy more from.
+ */
+export const POTION = { heal: 120, duration: 15, ticks: 30, cooldown: 1, startWith: 2 };
 
 export const ITEMS: Record<string, StarterItem> = Object.fromEntries(STARTER_ITEMS.map((i) => [i.id, i]));
 
@@ -1507,6 +1515,7 @@ export const VEILED_FIST: ChampionDef = {
       adRatio: 0.9,
       markDuration: 4,
       recastWindow: 3,
+      recastDelay: 0.1,
       recastCost: 25,
       recastRange: 575,
       slow: [0.35, 0.45, 0.55, 0.65, 0.75],

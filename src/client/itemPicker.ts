@@ -5,14 +5,14 @@ import { t, tName } from './i18n';
 import { sfx } from './sfx';
 
 /** Line-art glyphs for the Guardian's items (24×24). */
-const GLYPHS: Record<string, string> = {
+export const ITEM_GLYPHS: Record<string, string> = {
   guardiansBlade: 'M14 3h7v7L10 21l-3-3 3-3-2-2-3 3-2-2 5-5zm2 2-8 8 2 2 8-8V5z',
   guardiansHammer: 'M3 6l6-3 5 5-3 3 9 9-2 2-9-9-3 3-5-5zm6 0-3 1.5 3 3 1.5-1.5z',
   guardiansOrb: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
   guardiansHorn: 'M3 9c6 0 11-3 15-6l2 1-1 7c0 6-4 10-9 10l-1-3c3 0 6-2 6-6-3 1-7 2-12 1z',
 };
 
-const COLORS: Record<string, string> = {
+export const ITEM_COLORS: Record<string, string> = {
   guardiansBlade: '#e7a24b',
   guardiansHammer: '#d9644c',
   guardiansOrb: '#5cc8ff',
@@ -68,10 +68,10 @@ export class ItemPicker {
     card.type = 'button';
     card.className = 'ip-card';
     card.dataset.item = item.id;
-    card.style.setProperty('--c', COLORS[item.id] ?? '#c8aa6e');
+    card.style.setProperty('--c', ITEM_COLORS[item.id] ?? '#c8aa6e');
     const icon = document.createElement('span');
     icon.className = 'ip-icon';
-    icon.innerHTML = `<svg viewBox="0 0 24 24"><path d="${GLYPHS[item.id] ?? ''}"/></svg>`;
+    icon.innerHTML = `<svg viewBox="0 0 24 24"><path d="${ITEM_GLYPHS[item.id] ?? ''}"/></svg>`;
     const name = document.createElement('div');
     name.className = 'ip-name';
     name.textContent = tName(item.name);

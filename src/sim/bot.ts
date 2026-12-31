@@ -1,5 +1,6 @@
 import {
   ABILITY_SLOTS,
+  FOUNTAIN_RADIUS,
   SUMMONERS,
   SUMMONER_SLOTS,
   atRank,
@@ -10,7 +11,7 @@ import {
   type SummonerSlot,
 } from './defs';
 import { add, clamp, dist, len, lerpVec, normalize, scale, sub, type Vec } from './math';
-import { bonusAttackDamage, canRankUp, chargedRange, chargingOf, evasionOf, hasFury, isAirborne, isChampion, isMinion, isStructure, isStunned, mitigate, readiedOf, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
+import { bonusAttackDamage, canDrinkPotion, canRankUp, chargedRange, chargingOf, evasionOf, hasFury, isAirborne, isChampion, isMinion, isStructure, isStunned, mitigate, potionOf, readiedOf, recastOf, riteOf, stormStacks, type PlayerCommand, type Unit, type World } from './world';
 
 export interface BotOptions {
   /** Seconds before it reacts to a skillshot it can see coming (from the start of the cast). */
@@ -63,6 +64,13 @@ export class PracticeBot {
     private readonly rng: () => number = Math.random,
     private readonly options: BotOptions = DEFAULT_BOT,
   ) {}
+
+  /** A potion once it has room for most of one, one at a time. Its fountain heals faster. */
+  private usePotion(me: Unit): void {
+    const home = this.world.fountains[me.team];
+    if (potionOf(me) || !canDrinkPotion(me) || (home && dist(me.pos, home) <= FOUNTAIN_RADIUS)) return;
+    if (me.hp / me.stats.maxHp < 0.65) this.issue({ type: 'potion' });
+  }
 
   /**
    * Heal or Barrier when low with the foe close, Flash away when about to die, Ignite a foe
@@ -118,6 +126,7 @@ export class PracticeBot {
     }
     // Summoner spells don't interrupt anything, so they never take the bot's turn.
     this.useSummoners(me, foe);
+    this.usePotion(me);
     // Channeling artillery: stand still and keep firing (moving would end it).
     if (riteOf(me)) {
       this.fireRite(me, foe);
