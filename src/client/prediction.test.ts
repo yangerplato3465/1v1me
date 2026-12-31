@@ -23,8 +23,8 @@ function harness(latency: (tick: number) => number, champ?: string, lane = false
     foe.spawn = { x: me.spawn.x + 1200, y: me.spawn.y };
     foe.pos = { ...foe.spawn };
   }
-  const predictor = new Predictor(unitId, TICK_RATE);
   let now = 0;
+  const predictor = new Predictor(unitId, TICK_RATE, () => now * STEP * 1000);
   const toServer: { at: number; msg: CommandMessage }[] = [];
   const toClient: { at: number; snap: Snapshot }[] = [];
   const corrections: number[] = [];
@@ -32,7 +32,7 @@ function harness(latency: (tick: number) => number, champ?: string, lane = false
   const send = (msg: CommandMessage) => toServer.push({ at: now + latency(now), msg: JSON.parse(JSON.stringify(msg)) });
 
   /** One tick of wall time: deliveries, a server step, a client frame. */
-  const tick = () => {
+  const tick = (frozen = false) => {
     now++;
     for (const m of toServer.filter((m) => m.at <= now)) server.receive('me', m.msg);
     toServer.splice(0, toServer.length, ...toServer.filter((m) => m.at > now));
@@ -43,6 +43,7 @@ function harness(latency: (tick: number) => number, champ?: string, lane = false
       predictor.onSnapshot(toClient.shift()!.snap);
       corrections.push(predictor.lastCorrection);
     }
+    if (frozen) return;
     predictor.update(STEP);
     // Like OnlineSession: pings go out after the frame's update, the same point commands do.
     if (now % TICK_RATE === 0) send(predictor.calibration());
@@ -55,6 +56,10 @@ function harness(latency: (tick: number) => number, champ?: string, lane = false
     dummyId: dummy.unitId,
     run: (ticks: number) => {
       for (let i = 0; i < ticks; i++) tick();
+    },
+    /** The page is stuck or its tab hidden: messages still arrive, but no frame runs. */
+    freeze: (ticks: number) => {
+      for (let i = 0; i < ticks; i++) tick(true);
     },
     issue: (cmd: PlayerCommand) => send(predictor.issue(cmd)),
     predicted: (): Vec => ({ ...predictor.unit()!.pos }),
@@ -93,6 +98,27 @@ describe('Predictor', () => {
 
     expect(Math.max(...h.corrections)).toBeLessThan(1e-6);
     expect(dist(h.predicted(), h.authoritative())).toBeLessThan(1e-6);
+  });
+
+  it('shows the real round trip, also after the tab was hidden for a while', () => {
+    const h = harness(() => 3);
+    h.run(TICK_RATE * 4);
+    // There and back, and up to a tick until the server's next step.
+    const real = (ticks: number) => {
+      expect(h.predictor.roundTrip).toBeGreaterThanOrEqual(2 * ticks * STEP * 1000 - 1);
+      expect(h.predictor.roundTrip).toBeLessThanOrEqual((2 * ticks + 1) * STEP * 1000 + 1);
+    };
+    real(3);
+    h.freeze(TICK_RATE * 8);
+    h.run(TICK_RATE * 4);
+    real(3);
+
+    // And your champion still goes exactly where the server says.
+    h.corrections.length = 0;
+    const start = h.predicted();
+    h.issue({ type: 'move', target: { x: start.x, y: start.y - 300 } });
+    h.run(TICK_RATE * 2);
+    expect(Math.max(...h.corrections)).toBeLessThan(1e-6);
   });
 
   it('stays close and converges on a jittery connection', () => {

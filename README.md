@@ -149,11 +149,18 @@ loading screen. The sounds are synthesized (`src/client/sfx.ts`).
   ran on (using the measured client→server tick offset). Any remaining mismatch is
   blended out over ~60 ms; big ones, like respawns, snap. Only your own champion is
   predicted. Projectiles, damage and the opponent always come from the server.
-- **Interpolation (everything else).** Other units and projectiles are drawn about 2 ticks
-  (~66 ms) behind the newest snapshot, and events play when the drawing catches up.
+- **Interpolation (everything else).** Other units and projectiles are drawn a little behind the
+  newest snapshot, and events play when the drawing catches up. How far behind adapts to the
+  connection (`src/client/smoothing.ts`): 2 ticks (~66 ms) when snapshots arrive evenly, up to 6
+  (200 ms) when they don't, so the enemy doesn't freeze and jump.
+- **Compression.** Snapshots are ~5 KB, 30 a second. The server compresses them as one stream
+  (`server/app.ts`, WebSocket's permessage-deflate), which makes them about 15 times smaller, so each fits
+  in one packet. Over a WebSocket a lost packet holds up everything behind it, so fewer packets
+  also means fewer stalls.
 - **Comparing.** Add `?predict=0` to the URL to turn prediction off. Simulate lag with
   `COLYSEUS_LATENCY=150 npm run dev:server` (round trip in ms). The top-right HUD shows
-  the measured round trip.
+  the measured round trip: the time from sending a command to a snapshot that includes it, so it
+  counts the wait for the server's next tick too (up to 33 ms).
 - **Your missiles.** Your attacks and skillshots are drawn locally the moment the
   prediction releases them (`src/client/cosmetic.ts`); the server's copies of them are
   hidden. Whether they hit is still decided by the server, so damage numbers arrive

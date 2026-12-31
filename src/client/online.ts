@@ -17,14 +17,10 @@ import { ZoneClock } from './zoneClock';
 import { isChampion, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit, type WindWall, type Zone } from '../sim/world';
 import { CosmeticMissiles } from './cosmetic';
 import { Predictor } from './prediction';
+import { Smoothing } from './smoothing';
 import type { Lobby, Session } from './session';
 
-/**
- * Render this many ticks behind the newest snapshot, so there is usually a later
- * snapshot to interpolate toward even when packets arrive unevenly (~66 ms at 30 Hz).
- */
-const INTERP_DELAY_TICKS = 2;
-/** Further off than this (in ticks) and the render clock jumps instead of easing. */
+/** Further behind than this (in ticks) and the render clock jumps ahead instead of easing. */
 const RESYNC_TICKS = 4;
 const MAX_FRAMES = 60;
 const SNAP_DISTANCE = 200;
@@ -86,7 +82,7 @@ export interface ConnectOptions {
 
 /**
  * Mirrors the authoritative server. Other units are drawn from interpolated snapshots
- * about 2 ticks in the past. Your own champion is predicted (see Predictor) so it
+ * a little in the past (see Smoothing). Your own champion is predicted (see Predictor) so it
  * responds instantly, unless prediction is turned off for comparison.
  */
 export class OnlineSession implements Session, Lobby {
@@ -97,6 +93,7 @@ export class OnlineSession implements Session, Lobby {
   private pending: { tick: number; event: SimEvent }[] = [];
   private latestTick = -1;
   private renderTick = -1;
+  private readonly smoothing = new Smoothing();
   private from: Frame | null = null;
   private to: Frame | null = null;
   private alpha = 0;
@@ -184,9 +181,10 @@ export class OnlineSession implements Session, Lobby {
     if (this.latestTick < 0) return [];
 
     // Advance the render clock, easing it toward "newest - delay" to absorb jitter.
-    const target = this.latestTick - INTERP_DELAY_TICKS;
+    // It never jumps back: too far ahead, it just runs slower for a moment.
+    const target = this.latestTick - this.smoothing.delay;
     this.renderTick += dt * this.tickRate;
-    if (this.renderTick < 0 || Math.abs(this.renderTick - target) > RESYNC_TICKS) this.renderTick = target;
+    if (this.renderTick < 0 || target - this.renderTick > RESYNC_TICKS) this.renderTick = target;
     else this.renderTick += (target - this.renderTick) * Math.min(1, dt * 2);
     this.renderTick = Math.min(this.renderTick, this.latestTick);
 
@@ -250,8 +248,8 @@ export class OnlineSession implements Session, Lobby {
     if (this.disconnected) return s.disconnected;
     const mode = this.practice ? s.practice : s.duel;
     const waiting = this.waitingForOpponent() ? ` · ${s.waiting}` : '';
-    const ahead = this.predictor?.ticksAhead;
-    const rtt = ahead === null || ahead === undefined ? '…' : `~${Math.round((ahead * 1000) / this.tickRate)} ms`;
+    const ms = this.predictor?.roundTrip;
+    const rtt = ms === null || ms === undefined ? '…' : `~${Math.round(ms)} ms`;
     const prediction = this.predict ? s.predictionOn : s.predictionOff;
     return `${mode} · ${s.room(this.room.roomId)}${waiting}\n${s.roundTrip(rtt)} · ${prediction}`;
   }
@@ -282,11 +280,12 @@ export class OnlineSession implements Session, Lobby {
   private onSnapshot(s: Snapshot): void {
     if (s.tick <= this.latestTick) return;
     this.latestTick = s.tick;
+    this.smoothing.onSnapshot(s.tick, (performance.now() / 1000) * this.tickRate);
     this.view.units = new Map(s.units.map((u) => [u.id, fromUnitSnapshot(u)]));
     this.serverProjectiles = s.projectiles;
     this.serverShadows = s.shadows;
     this.view.walls = s.walls ?? [];
-    this.zoneClock.onSnapshot(s.tick, s.zones ?? [], this.tickRate, Math.max(this.renderTick, s.tick - RESYNC_TICKS));
+    this.zoneClock.onSnapshot(s.tick, s.zones ?? [], this.tickRate, Math.max(this.renderTick, s.tick - this.smoothing.delay - RESYNC_TICKS));
     this.showProjectiles();
     this.frames.push({
       tick: s.tick,

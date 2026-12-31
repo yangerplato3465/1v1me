@@ -12,12 +12,16 @@ const CORRECTION_DECAY = 12;
  * forth between two values (one correction per flip), while the max stays put.
  */
 const OFFSET_SAMPLES = 8;
+/** The round trip shown is the median of this many, so one late answer doesn't make it leap. */
+const ROUND_TRIP_SAMPLES = 9;
 
 interface Pending {
   seq: number;
   cmd: PlayerCommand | null;
   /** Local tick whose step first simulated this command. */
   sentTick: number;
+  /** When it was sent, in ms. */
+  sentAt: number;
   /** Whether the events it set off have been reported. */
   shown: boolean;
 }
@@ -44,6 +48,8 @@ export class Predictor {
   private nextSeq = 0;
   /** Recent "server tick − local tick" at which commands landed. */
   private offsetSamples: number[] = [];
+  /** Recent times from sending a command to a snapshot that includes it, in ms. */
+  private readonly roundTrips: number[] = [];
   private calibratedSeq = -1;
   private acc = 0;
   private prevPos: Vec | null = null;
@@ -55,6 +61,7 @@ export class Predictor {
   constructor(
     private readonly playerId: number,
     tickRate: number,
+    private readonly clock: () => number = () => performance.now(),
   ) {
     this.step = 1 / tickRate;
   }
@@ -62,7 +69,7 @@ export class Predictor {
   /** Applies a command locally right away and returns the message to send to the server. */
   issue(cmd: PlayerCommand): CommandMessage {
     const seq = this.nextSeq++;
-    const p: Pending = { seq, cmd, sentTick: this.localTick + 1, shown: false };
+    const p: Pending = { seq, cmd, sentTick: this.localTick + 1, sentAt: this.clock(), shown: false };
     this.pending.push(p);
     if (this.world) this.applyNow(this.world, p);
     return { seq, cmd };
@@ -71,13 +78,22 @@ export class Predictor {
   /** A command-less message the server only acknowledges, to measure the tick offset. */
   calibration(): CommandMessage {
     const seq = this.nextSeq++;
-    this.pending.push({ seq, cmd: null, sentTick: this.localTick + 1, shown: true });
+    this.pending.push({ seq, cmd: null, sentTick: this.localTick + 1, sentAt: this.clock(), shown: true });
     return { seq };
   }
 
-  /** Ticks the prediction runs ahead of the newest snapshot (≈ round trip), once measured. */
-  get ticksAhead(): number | null {
+  /**
+   * How far the server's ticks are ahead of the local ones, once measured. Not a latency: the
+   * local clock stops while the tab is hidden or the page is stuck, and stays that far behind.
+   */
+  private get tickOffset(): number | null {
     return this.offsetSamples.length ? Math.max(...this.offsetSamples) : null;
+  }
+
+  /** Milliseconds from sending a command to seeing the server's answer, its wait for the next tick included. */
+  get roundTrip(): number | null {
+    const sorted = [...this.roundTrips].sort((a, b) => a - b);
+    return sorted[sorted.length >> 1] ?? null;
   }
 
   unit(): Unit | null {
@@ -128,6 +144,8 @@ export class Predictor {
       this.offsetSamples.push(s.you.ackTick - acked.sentTick);
       if (this.offsetSamples.length > OFFSET_SAMPLES) this.offsetSamples.shift();
       this.calibratedSeq = s.you.ack;
+      this.roundTrips.push(this.clock() - acked.sentAt);
+      if (this.roundTrips.length > ROUND_TRIP_SAMPLES) this.roundTrips.shift();
     }
     this.pending = this.pending.filter((p) => p.seq > s.you!.ack);
 
@@ -153,7 +171,7 @@ export class Predictor {
     world.reserveIds(Math.max(0, ...s.units.map((u) => u.id), ...s.shadows.map((sh) => sh.id), ...s.projectiles.map((p) => p.id)));
 
     // Replay unacknowledged commands from the server's tick up to "now" in server ticks.
-    const offset = this.ticksAhead ?? 0;
+    const offset = this.tickOffset ?? 0;
     const now = this.localTick + offset;
     let next = 0;
     for (let tick = s.tick + 1; tick <= now; tick++) {

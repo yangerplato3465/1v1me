@@ -1,5 +1,6 @@
 import { Client, type Room } from '@colyseus/sdk';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Socket } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MSG, ROOM_NAME, type SelectState, type Snapshot, type Welcome } from '../src/net/protocol';
 import type { SimEvent } from '../src/sim/world';
 import { OnlineSession } from '../src/client/online';
@@ -8,6 +9,7 @@ import { DuelRoom, newRoomCode } from './DuelRoom';
 import { createServer } from './app';
 
 const PORT = 2599;
+const write = Socket.prototype.write;
 // A short pick and no loading screen, so matches start quickly.
 DuelRoom.timing = { selectSeconds: 1, finalizeSeconds: 0 };
 const server = createServer();
@@ -103,6 +105,28 @@ describe('DuelRoom', () => {
     expect(PLAYABLE.map((c) => c.id)).toContain(unitIn(s, wa.unitId)!.champ);
     expect(selects.get(a.room)!.some((st) => st.phase === 'final' && st.enemy?.champ === 'exiledblade')).toBe(true);
     await Promise.all([a.room.leave(), b.room.leave()]);
+  });
+
+  it('sends snapshots compressed, small enough for one packet each', async () => {
+    const sizes: number[] = [];
+    const deflated = vi.spyOn(Socket.prototype, 'write').mockImplementation(function (this: Socket, ...args: unknown[]) {
+      const data = args[0];
+      if (this.localPort === PORT && data instanceof Uint8Array) sizes.push(data.length);
+      return (write as (...a: unknown[]) => boolean).apply(this, args);
+    });
+    try {
+      const a = track(await client().create(ROOM_NAME, { practice: true }));
+      await until(a.latest);
+      sizes.length = 0;
+      const from = a.latest()!.tick;
+      await until(() => a.latest()!.tick > from + 20);
+      expect(sizes.length).toBeGreaterThan(15);
+      expect(Math.max(...sizes)).toBeLessThan(1200);
+      expect(JSON.stringify(a.latest()).length).toBeGreaterThan(1500); // what it would have been, roughly
+      await a.room.leave();
+    } finally {
+      deflated.mockRestore();
+    }
   });
 
   it('drops malformed commands', async () => {
