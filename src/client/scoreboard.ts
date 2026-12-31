@@ -88,6 +88,6 @@ export class Scoreboard {
       <span class="sb-champ"><i>${portrait ? `<img alt="" src="${portrait}">` : ''}</i><span><strong>${tName(unit.def.name)}</strong><small>${you ? t().hud.you : t().hud.enemy}</small></span></span>
       <span class="sb-num">${unit.level}</span><span class="sb-icons">${spells}</span><span class="sb-icons">${items}</span>
       <span class="sb-num">${kills} / ${deaths}</span>
-      <span class="sb-cs"><b>${cs}</b><em><u style="width:${Math.min(100, (cs / CS_TO_WIN) * 100)}%"></u></em></span></div>`;
+      <span class="sb-cs">${cs}</span></div>`;
   }
 }
