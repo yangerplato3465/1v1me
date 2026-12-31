@@ -5,13 +5,14 @@
 }
 #scoreboard[hidden] { display: none; }
 .sb-panel {
-  width: min(840px, 94vw); box-sizing: border-box; padding: 16px 22px 14px;
+  width: min(840px, 94vw); box-sizing: border-box; padding: 16px 22px 18px;
   background: linear-gradient(180deg, rgba(10, 20, 40, 0.94), rgba(1, 10, 19, 0.94));
   border: 2px solid #785a28; box-shadow: 0 0 0 1px #1e2328 inset, 0 20px 60px rgba(0, 0, 0, 0.6);
 }
-.sb-panel header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+/* The title on the left, what wins the match in the middle. */
+.sb-panel header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 12px; margin-bottom: 12px; }
 .sb-panel h2 { margin: 0; font-size: 18px; letter-spacing: 0.12em; text-transform: uppercase; }
-.sb-panel p { margin: 0; font-size: 13px; color: #a09b8c; }
+.sb-panel p { margin: 0; font-size: 15px; font-weight: 700; text-align: center; color: #e8c675; }
 .sb-row {
   display: grid; grid-template-columns: minmax(0, 1fr) 60px 96px 96px 120px 150px; align-items: center; gap: 8px;
   padding: 8px 12px; margin-top: 6px; background: rgba(255, 255, 255, 0.04); border-left: 4px solid var(--team, transparent);
@@ -35,7 +36,7 @@
 .sb-cs b { min-width: 40px; font-size: 28px; line-height: 1; text-align: right; color: #e8c675; font-variant-numeric: tabular-nums; }
 .sb-cs em { flex: 1; height: 8px; background: #0a0f16; border: 1px solid #463714; }
 .sb-cs u { display: block; height: 100%; background: #e8c675; }
-.sb-panel footer { margin-top: 10px; font-size: 14px; font-weight: 700; text-align: center; color: #cdbe91; }
-.sb-panel footer.up { color: #46d36b; }
-.sb-panel footer.down { color: #ff6b78; }
-@media (max-width: 760px) { .sb-row { grid-template-columns: minmax(0, 1fr) 40px 84px 84px 60px 90px; gap: 4px; } }
+@media (max-width: 760px) {
+  .sb-panel header { grid-template-columns: 1fr; justify-items: center; gap: 4px; }
+  .sb-row { grid-template-columns: minmax(0, 1fr) 40px 84px 84px 60px 90px; gap: 4px; }
+}

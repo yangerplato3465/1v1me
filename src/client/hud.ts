@@ -1,6 +1,6 @@
 import { Container, Graphics, GraphicsPath, Sprite, Text } from 'pixi.js';
 import { clamp } from '../sim/math';
-import { ABILITY_SLOTS, BASIC_MAX_RANK, CS_TO_WIN, POTION, SUMMONERS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
+import { ABILITY_SLOTS, BASIC_MAX_RANK, POTION, SUMMONERS, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
 import { canDrinkPotion, canRankUp, chargingOf, cooldownOf, dominusOf, evasionOf, grandmasterOf, hasFury, potionOf, readiedOf, recastInReach, recastOf, resistsOf, riteOf, shieldOf, tempestHaste, type GameView, type Unit } from '../sim/world';
 import { VERSION } from '../net/version';
 import { POTION_ICON, abilityIcon, showsSecond } from './abilityIcons';
@@ -14,18 +14,11 @@ export interface HudInfo {
   view: GameView;
   fps: number;
   tickRate: number;
-  kills: number;
-  deaths: number;
-  /** Creep score: minions you last-hit. */
-  cs: number;
-  /** The enemy champion's creep score. */
-  enemyCs: number;
-  gold: number;
   cameraLocked: boolean;
   aiming: AbilitySlot | null;
   /** Mode / connection line shown top-right, e.g. "offline" or "online · room abc". */
   status: string;
-  /** Big notice under the score, e.g. the room code while waiting for a friend. */
+  /** Big notice at the top of the screen, e.g. the room code while waiting for a friend. */
   banner: string | null;
 }
 
@@ -102,9 +95,6 @@ export class Hud {
   private readonly slots: Record<AbilitySlot, SlotLabels>;
   private readonly summonerSlots: Record<SummonerSlot, SummonerLabels>;
   private readonly info = label(13, { mono: true, color: COLORS.muted });
-  private readonly score = label(22, { bold: true, color: COLORS.gold });
-  private readonly farm = label(15, { bold: true, color: COLORS.text });
-  private readonly goal = label(12, { color: COLORS.muted });
   /** The banner's first line, big (the room code), and the rest under it. */
   private readonly banner = label(34, { bold: true, color: COLORS.gold });
   private readonly bannerNote = label(15, { color: COLORS.text });
@@ -120,12 +110,8 @@ export class Hud {
 
   constructor(onLevelUp: (slot: AbilitySlot) => void, onPotion: () => void) {
     this.info.anchor.set(1, 0);
-    this.score.anchor.set(0.5, 0);
-    this.farm.anchor.set(0.5, 0);
-    this.goal.anchor.set(0.5, 0);
     this.banner.anchor.set(0.5, 0);
     this.bannerNote.anchor.set(0.5, 0);
-    this.goal.text = t().hud.goal(CS_TO_WIN);
     this.level.anchor.set(0.5);
     this.points.anchor.set(0.5, 1);
     this.resists.style.align = 'right';
@@ -133,7 +119,7 @@ export class Hud {
     for (const t of [this.hpText, this.manaText]) t.anchor.set(0.5);
     for (const t of [this.hpRegen, this.manaRegen]) t.anchor.set(1, 0.5);
     this.root.addChild(
-      this.panel, this.info, this.score, this.farm, this.goal, this.level, this.points, this.resists,
+      this.panel, this.info, this.level, this.points, this.resists,
       this.hpText, this.hpRegen, this.manaText, this.manaRegen, this.banner, this.bannerNote,
     );
     const slots = {} as Record<AbilitySlot, SlotLabels>;
@@ -372,16 +358,11 @@ export class Hud {
 
     this.info.text = `${info.status}\n${t().hud.info(Math.round(info.fps), info.tickRate, info.cameraLocked)} · v${VERSION}`;
     this.info.position.set(screenW - 16, 14);
-    this.score.text = t().hud.score(info.kills, info.deaths);
-    this.score.position.set(screenW / 2, 12);
-    this.farm.text = t().hud.farm(info.cs, CS_TO_WIN, info.enemyCs, info.gold);
-    this.goal.position.set(screenW / 2, 68);
     const [headline = '', ...rest] = (info.banner ?? '').split('\n');
     this.banner.text = headline;
     this.bannerNote.text = rest.join('\n');
-    this.banner.position.set(screenW / 2, 100);
-    this.bannerNote.position.set(screenW / 2, 148);
-    this.farm.position.set(screenW / 2, 44);
+    this.banner.position.set(screenW / 2, 24);
+    this.bannerNote.position.set(screenW / 2, 72);
   }
 
   /** The potion slot: how many are left, and while one runs, its seconds left (with the queued ones). */

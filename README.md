@@ -33,7 +33,7 @@ port 2568), and `PORT` to change the server port.
 | Q W E R | Cast, per your cast mode (see Settings). Right-click while aiming cancels |
 | D F | Summoner spells (Flash and Ignite by default; pick them in champion select). They cast at the cursor at once; Ignite and Exhaust go on the enemy champion under or nearest the cursor |
 | 1, or click the potion | Drink a Health Potion (see [Health Potions](#health-potions)) |
-| Tab (hold) | Scoreboard: both champions' CS, kills, level, summoner spells, item and potions left |
+| Tab (hold) | Scoreboard: how to win, both champions' CS, kills, level, summoner spells, item and potions left |
 | S | Stop, and pause auto-attack until your next order |
 | Ctrl/Alt + Q W E R, or click **+** | Spend a skill point on that ability. Browsers keep Ctrl+W for closing the tab, so Alt works too; in full screen (Chrome/Edge) Ctrl+W reaches the game |
 | **Full screen** button (menu, or bottom-right in game) | Toggle full screen. In Chrome/Edge it also captures the keyboard, so hold Esc to leave |
@@ -177,7 +177,7 @@ outer turret, and minion waves. The rules follow LoL (minute-0 numbers from the 
   walk around it. It has 60 armor and magic resist, and its shots ignore 30% of armor (see
   "Armor and magic resist").
 - **Last hits.** Gold goes to whoever lands the killing blow (20 / 14 / 50 per minion, 300
-  per champion, 50 per turret). The HUD shows your CS and gold. There is no shop; gold only keeps score.
+  per champion, 50 per turret). Hold Tab to see both champions' CS; the end screen shows gold. There is no shop; gold only keeps score.
 - **Fountain.** Standing in your own fountain heals 10% of max health and mana per second.
 - **Winning.** The first of three conditions ends the match:
   - **First blood:** the first champion to die loses, to anything (champion, minion or turret).

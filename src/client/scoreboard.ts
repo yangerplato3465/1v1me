@@ -20,8 +20,8 @@ const glyph = (path: string, color: string, title: string) =>
   `<span class="sb-icon" style="--c:${color}" title="${title}"><svg viewBox="0 0 24 24"><path d="${path}"/></svg></span>`;
 
 /**
- * Held open with Tab, like LoL's: both champions' CS, kills, level, spells and items. The
- * match goes on behind it, and clicks go through it.
+ * Held open with Tab, like LoL's: both champions' CS, kills, level, spells and items, under
+ * what wins the match. The match goes on behind it, and clicks go through it.
  */
 export class Scoreboard {
   private readonly root = document.createElement('div');
@@ -70,13 +70,9 @@ export class Scoreboard {
 
   private html(rows: ScoreRow[]): string {
     const s = t().score;
-    const [you, enemy] = rows;
-    const lead = enemy ? you.cs - enemy.cs : 0;
-    const verdict = !enemy ? '' : lead > 0 ? s.ahead(lead) : lead < 0 ? s.behind(-lead) : s.even;
-    return `<div class="sb-panel"><header><h2>${s.title}</h2><p>${s.race(CS_TO_WIN)}</p></header>
+    return `<div class="sb-panel"><header><h2>${s.title}</h2><p>${s.goal(CS_TO_WIN)}</p></header>
       <div class="sb-row sb-head"><span>${s.champion}</span><span>${s.level}</span><span>${s.spells}</span><span>${s.items}</span><span>${s.kd}</span><span>CS</span></div>
-      ${rows.map((row, i) => this.row(row, i === 0)).join('')}
-      <footer class="${lead > 0 ? 'up' : lead < 0 ? 'down' : ''}">${verdict}</footer></div>`;
+      ${rows.map((row, i) => this.row(row, i === 0)).join('')}</div>`;
   }
 
   private row({ unit, cs, kills, deaths }: ScoreRow, you: boolean): string {
