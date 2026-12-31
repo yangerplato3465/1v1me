@@ -183,13 +183,14 @@ function makeGlow(): Texture {
   return texture(c);
 }
 
+/** A soft ring, bright right out to its edge: drawn at radius r, r is where it visibly ends. */
 function makeRing(): Texture {
   const [c, g] = canvas(256);
   const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
   gr.addColorStop(0, 'rgba(255,255,255,0)');
-  gr.addColorStop(0.55, 'rgba(255,255,255,0.04)');
-  gr.addColorStop(0.82, 'rgba(255,255,255,1)');
-  gr.addColorStop(0.9, 'rgba(255,255,255,0.55)');
+  gr.addColorStop(0.66, 'rgba(255,255,255,0.04)');
+  gr.addColorStop(0.93, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.97, 'rgba(255,255,255,0.8)');
   gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr;
   g.fillRect(0, 0, 256, 256);
@@ -265,6 +266,14 @@ export function lifeAlpha(t: number, rise = 0.12): number {
   const u = (t - rise) / (1 - rise);
   return Math.pow(1 - clamp01(u), 1.6);
 }
+
+/**
+ * How high something that hits along the ground is drawn. The camera looks down at a slant, so
+ * whatever is drawn at height h appears about 2/3 h further up the screen than where it hits.
+ */
+export const LOW = 24;
+/** From the hands (height h) down to the ground lane it hits, by the first third of the way. */
+const settle = (h: number, u: number) => LOW + (h - LOW) * Math.pow(1 - Math.min(1, u * 3), 2);
 
 /** Hex color (as authored, sRGB) to 0..1 channels, for the particle shader's raw output. */
 function rgb(hex: number): [number, number, number] {
@@ -832,6 +841,22 @@ export class Vfx {
     }, () => mat.dispose());
   }
 
+  /**
+   * A flash of light round everything a blast hit: it snaps out to `radius`, stays there, and
+   * fades. For rings that say how far something reached; groundRing is for show.
+   */
+  hitRing(at: Vec, radius: number, color: number, life = 0.45, peak = 1): void {
+    const mat = this.flatMat(this.tex.ring, color);
+    const m = new Mesh(this.plane, mat);
+    m.position.set(at.x, 4, at.y);
+    m.renderOrder = 3;
+    this.add(m, life, (t) => {
+      const r = radius * (0.6 + 0.4 * easeOut(Math.min(1, t / 0.2)));
+      m.scale.set(2 * r, 1, 2 * r);
+      mat.opacity = peak * lifeAlpha(t, 0.05);
+    }, () => mat.dispose());
+  }
+
   /** A jagged bolt of lightning from a to b, struck afresh every `flicker` seconds. */
   lightning(a: P3, b: P3, opts: { life?: number; width?: number; color?: number; endColor?: number; amp?: number; flicker?: number; delay?: number; over?: boolean; alpha?: number } = {}): void {
     const n = RIBBON_POINTS;
@@ -1086,9 +1111,9 @@ export class Vfx {
 
   /** An area spell going off on the ground: a ring the size of what it hit, and a flare. */
   burst(at: Vec, radius: number, color: number): void {
-    this.groundRing(at, radius * 0.3, radius, color, 0.4);
+    this.hitRing(at, radius, color, 0.4, 0.65);
     this.groundGlow(at, radius, color, 0.45, 0.5);
-    this.flash(at, 60, radius * 1.4, color, 0.25);
+    this.flash(at, 30, radius * 1.4, color, 0.25);
     this.sparks(at, 40, Math.round(10 + radius / 20), 0xffffff, color, 260 + radius, { size: 26, life: 0.45, up: 160 });
   }
 
@@ -1165,9 +1190,10 @@ export class Vfx {
     const perp = { x: -dir.y, y: dir.x };
     const along = (d: number, side: number, up: number, out: Vector3) => out.set(from.x + dir.x * d + perp.x * side, up, from.y + dir.y * d + perp.y * side);
     const reach = (t: number) => easeOut(Math.min(1, t / 0.16));
+    const sink = (u: number) => settle(h, u);
     const shape = (u: number) => (u < 0.22 ? 0.45 + 0.55 * (u / 0.22) : 1 - Math.pow((u - 0.22) / 0.78, 1.6));
     this.groundLane(from, dir, range, width, WIND, 0.34, 0.6);
-    for (const [w, color, end, alpha] of [[width * 1.05, WIND, WIND_DEEP, 0.8], [width * 0.3, 0xffffff, WIND, 1]] as const) {
+    for (const [w, color, end, alpha] of [[width, WIND, WIND_DEEP, 0.8], [width * 0.3, 0xffffff, WIND, 1]] as const) {
       this.lines.add({
         life: 0.3,
         width: (u, t) => w * shape(u) * (1 - 0.6 * t),
@@ -1176,7 +1202,7 @@ export class Vfx {
         alpha,
         profile: 'flat',
         rise: 0.03,
-        path: (u, t, out) => along(30 + (range - 30) * u * reach(t), 0, h - 20 * u, out),
+        path: (u, t, out) => along(30 + (range - 30) * u * reach(t), 0, sink(u), out),
       });
     }
     // The drill: two strands of air spiraling round the lance, racing to its tip.
@@ -1192,20 +1218,20 @@ export class Vfx {
           const d = 30 + (range - 30) * u * reach(t);
           const a = k * Math.PI + (d / 70) * Math.PI - t * 26;
           const r = width * 0.5 * shape(u);
-          along(d, Math.cos(a) * r, h - 20 * u + Math.sin(a) * r, out);
+          along(d, Math.cos(a) * r, Math.max(4, sink(u) + Math.sin(a) * r), out);
         },
       });
     }
     // Wind racing alongside.
     for (let i = 0; i < 7; i++) {
-      const side = rand(-0.55, 0.55) * width;
-      const up = h * rand(0.35, 1.1);
+      const side = rand(-0.5, 0.5) * width;
+      const up = rand(LOW * 0.4, LOW * 2);
       const len = rand(110, 190);
       const d0 = rand(0, range * 0.45);
-      this.lines.add({ life: rand(0.2, 0.3), delay: rand(0, 0.05), width: rand(4, 7), color: 0xffffff, endColor: WIND, profile: 'head', path: (u, t, out) => along(d0 + range * 0.6 * t + len * u, side, up, out) });
+      this.lines.add({ life: rand(0.2, 0.3), delay: rand(0, 0.05), width: rand(4, 7), color: 0xffffff, endColor: WIND, profile: 'head', path: (u, t, out) => along(Math.min(range, d0 + range * 0.6 * t + len * u), side, up, out) });
     }
     const tip = { x: from.x + dir.x * range, y: from.y + dir.y * range };
-    this.shock(tip, h * 0.8, 20, width * 0.9, WIND, 0.25, 0.05, 0.6);
+    this.shock(tip, LOW, 20, width * 0.6, WIND, 0.25, 0.05, 0.6);
     this.flash({ x: from.x + dir.x * 70, y: from.y + dir.y * 70 }, h, 120, WIND, 0.12);
   }
 
@@ -1221,7 +1247,7 @@ export class Vfx {
 
   /** The whirlwind leaves: a gust at the swordsman's feet, air curling up round him. */
   gust(at: Vec, h: number): void {
-    this.groundRing(at, 40, 230, WIND, 0.4, 0, 0.8);
+    this.groundRing(at, 40, 110, WIND, 0.4, 0, 0.8); // no wider than he is: it hits nobody
     this.shock(at, h * 0.5, 40, 170, WIND, 0.3, 0, 0.7);
     const o = p3(at, 0);
     for (let i = 0; i < 6; i++) this.whorl(() => o, rand(55, 85), h * 0.1, h * 1.1, rand(0.35, 0.5), WIND, 8, 9);
@@ -1248,22 +1274,22 @@ export class Vfx {
   beam(from: Vec, dir: Vec, range: number, width: number, h: number): void {
     const start = { x: from.x + dir.x * 45, y: from.y + dir.y * 45 };
     const end = { x: from.x + dir.x * range, y: from.y + dir.y * range };
-    const endH = h * 0.65;
-    const along = (u: number, out: Vector3) => out.set(start.x + (end.x - start.x) * u, h + (endH - h) * u, start.y + (end.y - start.y) * u);
+    const endH = LOW;
+    const along = (u: number, out: Vector3) => out.set(start.x + (end.x - start.x) * u, settle(h, u * 2), start.y + (end.y - start.y) * u);
     this.groundLane(from, dir, range, width, ARCANE, 0.65, 0.85);
     this.groundLane(from, dir, range, width * 0.35, ARCANE_LIGHT, 0.4, 0.8);
-    this.lines.add({ life: 0.45, width: (_u, t) => width * 1.1 * (1 - 0.75 * t), color: ARCANE, endColor: ARCANE_DEEP, alpha: 0.95, profile: 'flat', rise: 0.03, path: (u, _t, out) => along(u, out) });
+    this.lines.add({ life: 0.45, width: (_u, t) => width * (1 - 0.75 * t), color: ARCANE, endColor: ARCANE_DEEP, alpha: 0.95, profile: 'flat', rise: 0.03, path: (u, _t, out) => along(u, out) });
     this.lines.add({ life: 0.34, width: (_u, t) => width * 0.36 * (1 - 0.85 * t), color: 0xffffff, endColor: ARCANE_LIGHT, profile: 'flat', rise: 0.03, path: (u, _t, out) => along(u, out) });
     for (let i = 0; i < 3; i++) {
-      this.lightning(p3(start, h), p3(end, endH), { life: 0.3 + i * 0.06, width: 11 - i * 2, color: 0xffffff, endColor: ARCANE, amp: 24 + i * 12, flicker: 0.035 });
+      this.lightning(p3(start, LOW * 2), p3(end, endH), { life: 0.3 + i * 0.06, width: 11 - i * 2, color: 0xffffff, endColor: ARCANE, amp: 24 + i * 12, flicker: 0.035 });
     }
     this.flash(start, h, 230, ARCANE, 0.26);
     this.flash(start, h, 90, 0xffffff, 0.14);
     this.flash(end, endH, 210, ARCANE, 0.3);
-    this.shock(end, endH, 30, width * 1.3, ARCANE_LIGHT, 0.35);
+    this.shock(end, endH, 30, width * 0.7, ARCANE_LIGHT, 0.35);
     for (let i = 0; i < 28; i++) {
       const u = Math.random();
-      this.spawn('glow', { at: { x: start.x + (end.x - start.x) * u, y: start.y + (end.y - start.y) * u }, h: h + (endH - h) * u, vx: rand(-70, 70), vy: rand(-70, 70), vh: rand(40, 220), life: rand(0.3, 0.6), size: rand(12, 22), endSize: 0.2, color: 0xffffff, endColor: ARCANE, shape: i % 3 ? Shape.Mote : Shape.Star, gravity: 220 });
+      this.spawn('glow', { at: { x: start.x + (end.x - start.x) * u, y: start.y + (end.y - start.y) * u }, h: settle(h, u * 2), vx: rand(-70, 70), vy: rand(-70, 70), vh: rand(40, 220), life: rand(0.3, 0.6), size: rand(12, 22), endSize: 0.2, color: 0xffffff, endColor: ARCANE, shape: i % 3 ? Shape.Mote : Shape.Star, gravity: 220 });
     }
   }
 
@@ -1298,11 +1324,11 @@ export class Vfx {
   /** Eye of Destruction lands: lightning out of the sky into the eye, a pillar, a blast across the circle. */
   eyeBurst(at: Vec, radius: number, centerRadius: number): void {
     const c = centerRadius || radius * 0.4;
-    this.pillar(at, c * 1.15, 620, ARCANE_LIGHT, 0.45);
-    this.flash(at, 70, radius * 1.7, ARCANE, 0.32);
-    this.flash(at, 70, radius * 0.7, 0xffffff, 0.16);
-    this.groundRing(at, c * 0.5, radius * 1.05, ARCANE_LIGHT, 0.45);
-    this.groundRing(at, radius * 0.95, radius * 1.3, ARCANE, 0.5, 0.05, 0.55);
+    this.pillar(at, c, 620, ARCANE_LIGHT, 0.45);
+    this.flash(at, 30, radius * 1.7, ARCANE, 0.32);
+    this.flash(at, 30, radius * 0.7, 0xffffff, 0.16);
+    this.hitRing(at, radius, ARCANE_LIGHT, 0.5);
+    this.hitRing(at, c, ARCANE_LIGHT, 0.4, 0.7);
     this.groundGlow(at, radius * 1.05, ARCANE, 0.6, 0.75);
     for (let i = 0; i < 3; i++) {
       const top = { x: at.x + rand(-80, 80), y: 900, z: at.y + rand(-80, 80) };
@@ -1366,7 +1392,7 @@ export class Vfx {
       for (let i = count(260); i > 0; i--) {
         const a = rand(-1, 1) * Math.PI * 0.5;
         const horn = Math.random() < 0.45 ? rand(0, 260) : 0;
-        const side = horn > 0 ? Math.sign(a) * rand(140, 175) : Math.sin(a) * 150;
+        const side = horn > 0 ? Math.sign(a) * rand(130, 158) : Math.sin(a) * 150;
         const fwd = horn > 0 ? -horn : Math.cos(a) * 140;
         const v = rand(-500, 500);
         const slow = i % 4 === 0;
@@ -1382,7 +1408,7 @@ export class Vfx {
       for (let i = count(24); i > 0; i--) {
         const a = Math.random() * Math.PI * 2;
         const tilt = rand(-0.8, 0.8);
-        const len = rand(45, 85);
+        const len = rand(35, 60);
         this.lightning(p3(at, h), { x: at.x + Math.cos(a) * Math.cos(tilt) * len, y: h + Math.sin(tilt) * len, z: at.y + Math.sin(a) * Math.cos(tilt) * len }, { life: 0.07, width: 5, amp: 10, flicker: 0.03, endColor: ARCANE });
       }
       for (let i = count(70); i > 0; i--) {
@@ -1395,7 +1421,7 @@ export class Vfx {
         this.spawn('smoke', { at: { x: at.x + Math.cos(a) * 40, y: at.y + Math.sin(a) * 40 }, h: 10, vx: Math.cos(a) * 150 + back.x * 120, vy: Math.sin(a) * 150 + back.y * 120, vh: rand(10, 60), life: rand(0.45, 0.7), size: rand(50, 80), endSize: 1.8, color: 0xc9d3d8, alpha: 0.32, shape: Shape.Puff, drag: 2.5, rise: 0.15 });
       }
       const o = p3(at, 0);
-      for (let i = count(18); i > 0; i--) this.whorl(() => o, rand(50, 95), 20, 300, rand(0.16, 0.26), WIND, 7, 16);
+      for (let i = count(18); i > 0; i--) this.whorl(() => o, rand(55, 88), 12, 220, rand(0.16, 0.26), WIND, 7, 16);
     } else if (look === 'skillshot') {
       for (let i = count(40); i > 0; i--) {
         this.spawn('glow', { at: { x: at.x + rand(-10, 10), y: at.y + rand(-10, 10) }, h: h + rand(-10, 10), vh: rand(-10, 30), life: rand(0.16, 0.3), size: rand(18, 30), endSize: 0.2, color: 0xffffff, endColor: color, shape: Shape.Mote });
@@ -1706,7 +1732,7 @@ export class Vfx {
         rig.acc -= 1;
         const a = Math.random() * Math.PI * 2;
         const life = rand(0.3, 0.45);
-        const r = z.radius * rand(0.8, 1.05);
+        const r = z.radius * rand(0.8, 1);
         this.spawn('glow', { at: { x: z.pos.x + Math.cos(a) * r, y: z.pos.y + Math.sin(a) * r }, h: rand(8, 30), vx: (-Math.cos(a) * r) / life, vy: (-Math.sin(a) * r) / life, vh: rand(20, 90), life, size: rand(12, 20), endSize: 0.4, color: ARCANE, endColor: 0xffffff, shape: Shape.Mote, rise: 0.3 });
       }
     }

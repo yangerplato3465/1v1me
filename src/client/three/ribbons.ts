@@ -91,14 +91,14 @@ export function makeLineTexture(): Texture {
   return finish(c);
 }
 
-/** A lane of light on the ground: soft at its sides, quick in at the start, long fade at the far end. */
+/** A lane of light on the ground: full almost to its sides and far end, so it ends where it hits. */
 export function makeLaneTexture(): Texture {
   const [c, g] = canvas(128, 64);
   const across = g.createLinearGradient(0, 0, 0, 64);
   across.addColorStop(0, 'rgba(255,255,255,0)');
-  across.addColorStop(0.18, 'rgba(255,255,255,0.7)');
+  across.addColorStop(0.06, 'rgba(255,255,255,0.75)');
   across.addColorStop(0.5, 'rgba(255,255,255,1)');
-  across.addColorStop(0.82, 'rgba(255,255,255,0.7)');
+  across.addColorStop(0.94, 'rgba(255,255,255,0.75)');
   across.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = across;
   g.fillRect(0, 0, 128, 64);
@@ -107,7 +107,7 @@ export function makeLaneTexture(): Texture {
   const along = g.createLinearGradient(0, 0, 128, 0);
   along.addColorStop(0, 'rgba(255,255,255,0)');
   along.addColorStop(0.05, 'rgba(255,255,255,1)');
-  along.addColorStop(0.8, 'rgba(255,255,255,1)');
+  along.addColorStop(0.95, 'rgba(255,255,255,1)');
   along.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = along;
   g.fillRect(0, 0, 128, 64);

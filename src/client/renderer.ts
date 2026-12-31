@@ -53,6 +53,7 @@ import { ChampionModel, MinionModel, TurretModel, championLook, shadowLook, type
 import { GLTF_CHAMPIONS, GltfChampionModel, loadChampionModel } from './three/gltfChampion';
 import { GroundPainter } from './three/painter';
 import type { BrawlState } from './three/brawl';
+import { Lunge } from './three/lunge';
 import { RITE_CHEST } from './three/ults';
 import { Vfx, type UnitFxState } from './three/vfx';
 import { SpellSfx } from './spellSfx';
@@ -74,7 +75,12 @@ const RITE_HOSTILE = 0xff5a33;
 /** Seconds the ring showing an artillery channel's reach takes to run out to full range. */
 const RITE_REACH_SECONDS = 1;
 /** Skyline Barrage flies low, so its burning edge is where it hits. */
-const BARRAGE_HEIGHT = 34;
+const BARRAGE_HEIGHT = 20;
+/** Where a blow meets a body: this share of its height out from the middle, or this far for a turret. */
+const BODY_DEPTH = 0.08;
+const TURRET_BODY = 80;
+/** Rune Orb is a big ball: a little higher than other missiles, so it clears the floor. */
+const ORB_HEIGHT = 50;
 const SLASH_SECONDS = 0.3;
 const WIND_COLOR = 0xcfe8ff;
 /** How high a knocked-up unit rises at the top of its arc, in world units. */
@@ -210,6 +216,9 @@ export class Renderer {
   private sparks: Spark[] = [];
   private blinks: BlinkTrail[] = [];
   private slashes: SlashRing[] = [];
+  /** The step each melee attacker is taking into its blow, and where it stood last frame. */
+  private readonly lunges = new Map<number, Lunge>();
+  private readonly lastAt = new Map<number, Vec>();
   private floats: FloatingText[] = [];
   /** How far each leaping unit had to go when it took off. */
   private readonly leaps = new Map<number, number>();
@@ -372,9 +381,8 @@ export class Renderer {
         break;
       }
       case 'zoneBurst':
-        // Eye of Ruin's sweet spot is two-fifths of its radius.
         if (ev.kind === 'rite') this.vfx.ults.riteBurst(ev.pos, ev.radius);
-        else this.vfx.eyeBurst(ev.pos, ev.radius, ev.radius * 0.4);
+        else this.vfx.eyeBurst(ev.pos, ev.radius, ev.centerRadius);
         break;
       case 'stunned': {
         const u = this.world.units.get(ev.unitId);
@@ -447,9 +455,10 @@ export class Renderer {
         if (u && isBarrage(u, ev.slot)) this.vfx.ults.barrageRelease(u.id, ev.pos, ev.dir, unitHeight(u) * 0.55);
         // Each artillery shot leaves his chest.
         if (u && u.def.abilities[ev.slot]?.kind === 'rite') this.vfx.ults.riteLaunch(ev.pos, unitHeight(u) * RITE_CHEST, ev.dir);
-        const kind = u?.def.abilities[ev.slot]?.kind;
+        const fired = u?.def.abilities[ev.slot];
+        const kind = fired?.kind;
         if (model instanceof GltfChampionModel && (kind === 'cull' || kind === 'counterStrike')) model.spin();
-        if (u && kind === 'dominus') this.vfx.brawl.awaken(ev.pos, unitHeight(u), 375);
+        if (u && fired?.kind === 'dominus') this.vfx.brawl.awaken(ev.pos, unitHeight(u), fired.radius);
         if (u && muzzle) this.vfx.muzzle(ev.pos, ev.dir, unitHeight(u) * 0.55, muzzle.color, muzzle.scale);
         break;
       }
@@ -630,7 +639,7 @@ export class Renderer {
       } else if (aimed?.kind === 'safeguard') {
         g.ring(pp, aimed.range, 5, color, 0.6);
         const ally = [...this.world.units.values()]
-          .filter((u) => u.team === player.team && u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range + u.def.radius)
+          .filter((u) => u.team === player.team && u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range)
           .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
         if (ally && dist(mouse, ally.pos) <= 250 + ally.def.radius) {
           const ap = renderPos(ally);
@@ -664,7 +673,8 @@ export class Renderer {
         g.disc(pp, aimed.radius, color, 0.12).ring(pp, aimed.radius, 5, color, 0.8);
         for (const sh of mimicking) {
           const sp = shadowPos(sh);
-          g.disc(sp, aimed.radius, MARK_COLOR, 0.1).ring(sp, aimed.radius, 5, MARK_COLOR, 0.6);
+          const r = aimed.shadowRadius ?? aimed.radius;
+          g.disc(sp, r, MARK_COLOR, 0.1).ring(sp, r, 5, MARK_COLOR, 0.6);
         }
       } else if (aimed && (aimed.kind === 'shadow' || aimed.kind === 'deathMark') && myShadows.some((sh) => sh.slot === slot && !sh.swapped)) {
         // Recast: show the swap.
@@ -678,7 +688,7 @@ export class Renderer {
       } else if (aimed?.kind === 'deathMark') {
         g.ring(pp, aimed.range, 5, DEATH_MARK_COLOR, 0.6);
         const target = [...this.world.units.values()]
-          .filter((u) => u.team !== player.team && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range + u.def.radius)
+          .filter((u) => u.team !== player.team && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range)
           .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
         if (target && dist(mouse, target.pos) <= 250 + target.def.radius) g.ring(renderPos(target), target.def.radius + 12, 8, DEATH_MARK_COLOR, 0.9);
       } else if (aimed?.kind === 'steelTempest' && (dir.x !== 0 || dir.y !== 0)) {
@@ -702,7 +712,7 @@ export class Renderer {
               u.team !== player.team &&
               this.world.isAlive(u) &&
               !isStructure(u) &&
-              dist(pp, u.pos) <= aimed.range + u.def.radius &&
+              dist(pp, u.pos) <= aimed.range &&
               (aimed.kind === 'lastBreath'
                 ? isChampion(u) && isAirborne(u)
                 : !u.statuses.some((st) => st.kind === 'sweptBy' && st.sourceId === player.id)),
@@ -721,7 +731,7 @@ export class Renderer {
       } else if (aimed?.kind === 'leapStrike') {
         g.ring(pp, aimed.range, 5, color, 0.6);
         const target = [...this.world.units.values()]
-          .filter((u) => u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range + u.def.radius)
+          .filter((u) => u.id !== player.id && !isStructure(u) && this.world.isAlive(u) && dist(pp, u.pos) <= aimed.range)
           .sort((a, b) => dist(mouse, a.pos) - dist(mouse, b.pos))[0];
         if (target && dist(mouse, target.pos) <= 250 + target.def.radius) {
           const tp = renderPos(target);
@@ -738,7 +748,10 @@ export class Renderer {
     this.slashes = this.slashes.filter((r) => (r.age += dt) < SLASH_SECONDS);
     for (const r of this.slashes) {
       const t = r.age / SLASH_SECONDS;
-      g.ring(r.pos, r.radius * (0.6 + 0.4 * t), 14 * (1 - t) + 3, r.color, 0.8 * (1 - t));
+      // Out to the edge at once, then it holds there: its outside is exactly how far it hit.
+      const reach = r.radius * (0.7 + 0.3 * Math.min(1, t / 0.2));
+      const width = 7 * (1 - t) + 4;
+      g.ring(r.pos, reach - width / 2, width, r.color, 0.9 * Math.min(1, 2 * (1 - t)));
     }
 
     this.blinks = this.blinks.filter((b) => (b.age += dt) < BLINK_TRAIL_SECONDS);
@@ -778,6 +791,32 @@ export class Renderer {
     if (z.centerRadius > 0) g.ring(z.pos, z.centerRadius, 3, color, 0.45);
   }
 
+  /** A melee attacker steps into its blow, so the weapon meets the target at any range. */
+  private stepIn(u: Unit, model: UnitModel, at: Vec, alive: boolean, renderPos: RenderPos, dt: number): void {
+    if (model.reach <= 0) return;
+    let lunge = this.lunges.get(u.id);
+    if (!lunge) this.lunges.set(u.id, (lunge = new Lunge()));
+    const flurry = u.statuses.find((s) => s.kind === 'rending');
+    const target = this.world.units.get(u.windup?.targetId ?? (flurry?.kind === 'rending' ? flurry.targetId : -1));
+    const last = this.lastAt.get(u.id) ?? at;
+    this.lastAt.set(u.id, { ...at });
+    const step = lunge.step(
+      at,
+      {
+        windup: u.windup ? 1 - u.windup.remaining / Math.max(1e-6, u.windup.total) : null,
+        flurry: !!flurry,
+        target: target ? renderPos(target) : null,
+        body: target ? (isStructure(target) ? TURRET_BODY : unitHeight(target) * BODY_DEPTH) : 0,
+        reach: model.reach,
+        moving: dist(last, at) > 40 * dt,
+        busy: !alive || !!u.dash || !!u.cast || isStunned(u) || isAirborne(u),
+      },
+      dt,
+    );
+    model.root.position.x += step.x;
+    model.root.position.z += step.y;
+  }
+
   private drawUnits(renderPos: RenderPos, dt: number): void {
     for (const [id, model] of this.models) {
       if (this.world.units.has(id)) continue;
@@ -786,6 +825,8 @@ export class Renderer {
       this.models.delete(id);
       this.lifts.delete(id);
       this.leaps.delete(id);
+      this.lunges.delete(id);
+      this.lastAt.delete(id);
       this.vfx.brawl.forget(id);
       this.unitBars.get(id)?.root.destroy({ children: true });
       this.unitBars.delete(id);
@@ -833,6 +874,7 @@ export class Renderer {
       model.ult = gales.pose(u.id)?.k ?? null;
       model.root.rotation.x = model.root.rotation.z = 0;
       model.update(u, p, alive, dt);
+      this.stepIn(u, model, p, alive, renderPos, dt);
       const lift = gales.lift(u.id) ?? (waiting.has(u.id) ? (this.lifts.get(u.id) ?? 0) : alive ? knockLift(u) + this.leapLift(u, p, renderPos) : 0);
       this.lifts.set(u.id, lift);
       model.root.position.y = lift;
@@ -1000,7 +1042,7 @@ export class Renderer {
       let heading = 0;
       if (p.kind === 'skillshot') {
         heading = angleOf(p.dir);
-        if (view.look === 'orb') height = ATTACK_HEIGHT;
+        if (view.look === 'orb') height = ORB_HEIGHT;
         else if (view.look === 'barrage') height = BARRAGE_HEIGHT;
       } else {
         const target = this.world.units.get(p.targetId);
@@ -1053,6 +1095,7 @@ export class Renderer {
       for (const u of this.world.units.values()) {
         if (u.team === p.team || isStructure(u) || !this.world.isAlive(u) || (championsOnly && !isChampion(u))) continue;
         const c = renderPos(u);
+        if ((c.x - at.x) * dir.x + (c.y - at.y) * dir.y > left) continue; // past its range, as in the sim
         const hitAt = segmentCircleHit(at, ahead, c, u.def.radius + p.width / 2 + 12);
         if (hitAt === null) continue;
         // Into the body: on to the point of the path nearest its center.
@@ -1198,18 +1241,13 @@ function missileLook(p: Projectile, owner: Unit | undefined): MissileLook {
 function drawLane(g: GroundPainter, origin: Vec, dir: Vec, length: number, width: number, color: number, fill: number, edge: number): void {
   const hw = width / 2;
   const perp = { x: -dir.y, y: dir.x };
-  const headLen = hw * 1.6;
-  const bodyEnd = add(origin, scale(dir, length - headLen));
-  const tip = add(origin, scale(dir, length));
-  const corner = (base: Vec, side: number, w: number) => add(base, scale(perp, side * w));
-  g.convex([corner(origin, 1, hw), corner(bodyEnd, 1, hw), corner(bodyEnd, -1, hw), corner(origin, -1, hw)], color, fill);
-  g.convex([corner(bodyEnd, 1, hw * 1.7), tip, corner(bodyEnd, -1, hw * 1.7)], color, fill);
-  g.outline(
-    [corner(origin, 1, hw), corner(bodyEnd, 1, hw), corner(bodyEnd, 1, hw * 1.7), tip, corner(bodyEnd, -1, hw * 1.7), corner(bodyEnd, -1, hw), corner(origin, -1, hw)],
-    5,
-    color,
-    edge,
-  );
+  const at = (along: number, side: number) => add(origin, add(scale(dir, along), scale(perp, side)));
+  const lane = [at(0, hw), at(length, hw), at(length, -hw), at(0, -hw)];
+  g.convex(lane, color, fill);
+  g.outline(lane, 5, color, edge);
+  // The arrowhead points the way from inside the lane, so the outline is only what hits.
+  const head = Math.min(hw * 0.9, length / 2);
+  g.line(at(length - head, hw * 0.7), at(length - 8, 0), 5, color, edge).line(at(length - head, -hw * 0.7), at(length - 8, 0), 5, color, edge);
 }
 
 /** How far along a-b (0..1) it crosses a wind wall, or null. */

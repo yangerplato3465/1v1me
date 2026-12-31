@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three';
 import type { Vec } from '../../sim/math';
-import { Shape, easeOut, rand, type Vfx } from './vfx';
+import { LOW, Shape, easeOut, rand, type Vfx } from './vfx';
 
 /**
  * Effects of the two bruisers: Crescent Maw's blade, blood and river sand, and Ember Warden's
@@ -56,12 +56,12 @@ export class BrawlFx {
   reap(at: Vec, radius: number, facing: number, h: number, empowered: boolean): void {
     const edge = empowered ? RAGE : BRONZE_DEEP;
     const hot = empowered ? RAGE_LIGHT : BRONZE;
-    this.whirl(at, radius * 0.94, facing, h * 0.42, -1, hot, edge, empowered ? 150 : 115, 0.42);
-    this.whirl(at, radius * 0.72, facing - 0.5, h * 0.5, -1, WHITE, hot, empowered ? 80 : 60, 0.34);
-    if (empowered) this.whirl(at, radius * 0.86, facing + Math.PI, h * 0.34, -1, hot, RAGE, 110, 0.42);
-    this.fx.groundRing(at, radius * 0.4, radius, edge, 0.42, 0, 0.9);
+    this.sweep(at, radius, facing, -1, hot, edge, empowered ? 150 : 115, 0.42);
+    this.whirl(at, radius * 0.68, facing - 0.5, h * 0.3, -1, WHITE, hot, empowered ? 80 : 60, 0.34);
+    if (empowered) this.sweep(at, radius * 0.92, facing + Math.PI, -1, hot, RAGE, 110, 0.42);
+    this.fx.hitRing(at, radius, edge, 0.42, 0.7);
     this.fx.groundGlow(at, radius * 0.9, edge, 0.4, empowered ? 0.5 : 0.3);
-    this.dust(at, radius * 0.75, empowered ? 26 : 18);
+    this.dust(at, radius * 0.7, empowered ? 26 : 18);
   }
 
   /** One strike of Savage Rend: a pair of crossing cuts, three claws wide when Fury is behind it. */
@@ -87,7 +87,7 @@ export class BrawlFx {
 
   /** Sunken Tyrant begins: he roars, and the ground gives way round him. */
   awaken(at: Vec, h: number, radius: number): void {
-    for (let k = 0; k < 3; k++) this.fx.groundRing(at, 60, radius * (1.1 - k * 0.2), k ? SAND : RAGE, 0.6, k * 0.09, 1 - k * 0.2);
+    for (let k = 0; k < 3; k++) this.fx.groundRing(at, 60, radius * (1 - k * 0.2), k ? SAND : RAGE, 0.6, k * 0.09, 1 - k * 0.2);
     this.fx.groundGlow(at, radius, RAGE, 0.7, 0.6);
     this.fx.shock(at, h * 0.75, 40, radius * 0.8, SAND, 0.45);
     this.fx.pillar(at, 130, h * 2.4, SAND, 0.6);
@@ -102,8 +102,8 @@ export class BrawlFx {
   leapHit(at: Vec, h: number): void {
     this.fx.flash(at, h, 230, EMBER, 0.24);
     this.fx.flash(at, h, 90, WHITE, 0.12);
-    this.fx.groundRing(at, 30, 190, EMBER, 0.4);
-    this.fx.groundGlow(at, 170, EMBER_DEEP, 0.5, 0.6);
+    this.fx.groundRing(at, 30, 120, EMBER, 0.4);
+    this.fx.groundGlow(at, 120, EMBER_DEEP, 0.5, 0.6);
     this.flames(at, 60, h * 0.5, 14);
     this.fx.sparks(at, h, 20, EMBER_LIGHT, EMBER_DEEP, 560, { size: 24, life: 0.42, up: 160 });
   }
@@ -127,23 +127,23 @@ export class BrawlFx {
 
   /** Ashen Guard's answer, or Everburning's opening swing: a wheel of fire as wide as it hits. */
   fireWheel(at: Vec, radius: number, facing: number, h: number, big: boolean): void {
-    this.whirl(at, radius * 0.92, facing, h * 0.45, 1, EMBER_LIGHT, EMBER, big ? 160 : 125, 0.44);
-    this.whirl(at, radius * 0.7, facing - 0.4, h * 0.55, 1, EMBER_LIGHT, EMBER, 70, 0.34);
-    if (big) this.whirl(at, radius * 0.85, facing + Math.PI, h * 0.35, 1, EMBER_LIGHT, EMBER_DEEP, 120, 0.44);
-    this.fx.groundRing(at, radius * 0.3, radius, EMBER, 0.45);
+    this.sweep(at, radius, facing, 1, EMBER_LIGHT, EMBER, big ? 160 : 125, 0.44);
+    this.whirl(at, radius * 0.66, facing - 0.4, h * 0.3, 1, EMBER_LIGHT, EMBER, 70, 0.34);
+    if (big) this.sweep(at, radius * 0.92, facing + Math.PI, 1, EMBER_LIGHT, EMBER_DEEP, 120, 0.44);
+    this.fx.hitRing(at, radius, EMBER, 0.45, 0.7);
     this.fx.groundGlow(at, radius, EMBER_DEEP, 0.55, 0.55);
     // A bed of glow all the way round, tongues of flame standing in it, sparks flung off it.
     const ring = (n: number, spread: number, put: (p: Vec, out: Vec) => void) => {
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2 + rand(-0.08, 0.08);
-        const r = radius * rand(0.86 - spread, 0.86 + spread);
+        const r = radius * rand(0.83 - spread, 0.83 + spread);
         const out = { x: Math.cos(a), y: Math.sin(a) };
         put({ x: at.x + out.x * r, y: at.y + out.y * r }, out);
       }
     };
-    ring(big ? 46 : 38, 0.05, (p) => this.fx.spawn('glow', { at: p, h: rand(12, 30), vh: rand(30, 90), life: rand(0.35, 0.55), size: rand(120, 170), endSize: 0.5, color: EMBER, endColor: EMBER_DEEP, shape: Shape.Glow, alpha: 0.55, rise: 0.08 }));
-    ring(big ? 70 : 54, 0.07, (p) => this.fx.spawn('glow', { at: p, h: rand(20, 60), vh: rand(120, 260), life: rand(0.22, 0.42), size: rand(50, 90), endSize: 0.3, color: EMBER, endColor: EMBER_DEEP, shape: Shape.Wisp, alpha: 0.7, rise: 0.15, spin: rand(-3, 3), rot: rand(0, 6) }));
-    ring(big ? 40 : 28, 0.1, (p, out) => this.fx.spawn('glow', { at: p, h: rand(10, 40), vx: out.x * rand(20, 160), vy: out.y * rand(20, 160), vh: rand(140, 300), life: rand(0.4, 0.7), size: rand(8, 15), endSize: 0.3, color: EMBER_LIGHT, endColor: EMBER, shape: Shape.Mote, gravity: 260 }));
+    ring(big ? 46 : 38, 0.05, (p) => this.fx.spawn('glow', { at: p, h: rand(12, 30), vh: rand(30, 90), life: rand(0.35, 0.55), size: rand(100, 140), endSize: 0.5, color: EMBER, endColor: EMBER_DEEP, shape: Shape.Glow, alpha: 0.55, rise: 0.08 }));
+    ring(big ? 70 : 54, 0.07, (p) => this.fx.spawn('glow', { at: p, h: rand(12, 34), vh: rand(70, 170), life: rand(0.22, 0.42), size: rand(50, 84), endSize: 0.3, color: EMBER, endColor: EMBER_DEEP, shape: Shape.Wisp, alpha: 0.7, rise: 0.15, spin: rand(-3, 3), rot: rand(0, 6) }));
+    ring(big ? 40 : 28, 0.1, (p, out) => this.fx.spawn('glow', { at: p, h: rand(10, 40), vx: out.x * rand(10, 70), vy: out.y * rand(10, 70), vh: rand(140, 300), life: rand(0.4, 0.7), size: rand(8, 15), endSize: 0.3, color: EMBER_LIGHT, endColor: EMBER, shape: Shape.Mote, gravity: 260 }));
   }
 
   /** Health won back from the fight. */
@@ -219,6 +219,12 @@ export class BrawlFx {
 
   // ---------------------------------------------------------------- shared
 
+  /** The blade of a spin that hits out to `radius`: low over the ground, its outer edge on that circle. */
+  private sweep(at: Vec, radius: number, from: number, way: 1 | -1, color: number, endColor: number, width: number, life: number): void {
+    // The light of a ribbon is gone by the last fifth of its half-width.
+    this.whirl(at, radius - width * 0.4, from, LOW, way, color, endColor, width, life);
+  }
+
   /** A blade's path right round someone, `way` 1 or -1, drawn as an arc chasing its own tail. */
   private whirl(at: Vec, r: number, from: number, h: number, way: 1 | -1, color: number, endColor: number, width: number, life: number): void {
     const arc = 2.6;
@@ -233,7 +239,7 @@ export class BrawlFx {
       path: (u, t, out) => {
         const turned = Math.PI * 2.1 * easeOut(Math.min(1, t * 1.35));
         const a = from + way * Math.max(0, turned - arc * (1 - u));
-        out.set(at.x + Math.cos(a) * r, h + 10 * Math.sin(a * 2), at.y + Math.sin(a) * r);
+        out.set(at.x + Math.cos(a) * r, h + h * 0.25 * Math.sin(a * 2), at.y + Math.sin(a) * r);
       },
     });
   }

@@ -134,8 +134,8 @@ function comet(length: number, width: number, upright: boolean): BufferGeometry 
 }
 
 /**
- * A whirlwind's funnel standing on the ground: narrow at its foot, `width` across at the
- * top, `bands` streaks of air twisting up round it in vertex alpha.
+ * A whirlwind's funnel standing on the ground: narrower at its foot, `width` across at the
+ * top, little less at the ground it hits, `bands` streaks of air twisting up round it in vertex alpha.
  */
 function funnel(width: number, height: number, bands: number, twist: number, alpha: number): BufferGeometry {
   const rings = 12;
@@ -145,7 +145,7 @@ function funnel(width: number, height: number, bands: number, twist: number, alp
   const idx: number[] = [];
   for (let j = 0; j <= rings; j++) {
     const v = j / rings;
-    const r = (width / 2) * (0.16 + 0.84 * Math.pow(v, 0.85));
+    const r = (width / 2) * (0.62 + 0.38 * Math.pow(v, 0.85));
     const fade = Math.min(1, v / 0.12) * Math.min(1, (1 - v) / 0.25);
     for (let i = 0; i <= segs; i++) {
       const a = (i / segs) * Math.PI * 2;
@@ -226,7 +226,7 @@ export class MissileView {
       case 'sonic': {
         // Sonic Wave: three crescents of sound, the front one white-hot, as wide as it hits.
         const w = p.kind === 'skillshot' ? p.width : 120;
-        const span = w * 1.15;
+        const span = w;
         for (const [offset, band, color, scale] of [
           [0, 30, 0xfff1c9, 1],
           [-34, 26, KI_COLOR, 0.86],
@@ -295,25 +295,26 @@ export class MissileView {
         break;
       }
       case 'shuriken': {
-        // A four-pointed star, spinning flat.
-        this.spinner = new Mesh(geo('shuri', () => new OctahedronGeometry(38).scale(1, 0.12, 0.3)), glow(0xd9dde2, 1, false));
-        const cross = new Mesh(geo('shuri', () => new OctahedronGeometry(38).scale(1, 0.12, 0.3)), glow(0xd9dde2, 1, false));
+        // A four-pointed star, spinning flat, as wide as it hits.
+        const r = (p.kind === 'skillshot' ? p.width : 100) / 2;
+        this.spinner = new Mesh(geo(`shuri${r}`, () => new OctahedronGeometry(r).scale(1, 0.12, 0.3)), glow(0xd9dde2, 1, false));
+        const cross = new Mesh(geo(`shuri${r}`, () => new OctahedronGeometry(r).scale(1, 0.12, 0.3)), glow(0xd9dde2, 1, false));
         cross.rotation.y = Math.PI / 2;
         this.spinner.add(cross);
         this.root.add(this.spinner);
-        add(sphere(30), glow(colors.main, 0.3));
+        add(sphere(Math.round(r * 0.8)), glow(colors.main, 0.3));
         break;
       }
       case 'tornado': {
         // A whirlwind standing on the ground: streaks of air twisting up a funnel that is
-        // narrow at its foot and exactly as wide as it hits at the top, layers turning at
+        // a little narrower at its foot, no wider than it hits at the top, layers turning at
         // different speeds.
         const w = p.kind === 'skillshot' ? p.width : 180;
         const whirl = new Group();
         const layers: [number, number, number, number, number, number][] = [
-          [w, 330, 3, 1.4, 0xb8dcf7, 0.6],
-          [w * 0.78, 300, 2, -1.1, 0xeaf6ff, 0.4],
-          [w * 0.5, 260, 3, 1.8, 0x8fc4ee, 0.45],
+          [w, 240, 3, 1.4, 0xb8dcf7, 0.6],
+          [w * 0.78, 220, 2, -1.1, 0xeaf6ff, 0.4],
+          [w * 0.5, 190, 3, 1.8, 0x8fc4ee, 0.45],
         ];
         for (const [width, height, bands, twist, color, alpha] of layers) {
           const m = new Mesh(geo(`funnel${Math.round(width)}:${height}:${bands}:${twist}`, () => funnel(width, height, bands, twist, alpha)), crescentGlow(color));

@@ -73,6 +73,8 @@ import {
   lerpVec,
   normalize,
   scale,
+  dot,
+  laneTouchesCircle,
   segmentCircleHit,
   segmentsCross,
   sub,
@@ -448,7 +450,7 @@ export type SimEvent =
   | { type: 'lastBreath'; unitId: number; targetId: number; from: Vec; to: Vec; seconds: number }
   /** A charged beam went off along this line. */
   | { type: 'beam'; unitId: number; pos: Vec; dir: Vec; range: number; width: number }
-  | { type: 'zoneBurst'; pos: Vec; radius: number; kind: Zone['kind']; team: Team }
+  | { type: 'zoneBurst'; pos: Vec; radius: number; centerRadius: number; kind: Zone['kind']; team: Team }
   | { type: 'stunned'; unitId: number; seconds: number }
   | { type: 'manaSurge'; unitId: number; amount: number }
   | { type: 'gameOver'; winner: Team; reason: WinReason }
@@ -1234,13 +1236,13 @@ export class World {
     if (!landing.length) return;
     this.zones = this.zones.filter((z) => z.remaining > 0);
     for (const z of landing) {
-      this.events.push({ type: 'zoneBurst', pos: { ...z.pos }, radius: z.radius, kind: z.kind, team: z.team });
+      this.events.push({ type: 'zoneBurst', pos: { ...z.pos }, radius: z.radius, centerRadius: z.centerRadius, kind: z.kind, team: z.team });
       let championHit = false;
       for (const enemy of [...this.units.values()]) {
         if (enemy.team === z.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
         const d = dist(z.pos, enemy.pos);
-        if (d > z.radius + (z.kind === 'rite' ? 0 : enemy.def.radius)) continue;
-        const center = z.centerRadius > 0 && d <= z.centerRadius + enemy.def.radius;
+        if (d > z.radius) continue;
+        const center = z.centerRadius > 0 && d <= z.centerRadius;
         this.hit(enemy, z.ownerId, center ? z.centerDamage : z.damage, z.slot);
         if (!this.isAlive(enemy)) continue;
         if (isChampion(enemy)) championHit = true;
@@ -1289,7 +1291,7 @@ export class World {
     let bestDist = Infinity;
     for (const other of this.units.values()) {
       if (!only(other) || !this.isTargetable(other)) continue;
-      if (dist(u.pos, other.pos) > range + other.def.radius) continue;
+      if (dist(u.pos, other.pos) > range) continue;
       const d = dist(point, other.pos);
       if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
         best = other;
@@ -1329,7 +1331,7 @@ export class World {
     if (u.mana < cost) return false;
     if (ability.kind === 'sonicWave') {
       const marked = recast.targetId === null ? undefined : this.units.get(recast.targetId);
-      if (!marked || !this.isTargetable(marked) || dist(u.pos, marked.pos) > ability.recastRange + marked.def.radius) return false;
+      if (!marked || !this.isTargetable(marked) || dist(u.pos, marked.pos) > ability.recastRange) return false;
       this.cancelWindup(u);
       const speed = ability.dashSpeed + ability.dashSpeedMoveRatio * moveSpeedOf(u);
       u.dash = { from: { ...u.pos }, to: { ...marked.pos }, remaining: Infinity, total: Infinity, markTargetId: null, follow: { targetId: marked.id, speed, slot } };
@@ -1344,7 +1346,7 @@ export class World {
         const mark = enemy.statuses.find((s) => s.kind === 'tempestMark' && s.sourceId === u.id);
         if (!mark || !this.isAlive(enemy)) continue;
         enemy.statuses = enemy.statuses.filter((s) => s !== mark);
-        if (dist(u.pos, enemy.pos) > ability.recastRange + enemy.def.radius) continue;
+        if (dist(u.pos, enemy.pos) > ability.recastRange) continue;
         // The slow fades from full strength to nothing over its duration.
         enemy.statuses.push({ kind: 'slow', amount: slow, decayTo: 0, total: ability.slowDuration, remaining: ability.slowDuration });
       }
@@ -1390,7 +1392,7 @@ export class World {
     let bestDist = Infinity;
     for (const other of this.units.values()) {
       if (other.team === u.team || !isChampion(other) || !this.isTargetable(other)) continue;
-      if (dist(u.pos, other.pos) > range + other.def.radius) continue;
+      if (dist(u.pos, other.pos) > range) continue;
       const d = dist(point, other.pos);
       if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
         best = other;
@@ -1407,7 +1409,7 @@ export class World {
     for (const other of this.units.values()) {
       if (other.team === u.team || isStructure(other) || !this.isTargetable(other)) continue;
       if (other.statuses.some((s) => s.kind === 'sweptBy' && s.sourceId === u.id)) continue;
-      if (dist(u.pos, other.pos) > range + other.def.radius) continue;
+      if (dist(u.pos, other.pos) > range) continue;
       const d = dist(point, other.pos);
       if (d <= TARGET_PICK_RADIUS + other.def.radius && d < bestDist) {
         best = other;
@@ -1423,7 +1425,7 @@ export class World {
     let bestDist = Infinity;
     for (const other of this.units.values()) {
       if (other.team === u.team || !isChampion(other) || !this.isTargetable(other) || !isAirborne(other)) continue;
-      if (dist(u.pos, other.pos) > ability.range + other.def.radius) continue;
+      if (dist(u.pos, other.pos) > ability.range) continue;
       const d = dist(point, other.pos);
       if (d < bestDist) {
         best = other;
@@ -1656,7 +1658,7 @@ export class World {
         const ability = u.def.abilities[slot];
         if (!target || !this.isTargetable(target) || (ability?.kind !== 'deathMark' && ability?.kind !== 'sweepingBlade' && ability?.kind !== 'dragonsRage' && ability?.kind !== 'leapStrike')) {
           u.order = IDLE;
-        } else if (dist(u.pos, target.pos) <= ability.range + target.def.radius) {
+        } else if (dist(u.pos, target.pos) <= ability.range) {
           u.order = IDLE;
           this.cast(u, slot, target.pos);
         } else {
@@ -2042,7 +2044,7 @@ export class World {
     let bestScore = Infinity;
     for (const other of this.units.values()) {
       if (other.team === u.team || isStructure(other) || !this.isTargetable(other)) continue;
-      const d = dist(u.pos, other.pos) - other.def.radius;
+      const d = dist(u.pos, other.pos);
       if (d > ability.bolt.range) continue;
       const marked = other.statuses.some((s) => s.kind === 'mark' && s.sourceId === u.id);
       const score = d - (marked ? 1e6 : 0);
@@ -2074,15 +2076,15 @@ export class World {
   private slash(u: Unit, slot: AbilitySlot, ability: AreaAbility): void {
     const shadows = this.mimics(u, slot);
     this.events.push({ type: 'slash', unitId: u.id, pos: { ...u.pos }, radius: ability.radius });
-    for (const s of shadows) this.events.push({ type: 'slash', unitId: u.id, pos: { ...s.pos }, radius: ability.radius });
+    const shadowRadius = ability.shadowRadius ?? ability.radius;
+    for (const s of shadows) this.events.push({ type: 'slash', unitId: u.id, pos: { ...s.pos }, radius: shadowRadius });
     if (!this.authoritative) return;
 
     const castId = shadows.length ? this.newCast(u.id) : 0;
     for (const enemy of this.units.values()) {
       if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
-      const reach = ability.radius + enemy.def.radius;
-      const byOwn = dist(u.pos, enemy.pos) <= reach;
-      const byShadows = shadows.filter((s) => dist(s.pos, enemy.pos) <= reach).length;
+      const byOwn = dist(u.pos, enemy.pos) <= ability.radius;
+      const byShadows = shadows.filter((s) => dist(s.pos, enemy.pos) <= shadowRadius).length;
       if (!byOwn && !byShadows) continue;
 
       if (castId) {
@@ -2152,11 +2154,10 @@ export class World {
     }
     this.events.push({ type: 'thrust', unitId: u.id, pos: { ...u.pos }, dir, range: ability.range, width: ability.width });
     if (!this.authoritative) return;
-    const end = add(u.pos, scale(dir, ability.range));
     let hitAny = false;
     for (const enemy of this.units.values()) {
       if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
-      if (segmentCircleHit(u.pos, end, enemy.pos, ability.width / 2 + enemy.def.radius) === null) continue;
+      if (!laneTouchesCircle(u.pos, dir, ability.range, ability.width, enemy.pos, enemy.def.radius)) continue;
       this.hit(enemy, u.id, damage, slot);
       hitAny = true;
     }
@@ -2168,10 +2169,9 @@ export class World {
     this.events.push({ type: 'beam', unitId: u.id, pos: { ...u.pos }, dir, range, width: ability.width });
     if (!this.authoritative) return;
     const damage = atRank(ability.damage, u.ranks[slot]) + ability.apRatio * abilityPowerOf(u);
-    const end = add(u.pos, scale(dir, range));
     for (const enemy of [...this.units.values()]) {
       if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
-      if (segmentCircleHit(u.pos, end, enemy.pos, ability.width / 2 + enemy.def.radius) === null) continue;
+      if (!laneTouchesCircle(u.pos, dir, range, ability.width, enemy.pos, enemy.def.radius)) continue;
       this.hit(enemy, u.id, damage, slot);
     }
   }
@@ -2239,7 +2239,7 @@ export class World {
     let hitAny = false;
     for (const enemy of [...this.units.values()]) {
       if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
-      if (dist(u.pos, enemy.pos) > ability.radius + enemy.def.radius) continue;
+      if (dist(u.pos, enemy.pos) > ability.radius) continue;
       this.hit(enemy, u.id, damage, slot);
       if (!this.isAlive(enemy)) continue;
       enemy.statuses = enemy.statuses.filter((s) => !(s.kind === 'tempestMark' && s.sourceId === u.id));
@@ -2280,7 +2280,7 @@ export class World {
     if (!this.authoritative || !kicker || ability?.kind !== 'dragonsRage') return;
     for (const other of [...this.units.values()]) {
       if (other.id === u.id || other.team === kicker.team || isStructure(other) || !this.isTargetable(other) || kick.hitIds.includes(other.id)) continue;
-      if (dist(u.pos, other.pos) > ability.collisionRadius + other.def.radius) continue;
+      if (dist(u.pos, other.pos) > ability.collisionRadius) continue;
       kick.hitIds.push(other.id);
       this.hit(other, kicker.id, kick.damage, kick.slot);
       if (this.isAlive(other)) this.knockUp(other, ability.collisionKnockup, kicker.id);
@@ -2300,7 +2300,7 @@ export class World {
     let hitAny = false;
     for (const enemy of this.units.values()) {
       if (enemy.team === u.team || isStructure(enemy) || !this.isTargetable(enemy)) continue;
-      if (dist(u.pos, enemy.pos) > ability.dashRadius + enemy.def.radius) continue;
+      if (dist(u.pos, enemy.pos) > ability.dashRadius) continue;
       this.hit(enemy, u.id, damage, 'Q');
       if (tornado && this.isAlive(enemy)) this.knockUp(enemy, ability.tornado.knockup, u.id);
       hitAny = true;
@@ -2452,10 +2452,10 @@ export class World {
     return !!dashing && !!DURING_DASH[dashing.kind]?.includes(ability.kind);
   }
 
-  /** Every living enemy but structures whose edge is within `radius` of the unit. */
+  /** Every living enemy but structures standing (by its center, like LoL's areas) within `radius` of the unit. */
   private enemiesAround(u: Unit, radius: number): Unit[] {
     return [...this.units.values()].filter(
-      (o) => o.team !== u.team && !isStructure(o) && this.isTargetable(o) && dist(u.pos, o.pos) <= radius + o.def.radius,
+      (o) => o.team !== u.team && !isStructure(o) && this.isTargetable(o) && dist(u.pos, o.pos) <= radius,
     );
   }
 
@@ -2835,7 +2835,9 @@ export class World {
       if (u.team === p.team || !this.isTargetable(u) || p.hitIds.includes(u.id)) continue;
       // Skillshots fly past turrets; some only collide with champions.
       if (isStructure(u) || (championsOnly && !isChampion(u))) continue;
-      // LoL's hitboxes: plain circles on the ground, the same from every side.
+      // LoL's hitboxes: plain circles on the ground, the same from every side. The missile's
+      // width counts to the body's edge, but its range only to the body's center.
+      if (p.travelled + dot(sub(u.pos, p.pos), p.dir) > p.range + 1e-6) continue;
       const at = segmentCircleHit(p.pos, next, u.pos, u.def.radius + p.width / 2);
       if (at !== null) hits.push({ unit: u, at });
     }

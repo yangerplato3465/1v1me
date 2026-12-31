@@ -8,6 +8,7 @@ export const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y });
 export const scale = (a: Vec, s: number): Vec => ({ x: a.x * s, y: a.y * s });
 export const len = (a: Vec): number => Math.hypot(a.x, a.y);
 export const dist = (a: Vec, b: Vec): number => Math.hypot(a.x - b.x, a.y - b.y);
+export const dot = (a: Vec, b: Vec): number => a.x * b.x + a.y * b.y;
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 export const lerpVec = (a: Vec, b: Vec, t: number): Vec => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -37,6 +38,14 @@ export function segmentCircleHit(a: Vec, b: Vec, c: Vec, r: number): number | nu
   const t = abLenSq > 0 ? clamp((ac.x * ab.x + ac.y * ab.y) / abLenSq, 0, 1) : 0;
   const closest = { x: a.x + ab.x * t, y: a.y + ab.y * t };
   return dist(closest, c) <= r ? t : null;
+}
+
+/** Whether a straight, square-ended lane from `from` along unit vector `dir` touches a circle. */
+export function laneTouchesCircle(from: Vec, dir: Vec, length: number, width: number, c: Vec, r: number): boolean {
+  const to = sub(c, from);
+  const along = dot(to, dir);
+  const across = Math.abs(to.x * dir.y - to.y * dir.x);
+  return Math.hypot(along - clamp(along, 0, length), Math.max(0, across - width / 2)) <= r;
 }
 
 /**

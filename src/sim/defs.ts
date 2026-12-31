@@ -36,8 +36,11 @@ export const TURRET_POSITIONS: Sides<{ x: number; y: number }> = {
   red: { x: WORLD_SIZE.width - 1700, y: LANE_Y },
 };
 
-/** Skillshot missiles fly at about waist height, in world units (drawing only). */
-export const MISSILE_HEIGHT = 50;
+/**
+ * Skillshot missiles fly at about knee height, in world units (drawing only). Low, because the
+ * slanted camera shows anything in the air further up the screen than the floor it hits.
+ */
+export const MISSILE_HEIGHT = 32;
 
 /**
  * Wave rules from the LoL wiki (patch 26.x), except that the first wave comes early: 0:10
@@ -212,7 +215,7 @@ export interface ArcanopulseAbility extends DamagingAbility {
 export interface EyeAbility extends DamagingAbility {
   kind: 'eye';
   range: number;
-  /** Both reach to the target's edge. */
+  /** Both measured to the center of whoever is hit. */
   radius: number;
   centerRadius: number;
   delay: number;
@@ -352,7 +355,10 @@ export interface ShadowAbility extends AbilityBase {
 /** Instant damage in a circle around the caster and each of its shadows; one hit per enemy per cast. */
 export interface AreaAbility extends DamagingAbility {
   kind: 'area';
+  /** Out from the caster to the center of whoever is hit. */
   radius: number;
+  /** The same for each shadow's copy, when it differs. */
+  shadowRadius?: number;
   damage: Ranked;
   /** Slow on enemies hit by a shadow's copy; the stronger amount when hit by two or more. */
   shadowSlow?: { amount: Ranked; enhancedAmount: Ranked; duration: number };
@@ -367,7 +373,7 @@ export interface AreaAbility extends DamagingAbility {
  */
 export interface DeathMarkAbility extends DamagingAbility {
   kind: 'deathMark';
-  /** Center to target edge. */
+  /** Center to center. */
   range: number;
   dashTime: number;
   /** How far past the target the dash ends. */
@@ -426,7 +432,7 @@ export interface WindWallAbility extends AbilityBase {
  */
 export interface SweepingBladeAbility extends DamagingAbility {
   kind: 'sweepingBlade';
-  /** Center to target edge. */
+  /** Center to center. */
   range: number;
   dashDistance: number;
   /** Dash speed: base plus a share of the caster's move speed. */
@@ -1076,6 +1082,7 @@ export const SHADEBLADE: ChampionDef = {
       manaCost: 40,
       castTime: 0,
       radius: 315,
+      shadowRadius: 290,
       damage: [70, 92.5, 115, 137.5, 160],
       shadowSlow: { amount: [0.2, 0.25, 0.3, 0.35, 0.4], enhancedAmount: [0.3, 0.375, 0.45, 0.525, 0.6], duration: 1.5 },
       cooldownRefund: { slot: 'W', seconds: 3 },
@@ -1365,9 +1372,8 @@ export const ARCANE_ASCENDANT: ChampionDef = {
       manaCost: [80, 90, 100, 110, 120],
       castTime: 0.25,
       range: 1000,
-      // LoL's game data: measured to the target's edge (the wiki's 275/125 include a body).
-      radius: 250,
-      centerRadius: 100,
+      radius: 275,
+      centerRadius: 125,
       delay: 0.5,
       damage: [50, 85, 120, 155, 190],
       apRatio: 0.65,

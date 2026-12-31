@@ -1,5 +1,5 @@
 import { type SkillshotAbility, type SonicWaveAbility } from '../sim/defs';
-import { add, dist, scale, segmentCircleHit, sub, type Vec } from '../sim/math';
+import { add, dist, dot, scale, segmentCircleHit, sub, type Vec } from '../sim/math';
 import type { HomingProjectile, Projectile, SkillshotProjectile, Unit } from '../sim/world';
 
 /**
@@ -106,6 +106,7 @@ export class CosmeticMissiles {
     if (p.stopsAtFirstHit) {
       for (const u of units) {
         if (u.team === p.team || u.respawnIn > 0) continue;
+        if (p.travelled + dot(sub(drawnAt(u), p.pos), p.dir) > p.range) continue; // past its range, as in the sim
         if (segmentCircleHit(p.pos, next, drawnAt(u), u.def.radius + p.width / 2) !== null) return false;
       }
     }

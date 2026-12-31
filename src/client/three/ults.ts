@@ -865,14 +865,14 @@ export class UltFx {
   riteBurst(at: Vec, radius: number): void {
     const fx = this.fx;
     fx.groundGlow(at, radius * 1.15, RITE_DARK, 1.25, 0.75, NormalBlending);
-    fx.flash(at, 45, radius * 3, RITE_CYAN, 0.28);
-    fx.flash(at, 45, radius * 2.3, 0xffffff, 0.24);
+    fx.flash(at, 25, radius * 2.4, RITE_CYAN, 0.28);
+    fx.flash(at, 25, radius * 2, 0xffffff, 0.24);
     fx.groundGlow(at, radius * 1.05, RITE_CYAN, 0.42, 0.9);
     fx.groundGlow(at, radius * 1.1, 0xffffff, 0.26, 1);
     // The shell swells to the edge, then a clean ring closes on it.
-    fx.groundRing(at, radius * 0.6, radius * 1.12, RITE_VIOLET, 0.5, 0.07, 1);
-    fx.groundRing(at, radius * 0.7, radius * 1.12, RITE_VIOLET, 0.42, 0.1, 1);
-    fx.groundRing(at, radius * 0.4, radius * 1.02, RITE_LIGHT, 0.5, 0.12, 0.9);
+    fx.groundRing(at, radius * 0.6, radius, RITE_VIOLET, 0.5, 0.07, 1);
+    fx.groundRing(at, radius * 0.7, radius, RITE_VIOLET, 0.42, 0.1, 1);
+    fx.hitRing(at, radius, RITE_LIGHT, 0.5, 0.9);
     this.dome(at, radius);
     this.needle(at);
     for (let i = 0; i < 9; i++) {

@@ -40,11 +40,11 @@ export const teamColor = (team: Team): number => (team === 'blue' ? COLORS.blue 
 export const teamLight = (team: Team): number => (team === 'blue' ? COLORS.blueLight : COLORS.redLight);
 
 /**
- * How tall units are drawn, in world units. LoL lists Ezreal's selection height as 170, so
- * champions stand that tall next to their 65 hitbox radius and 550-1200 ranges. Minions
+ * How tall units are drawn, in world units. LoL lists selection heights from 170 (Ezreal) and
+ * 180 (Yasuo) to 225 (Lee Sin), so champions stand 190 tall next to their 65 hitbox radius. Minions
  * stand about 100 and turrets about 450, in LoL's proportions.
  */
-export const MODEL_HEIGHT = { champion: 170, minion: 100, turret: 450 };
+export const MODEL_HEIGHT = { champion: 190, minion: 100, turret: 450 };
 
 /** Each model's height in units of its bodyRadius (how slim it is), as built in three/models.ts. */
 const HEIGHT_IN_RADII = { champion: 2.65, minion: 2.3, turret: 5.9 };

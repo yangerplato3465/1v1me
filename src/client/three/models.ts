@@ -54,6 +54,8 @@ export interface UnitModel {
   hovered: boolean;
   /** How far through its staged ultimate: 0 to 1 until the blow lands, then 1 + seconds since. Null when not in one. */
   ult: number | null;
+  /** How far in front of it a melee attacker's weapon gets, in world units; 0 for the rest. */
+  readonly reach: number;
   update(unit: Unit, pos: Vec, alive: boolean, dt: number): void;
   dispose(): void;
 }
@@ -67,6 +69,9 @@ export abstract class ModelBase implements UnitModel {
   pop = 0;
   hovered = false;
   ult: number | null = null;
+  get reach(): number {
+    return 0;
+  }
   private readonly tinted: Tinted[] = [];
   private opacity = 1;
 
@@ -172,6 +177,10 @@ export class ChampionModel extends ModelBase {
   private readonly ranged: boolean;
   private readonly r: number;
   private fall = 0;
+  /** Its arm blades, held straight out. */
+  override get reach(): number {
+    return this.ranged ? 0 : this.r * 1.8;
+  }
 
   constructor(def: ChampionDef, look: ChampionLook) {
     super();
@@ -297,9 +306,14 @@ export class MinionModel extends ModelBase {
   private readonly orb: Mesh | null = null;
   private readonly r: number;
   private t = Math.random() * 10;
+  private readonly melee: boolean;
+  override get reach(): number {
+    return this.melee ? this.r * 0.9 : 0;
+  }
 
   constructor(def: ChampionDef, team: Team) {
     super();
+    this.melee = def.attackProjectileSpeed <= 0;
     const r = (this.r = bodyRadius(def));
     const k = r.toFixed(2);
     const main = this.mat(teamColor(team));

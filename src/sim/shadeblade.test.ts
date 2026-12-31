@@ -112,10 +112,10 @@ describe('Shadeblade W (Echo Shadow)', () => {
 
 describe('Shadeblade E (Umbral Slash)', () => {
   it('hits each enemy once around him and his shadow; shadow hits slow, double hits slow harder', () => {
-    // Reach is radius + hitbox = 380: 700 is only his, 1150 only the shadow's (at 1100), 850 both.
-    const { world, me, foes } = setup([{ x: 700, y: 800 }, { x: 1150, y: 800 }, { x: 850, y: 800 }]);
+    // Centers within 315 of him or 290 of the shadow (at 1050): 700 is only his, 1150 only the shadow's, 780 both.
+    const { world, me, foes } = setup([{ x: 700, y: 800 }, { x: 1150, y: 800 }, { x: 780, y: 800 }]);
     const [nearMe, nearShadow, between] = foes;
-    cast(world, me, 'W', { x: 1100, y: 800 });
+    cast(world, me, 'W', { x: 1050, y: 800 });
     run(world, 0.5);
     me.cooldowns.W = 10;
     const events = [...world.drainEvents()];

@@ -28,6 +28,8 @@ export interface GltfChampionSpec {
   teamMaterial: string;
   /** The bone at the business end of the weapon, for effects on it. */
   weaponBone?: string;
+  /** Melee: how far in front of him the weapon (or fist) is as the blow lands, in the file's metres. */
+  reach?: number;
 }
 
 /** Made in art/wayfinder.blend (tools/blender/wayfinder.py). */
@@ -48,6 +50,7 @@ export const EXILED_BLADE_MODEL: GltfChampionSpec = {
   ultRelease: 60 / 30,
   runSpeed: 345,
   teamMaterial: 'Scarf',
+  reach: 1.69,
 };
 
 /** Made in art/ascendant.blend (tools/blender/ascendant.py): no legs, it floats on an energy plume with orbiting shards. */
@@ -66,6 +69,7 @@ export const VEILED_FIST_MODEL: GltfChampionSpec = {
   release: { Attack: 9 / 30, Cast: 9 / 30 },
   runSpeed: 345,
   teamMaterial: 'Band',
+  reach: 0.94,
 };
 
 /** Made in art/crescentmaw.blend (tools/blender/crescentmaw.py). Spin is Crescent Reap, Rend is Savage Rend's flurry, Dash plays through Tearing Rush. */
@@ -76,6 +80,7 @@ export const CRESCENT_MAW_MODEL: GltfChampionSpec = {
   runSpeed: 345,
   teamMaterial: 'Sash',
   weaponBone: 'weapon',
+  reach: 1.69,
 };
 
 /** Made in art/emberwarden.blend (tools/blender/emberwarden.py). Dash is the leap, Guard the wheeling staff of Ashen Guard, Spin its answer. */
@@ -86,6 +91,7 @@ export const EMBER_WARDEN_MODEL: GltfChampionSpec = {
   runSpeed: 350,
   teamMaterial: 'Cape',
   weaponBone: 'flame1', // the loader drops the dot from "flame.1"
+  reach: 1.65,
 };
 
 /** Champions drawn from a Blender model, by champion id; the rest use the built-in ChampionModel. */
@@ -190,6 +196,10 @@ export class GltfChampionModel extends ModelBase {
       action.play();
       this.actions[name] = action;
     }
+  }
+
+  override get reach(): number {
+    return (this.spec.reach ?? 0) * this.baseScale * this.size;
   }
 
   /** Plays the whirl once, from the start. */

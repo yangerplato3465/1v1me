@@ -427,14 +427,14 @@ suggests. 575 HP (+106), 400 mana (+22), 525 attack range, 340 move speed.
 |---|---|---|
 | Passive | Mana Torrent | Every 16 s his next attack restores 30–195 mana by level, double against champions. Kills take 3.5 s off. It waits instead of firing at full mana |
 | Q | Arc Lance | Hold to charge (up to 3 s): the beam grows from 700 to 1450 over 1.5 s while he slows himself by up to 40% and can't attack or cast. Release: rooted 0.53 s, then a 145-wide beam hits everything in the line for 70 (+90% AP). Held too long it fizzles and refunds half its 80 mana. 9 s cooldown, from the release |
-| W | Eye of Ruin | Within 1000: after 0.25 s, a 250-radius blast lands 0.5 s later for 50 (+65% AP) and slows 25% for 2.5 s. The 100-radius center deals ×1.667 and slows 60% (decaying to 25%). 14 s cooldown |
+| W | Eye of Ruin | Within 1000: after 0.25 s, a 275-radius blast lands 0.5 s later for 50 (+65% AP) and slows 25% for 2.5 s. The 125-radius center deals ×1.667 and slows 60% (decaying to 25%). 14 s cooldown |
 | E | Static Orb | 1125 range, 1400 speed, 120 wide: 70 (+45% AP) to the first enemy hit, stunned 0.75 s plus 0.17 s per 100 units flown (up to 2.25 s). 13 s cooldown |
 | R | Rite of Ascension | Channel up to 10 s with 4 shots (5/6 at ranks 2/3), each anywhere within 5000: he turns to the target and a bolt flies from him in a high arc, landing 0.63 s later for 170 (+45% AP). It hits whoever's center is within 200 of where it lands. Each shot that hits a champion adds 20 (+5% AP) to the later ones. Rooted for the first 1.25 s; moving after that ends it. Ending it without firing refunds half of its 130 s cooldown |
 
 Q starts charging on key down in every cast mode and fires on key up (in Normal mode, on a click or a
 second press). During R each press of R (or a left click) fires a shot at the cursor. Stuns stop
 everything, like knock-ups, and break a charge (half the mana back) or a channel. W's radii are the
-game data's 250/100 measured to the target's edge (the wiki's 275/125 include a body). The exact
+wiki's 275/125, measured to the target's center. The exact
 stun-by-distance curve isn't published; 0.17 s per 100 units is from the game data's tooltip value.
 
 The model is `art/ascendant.blend` (exported to `public/models/ascendant.glb`): a legless body of blue
@@ -524,7 +524,7 @@ Zed's 63 base AD). It uses **energy** (200, +10/s) instead of mana.
 | Passive | Prey on the Weak | Attacks on a target under 50% health add 5% of its max health; once per 10 s per target |
 | Q | Night Star | 925-range shuriken that pierces: 80 to the first enemy, 48 to the rest |
 | W | Echo Shadow | A shadow dashes up to 650 away and copies Q and E for 5.25 s. Recast: swap places with it (once). Hitting an enemy with both his and a shadow's copy of one ability refunds 30 energy |
-| E | Umbral Slash | Instant 315-radius slash around him and each shadow; 70 to each enemy once. Shadow hits slow 20% (30% if hit twice) for 1.5 s; each champion hit by his own slash takes 3 s off W |
+| E | Umbral Slash | Instant slash, 315 around him and 290 around each shadow; 70 to each enemy once. Shadow hits slow 20% (30% if hit twice) for 1.5 s; each champion hit by his own slash takes 3 s off W |
 | R | Final Mark | Target an enemy within 625: untargetable, 0.6 s later dash just behind them. The mark detonates after 3 s for 100% of his AD plus 25% of the damage he dealt meanwhile. A shadow stays at the start; recast swaps back to it |
 
 He isn't in champion select any more. Prediction covers his shadow placement, swaps and the
@@ -571,9 +571,21 @@ champion you choose for it in champion select.
   attack is committed. Moving after it (the backswing) keeps the hit, which is how
   orb-walking works. The HUD bar shows which phase you're in.
 - **Range and hitboxes.** Champions have LoL's 65-unit gameplay radius (Crescent Maw 80), and attack range
-  is edge to edge, so 550 range reaches 680 between centers. Skillshot range is measured
-  from the caster's center.
-- **Skillshots in 3D.** Missiles fly at waist height (`MISSILE_HEIGHT`) and cast a shadow
+  is edge to edge, so 550 range reaches 680 between centers. Spells follow LoL's rules
+  instead: circles (Crescent Reap, Eye of Ruin…) hit whoever's *center* is inside, targeted
+  spells reach to the target's center, and a missile's width counts to the body's edge while
+  its range only counts to the center. Only Gale Thrust and Arc Lance are square-ended lanes
+  that hit any body they touch. `ranges.test.ts` checks every spell just inside and outside.
+- **Melee attacks step in.** LoL's 125 and 175 melee ranges are edge to edge, so at full
+  range the two stand about 255–305 apart, further than any weapon here is long. The model
+  steps across what is missing as it swings, so the weapon is in the target as the hit lands,
+  then steps back (`three/lunge.ts`). It is drawing only: position, range and hitbox don't
+  move. A model's `reach` in `gltfChampion.ts` must match its Attack clip at the release.
+- **Effects end where the hit does.** The camera looks down at a slant, so anything drawn at
+  height h appears about 2/3 h further up the screen than the floor it hits. Blades, beams
+  and thrusts that hit an area are therefore drawn low (`LOW`), with their outer edge on the
+  hit circle, and `hitRing` marks the exact reach.
+- **Skillshots in 3D.** Missiles fly at knee height (`MISSILE_HEIGHT`) and cast a shadow
   on the floor that is as wide as they hit, so you can dodge the shadow. Hitboxes are
   plain circles on the ground, the same from every side, as in LoL.
 - **Abilities.** Champions have Q/W/E/R slots holding data-driven abilities: `skillshot`
@@ -589,8 +601,8 @@ champion you choose for it in champion select.
   camera is turned 45° (`VIEW_ROTATION`) so it reads diagonally like LoL's mid lane. Clicks
   are rays from the camera onto the floor, and clicking anywhere on an enemy's body (its
   head included) targets it. The mouse wheel zooms.
-- **Size and framing.** Champions are modeled 170 units tall, Ezreal's selection height on
-  the LoL wiki, so ranges look the right size next to them. Minions stand about 100 and
+- **Size and framing.** Champions stand 190 units tall (the LoL wiki lists selection heights
+  from 170 for Ezreal to 225 for Lee Sin), so ranges look the right size next to them. Minions stand about 100 and
   turrets about 450 (`MODEL_HEIGHT` in `src/client/theme.ts`). Fully zoomed out, 1500
   world units fit the screen height where the camera looks (`VIEW_HEIGHT_UNITS`), so a
   1200-range skillshot reaches close to the edge of a 16:9 screen, as in LoL. Health bars

@@ -337,7 +337,7 @@ export class PracticeBot {
             const raw = atRank(ability.damage, me.ranks[slot]) + (ability.adRatio ?? 0) * me.stats.attackDamage;
             const damage = mitigate(raw, ability.damageType, foe, me);
             if (d > 2500 || (foe.hp > damage * 1.1 && !(foeHp < 0.4 && this.rng() < 0.1))) break;
-          } else if (d > ability.range + foe.def.radius * 0.5) {
+          } else if (d > ability.range) {
             break;
           }
           this.issue({ type: 'cast', slot, target: this.aim(me, foe, ability.speed, ability.castTime) });
@@ -367,9 +367,9 @@ export class PracticeBot {
           return true;
         }
         case 'area': {
-          const slashReach = ability.radius + foe.def.radius;
-          const fromShadow = me.def.shadowMimics?.includes(slot) && this.world.ownShadows(me).some((s) => dist(s.pos, foe.pos) <= slashReach);
-          if (targetable && (d <= slashReach || fromShadow)) {
+          const shadowReach = ability.shadowRadius ?? ability.radius;
+          const fromShadow = me.def.shadowMimics?.includes(slot) && this.world.ownShadows(me).some((s) => dist(s.pos, foe.pos) <= shadowReach);
+          if (targetable && (d <= ability.radius || fromShadow)) {
             this.issue({ type: 'cast', slot, target: foe.pos });
             return true;
           }
@@ -379,7 +379,7 @@ export class PracticeBot {
           if (!targetable) break;
           const tornado = stormStacks(me) >= ability.stacksForTornado;
           const range = tornado ? ability.tornado.range : ability.range;
-          if (d > range + foe.def.radius * 0.5) break;
+          if (d > range + (tornado ? 0 : foe.def.radius * 0.5)) break; // the thrust reaches to an edge
           this.issue({ type: 'cast', slot, target: this.aim(me, foe, tornado ? ability.tornado.speed : Infinity, ability.castTime) });
           return true;
         }
@@ -392,13 +392,13 @@ export class PracticeBot {
         case 'sweepingBlade': {
           // Dash in to fight, or onto the foe to finish it; never twice through the same one.
           const swept = foe.statuses.some((st) => st.kind === 'sweptBy' && st.sourceId === me.id);
-          if (!targetable || foeSafe || swept || d > ability.range + foe.def.radius || d < 250) break;
+          if (!targetable || foeSafe || swept || d > ability.range || d < 250) break;
           if (myHp < 0.4 || (foeHp > 0.6 && me.cooldowns.Q > 0)) break;
           this.issue({ type: 'cast', slot, target: foe.pos });
           return true;
         }
         case 'lastBreath': {
-          if (!isChampion(foe) || !isAirborne(foe) || d > ability.range + foe.def.radius) break;
+          if (!isChampion(foe) || !isAirborne(foe) || d > ability.range) break;
           this.issue({ type: 'cast', slot, target: foe.pos });
           return true;
         }
@@ -419,7 +419,7 @@ export class PracticeBot {
           return true;
         }
         case 'sonicWave': {
-          if (!targetable || d > ability.range + foe.def.radius * 0.5) break;
+          if (!targetable || d > ability.range) break;
           this.issue({ type: 'cast', slot, target: this.aim(me, foe, ability.speed, ability.castTime) });
           return true;
         }
@@ -430,14 +430,14 @@ export class PracticeBot {
           return true;
         }
         case 'tempest': {
-          if (!targetable || d > ability.radius + foe.def.radius * 0.8) break;
+          if (!targetable || d > ability.radius) break;
           this.issue({ type: 'cast', slot, target: me.pos });
           return true;
         }
         case 'dragonsRage': {
           const raw = atRank(ability.damage, me.ranks[slot]) + ability.bonusAdRatio * bonusAttackDamage(me);
           const kick = mitigate(raw, ability.damageType, foe, me);
-          if (!targetable || !isChampion(foe) || d > ability.range + foe.def.radius) break;
+          if (!targetable || !isChampion(foe) || d > ability.range) break;
           if (foe.hp > kick * 1.1 && foeHp > 0.45) break;
           this.issue({ type: 'cast', slot, target: foe.pos });
           return true;
@@ -450,7 +450,7 @@ export class PracticeBot {
           return true;
         }
         case 'cull': {
-          const near = (u: Unit) => u.team !== me.team && !isStructure(u) && this.world.isTargetable(u) && dist(me.pos, u.pos) <= ability.radius + u.def.radius * 0.8;
+          const near = (u: Unit) => u.team !== me.team && !isStructure(u) && this.world.isTargetable(u) && dist(me.pos, u.pos) <= ability.radius;
           const crowd = [...this.world.units.values()].filter((u) => isMinion(u) && near(u)).length;
           // On the foe, or on a wave to build Fury (never spending it there).
           if (!(targetable && near(foe)) && (crowd < 3 || hasFury(me))) break;
@@ -479,7 +479,7 @@ export class PracticeBot {
           return true;
         }
         case 'leapStrike': {
-          if (!targetable || foeSafe || myHp < 0.35 || d > ability.range + foe.def.radius || (d < reach && foeHp > 0.4)) break;
+          if (!targetable || foeSafe || myHp < 0.35 || d > ability.range || (d < reach && foeHp > 0.4)) break;
           this.issue({ type: 'cast', slot, target: foe.pos });
           return true;
         }
@@ -490,7 +490,7 @@ export class PracticeBot {
         }
         case 'deathMark': {
           const comboReady = me.cooldowns.Q <= 0 || me.cooldowns.E <= 0;
-          if (targetable && !foeSafe && d <= ability.range + foe.def.radius && (foeHp < 0.7 || comboReady) && myHp > 0.25) {
+          if (targetable && !foeSafe && d <= ability.range && (foeHp < 0.7 || comboReady) && myHp > 0.25) {
             this.issue({ type: 'cast', slot, target: foe.pos });
             return true;
           }
