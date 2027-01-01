@@ -163,6 +163,72 @@ describe('losing the connection', () => {
     await solo.leave();
   });
 
+  /** Two online sessions on the loading screen; `said` is what their pages have loaded. */
+  const loading = async (...said: [number, number]) => {
+    const host = await OnlineSession.join(url, { mode: 'create' });
+    const friend = await OnlineSession.join(url, { mode: 'join', code: host.roomCode! });
+    const started = { host: false, friend: false };
+    host.ready.then(() => (started.host = true), () => {});
+    friend.ready.then(() => (started.friend = true), () => {});
+    await until(() => host.selectState?.phase === 'select' && friend.selectState?.phase === 'select');
+    [host, friend].forEach((s, i) => {
+      s.loaded(said[i]);
+      s.pick({ champ: 'wayfinder', lock: true });
+    });
+    await until(() => host.selectState?.phase === 'final' && friend.selectState?.phase === 'final');
+    return { host, friend, started };
+  };
+
+  it('starts the match only once both pages have loaded it', async () => {
+    const { host, friend, started } = await loading(100, 40);
+    await until(() => host.selectState?.enemy?.loaded === 40 && friend.selectState?.enemy?.loaded === 100);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(started).toEqual({ host: false, friend: false });
+    friend.loaded(100);
+    await until(() => started.host && started.friend);
+    await Promise.all([host.leave(), friend.leave()]);
+  });
+
+  it('waits for a player who is cut off while loading, and for one who reloads the page', async () => {
+    const { host, friend, started } = await loading(100, 50);
+    cut(roomOf(host));
+    await until(() => friend.selectState?.enemy?.away);
+    // Back by itself, and says again what it has loaded.
+    await until(() => friend.selectState?.enemy?.away === false && friend.selectState.enemy.loaded === 100);
+    const room = roomOf(friend);
+    const seat = { token: room.reconnectionToken, practice: false, code: host.roomCode };
+    room.reconnection.enabled = false;
+    cut(room);
+    const again = await OnlineSession.rejoin(url, seat);
+    expect(again.started).toBe(false);
+    expect(again.selectState?.phase).toBe('final');
+    expect(started.host).toBe(false);
+    again.loaded(100);
+    await Promise.all([again.ready, host.ready]);
+    await Promise.all([host.leave(), again.leave()]);
+  });
+
+  it('goes back to waiting for someone when the other player leaves while loading', async () => {
+    const { host, friend, started } = await loading(100, 0);
+    await friend.leave();
+    await until(() => host.selectState?.phase === 'waiting');
+    const next = await OnlineSession.join(url, { mode: 'join', code: host.roomCode! });
+    await until(() => host.selectState?.phase === 'select');
+    expect(started.host).toBe(false);
+    await Promise.all([host.leave(), next.leave()]);
+  });
+
+  it('does not throw out a page newer than the server', async () => {
+    const { host, friend } = await duel();
+    roomOf(friend).send('from a later version', { n: 1 });
+    const from = posOf(friend);
+    friend.send({ type: 'move', target: { x: from.x, y: from.y + 400 } });
+    await until(() => Math.abs(posOf(friend).y - from.y) > 50);
+    expect(friend.status()).not.toBe('Reconnecting…');
+    expect(host.banner()).toBeNull();
+    await Promise.all([host.leave(), friend.leave()]);
+  });
+
   it('shows each player whether the other plays by touch', async () => {
     const { host, friend } = await duel();
     expect(friend.byTouch(host.playerId)).toBe(true);

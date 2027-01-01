@@ -39,6 +39,8 @@ export interface Lobby {
   /** Called with every new state. */
   onSelect(listener: (state: SelectState) => void): void;
   pick(msg: PickMessage): void;
+  /** How much of the match this page has loaded, in percent. The match waits for 100. */
+  loaded(percent: number): void;
   /** Called with false when the connection is lost for the moment, and true when it is back. */
   onLink?(listener: (up: boolean) => void): void;
   /** The 4-digit code of a code room, or null. */

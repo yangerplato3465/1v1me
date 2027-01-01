@@ -16,13 +16,18 @@ export function showLostScreen(stats: EndStats): void {
   showScreen('lost', t().end.lost, t().end.lostWhy, stats);
 }
 
+/** The match can't start on this page. Reloading it gets you back into the match, if it is online. */
+export function showFailedStart(): void {
+  if (!document.getElementById('end-screen')) showScreen('lost', t().end.failed, t().end.failedWhy, null, t().end.reload);
+}
+
 /** LoL-style Victory / Defeat banner over the frozen game, with the match stats. */
 export function showEndScreen(victory: boolean, reason: WinReason, stats: EndStats): void {
   showScreen(victory ? 'victory' : 'defeat', victory ? t().end.victory : t().end.defeat, describeEnd(victory, reason), stats);
 }
 
-/** "Back to menu" (or Enter) reloads the page, which closes the game and any server connection. */
-function showScreen(look: 'victory' | 'defeat' | 'lost', headline: string, explanation: string, stats: EndStats): void {
+/** The button (or Enter) reloads the page, which closes the game and any server connection. */
+function showScreen(look: 'victory' | 'defeat' | 'lost', headline: string, explanation: string, stats: EndStats | null, leaveLabel = t().end.backToMenu): void {
   const root = document.createElement('div');
   root.id = 'end-screen';
   root.className = look;
@@ -36,10 +41,10 @@ function showScreen(look: 'victory' | 'defeat' | 'lost', headline: string, expla
   why.textContent = explanation;
   const line = document.createElement('p');
   line.className = 'stats';
-  line.textContent = t().end.stats(stats.kills, stats.deaths, stats.cs, stats.enemyCs, stats.gold);
+  if (stats) line.textContent = t().end.stats(stats.kills, stats.deaths, stats.cs, stats.enemyCs, stats.gold);
   const back = document.createElement('button');
   back.type = 'button';
-  back.textContent = t().end.backToMenu;
+  back.textContent = leaveLabel;
   const leave = () => location.reload();
   back.addEventListener('click', leave);
   window.addEventListener('keydown', (e) => {

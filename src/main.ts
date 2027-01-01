@@ -1,16 +1,15 @@
-import { Application } from 'pixi.js';
 import './client/menu.css';
-import { WebGLRenderer } from 'three';
 import { showMatchCursor } from './client/cursors';
 import { Camera } from './client/camera';
 import { Controls } from './client/controls';
-import { showEndScreen, showLostScreen } from './client/endScreen';
+import { showEndScreen, showFailedStart, showLostScreen } from './client/endScreen';
 import { canForceLandscape, playFullscreen, setupFullscreenButton, toggleFullscreen } from './client/fullscreen';
 import { isTouchDevice, keepAwake, needsHomeScreen } from './client/phone';
 import { clearRejoin, loadRejoin } from './client/rejoin';
 import { GRAPHICS, SlowWatch, pixelRatio, type GraphicsChoice } from './client/graphics';
 import { GameMenu } from './client/gameMenu';
 import { Hud } from './client/hud';
+import { MatchLoader, type Canvases } from './client/loadMatch';
 import { Notices } from './client/notices';
 import { ItemPicker } from './client/itemPicker';
 import { Scoreboard } from './client/scoreboard';
@@ -72,27 +71,15 @@ function translatePage(): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n-aria]')) el.setAttribute('aria-label', lookup(el.dataset.i18nAria!));
 }
 
-async function runGame(session: Session, settings: Settings): Promise<void> {
+function runGame(session: Session, settings: Settings, { gl, app }: Canvases): void {
   // Right-click is an order here, so the browser's menu stays shut over everything: the game, its panels and
   // the end screen, which can come up under a click. Leaving the match reloads the page, which ends this.
   window.addEventListener('contextmenu', (e) => e.preventDefault());
-  const resolution = Math.min(window.devicePixelRatio, 2);
-  // Two layers: three.js draws the 3D world, and a transparent Pixi canvas on top draws the
-  // HUD, health bars and combat text. Input goes to the top canvas.
-  const gl = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   let lowGraphics = settings.graphics === 'low';
   const slowWatch = settings.graphics === 'auto' ? new SlowWatch() : null;
-  gl.setPixelRatio(pixelRatio(lowGraphics));
-  gl.setSize(window.innerWidth, window.innerHeight);
+  // Two layers: three.js draws the 3D world, and a transparent Pixi canvas on top draws the
+  // HUD, health bars and combat text. Input goes to the top canvas.
   gl.domElement.id = 'world';
-  const app = new Application();
-  await app.init({
-    backgroundAlpha: 0,
-    resizeTo: window,
-    antialias: true,
-    autoDensity: true,
-    resolution,
-  });
   app.canvas.id = 'overlay';
   showMatchCursor();
   // The match's own cursors stay up over the HUD's buttons.
@@ -440,8 +427,8 @@ function showMenu(): void {
     if (e.key === 'Enter') menu.querySelector<HTMLButtonElement>('button[data-mode="join"]')!.click();
   });
 
-  /** Opens a lobby and plays what comes of it. `failed` puts what went wrong into words. */
-  const play = async (open: () => Promise<Lobby>, notice: string, failed: (reason: string) => string) => {
+  /** Opens a lobby and plays what comes of it. `refused` puts what went wrong into words. */
+  const play = async (open: () => Promise<Lobby>, notice: string, refused: (reason: string) => string) => {
     keepAwake();
     buttons.forEach((b) => (b.disabled = true));
     error.textContent = notice;
@@ -450,18 +437,34 @@ function showMenu(): void {
       lobby = await open();
     } catch (err) {
       console.error(err);
-      error.textContent = failed(err instanceof Error ? err.message : String(err));
+      error.textContent = refused(err instanceof Error ? err.message : String(err));
       buttons.forEach((b) => (b.disabled = false));
       return;
     }
     art.dispose();
-    if (lobby.started) {
-      // Back in a match: the start page stays up, saying so, until there is something to see.
-      music.play('battle');
-      await runGame(await lobby.ready, settings);
-      menu.remove();
-      return;
-    }
+    let screen: ChampSelectScreen | null = null;
+    const loader = new MatchLoader(settings.graphics === 'low', (percent) => {
+      lobby.loaded(percent);
+      screen?.setLoaded(percent);
+    });
+    const failed = (err: unknown) => {
+      console.error('The match could not start', err);
+      showFailedStart();
+    };
+    const start = async (session: Session) => {
+      const { you, enemy } = lobby.selectState ?? {};
+      try {
+        const canvases = await loader.load([you?.champ, enemy?.champ].filter((c) => typeof c === 'string'));
+        menu.remove();
+        music.play('battle');
+        runGame(session, settings, canvases);
+      } catch (err) {
+        return failed(err);
+      }
+      screen?.destroy();
+    };
+    // Back in a match: the start page stays up, saying so, until there is something to see.
+    if (lobby.started) return start(await lobby.ready);
     // Matched (or waiting for a match): champion select takes over until the fight.
     menu.hidden = true;
     const leave = async () => {
@@ -469,7 +472,12 @@ function showMenu(): void {
       await Promise.race([lobby.leave(), new Promise((resolve) => setTimeout(resolve, LEAVE_TIMEOUT_MS))]);
       location.reload();
     };
-    const screen = new ChampSelectScreen(lobby, settings, () => void leave());
+    lobby.loaded(0);
+    screen = new ChampSelectScreen(lobby, settings, () => void leave());
+    // Both champions are known once the loading screen comes up.
+    lobby.onSelect(({ phase, you, enemy }) => {
+      if (phase === 'final' && you?.champ && enemy?.champ) loader.load([you.champ, enemy.champ]).catch(failed);
+    });
     let session: Session;
     try {
       session = await lobby.ready;
@@ -479,10 +487,7 @@ function showMenu(): void {
       location.reload();
       return;
     }
-    menu.remove();
-    music.play('battle');
-    await runGame(session, settings);
-    screen.destroy();
+    await start(session);
   };
 
   for (const button of buttons.filter((b) => b.dataset.mode)) {

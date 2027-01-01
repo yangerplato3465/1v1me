@@ -51,6 +51,9 @@ export class DuelRoom extends Room {
     this.onMessage(MSG.command, (client, raw) => this.match.receive(client.sessionId, raw));
     this.onMessage(MSG.pick, (client, raw) => this.match.pick(client.sessionId, raw));
     this.onMessage(MSG.touch, (client, raw) => this.match.setTouch(client.sessionId, raw === true));
+    this.onMessage(MSG.loaded, (client, raw) => this.match.setLoaded(client.sessionId, raw));
+    // From a page newer than this server, right after an update. Without this Colyseus throws the player out.
+    this.onMessage('*', () => {});
     this.onMessage(MSG.rejoin, (client) => {
       const welcome = this.match.rejoin(client.sessionId);
       if (welcome) client.send(MSG.welcome, welcome);

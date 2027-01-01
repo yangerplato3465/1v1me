@@ -242,7 +242,13 @@ loading screen. The sounds are synthesized (`src/client/sfx.ts`).
   another app. The server notices a dead connection within about 4 seconds (`server/app.ts`); the
   rules are in `src/net/authority.ts` (`HoldTiming`), the page's side in `src/client/online.ts` and
   `src/client/rejoin.ts`.
-- **Updating.** Page and server must be the same version: update them together.
+- **Loading.** The bars on the loading screen show what each page has really loaded
+  (`src/client/loadMatch.ts`): both champions' models, the turret's, and the canvases to draw on. The
+  match starts once both are at 100%, after 5 seconds at the earliest, or without the slower player
+  after 30 more (`src/net/champSelect.ts`). Downloads that fail are tried three times. If it still
+  can't start, the page says so, and its Reload button leads back into the match.
+- **Updating.** Update page and server together. While only one of them is new, each ignores what
+  it doesn't know of the other, so nobody is thrown out.
 - **Not yet:** rematches.
 
 ## The lane
@@ -864,6 +870,7 @@ src/client/   rendering, camera, input, HUD
   scoreboard.ts    the Tab scoreboard
   touchLayout.ts   where the touch buttons go; touchEditor.ts is the screen for arranging them
   graphics.ts      high and low graphics, and when to turn them down
+  loadMatch.ts     what has to be loaded before a match can start
   phone.ts         what is special about phones; fullscreen.ts is full screen and holding it sideways
   session.ts  where state comes from: OfflineSession (local World) or OnlineSession (server)
   prediction.ts  client-side prediction and reconciliation for your own champion

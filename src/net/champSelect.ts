@@ -4,8 +4,10 @@ import type { PickMessage, SeatView, SelectState } from './protocol';
 
 /** LoL-style blind pick: both players choose at once and can't see the other's champion. */
 export const SELECT_SECONDS = 60;
-/** The loading screen after both picks are in, which reveals them. */
+/** The loading screen after both picks are in, which reveals them. It lasts at least this long... */
 export const FINALIZE_SECONDS = 5;
+/** ...and up to this much longer for a player whose page is still loading. Then the match starts without them. */
+export const LOAD_SECONDS = 30;
 
 export interface SelectSeat {
   id: string;
@@ -15,11 +17,14 @@ export interface SelectSeat {
   locked: boolean;
   summoners: Record<SummonerSlot, SummonerId>;
   bot: boolean;
+  /** How much of the match their page has loaded, in percent; null if it never said, and then nobody waits for it. */
+  loaded: number | null;
 }
 
 export interface SelectTiming {
   selectSeconds?: number;
   finalizeSeconds?: number;
+  loadSeconds?: number;
 }
 
 /** Any champion you can pick, except `not`: each press of Random should change something. */
@@ -39,9 +44,12 @@ export class ChampSelect {
   phase: SelectState['phase'] = 'waiting';
   /** Seconds left in the current phase (pick or loading). */
   remaining = 0;
+  /** Seconds the loading screen has gone on for longer than it had to. */
+  private overtime = 0;
   readonly seats: SelectSeat[] = [];
   private readonly selectSeconds: number;
   private readonly finalizeSeconds: number;
+  private readonly loadSeconds: number;
 
   constructor(
     timing: SelectTiming = {},
@@ -49,11 +57,12 @@ export class ChampSelect {
   ) {
     this.selectSeconds = timing.selectSeconds ?? SELECT_SECONDS;
     this.finalizeSeconds = timing.finalizeSeconds ?? FINALIZE_SECONDS;
+    this.loadSeconds = timing.loadSeconds ?? LOAD_SECONDS;
   }
 
   /** A bot comes in with its champion already locked. */
   add(id: string, team: Team, summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS, botChamp?: string): void {
-    this.seats.push({ id, team, champ: botChamp ?? null, locked: !!botChamp, summoners: { ...summoners }, bot: !!botChamp });
+    this.seats.push({ id, team, champ: botChamp ?? null, locked: !!botChamp, summoners: { ...summoners }, bot: !!botChamp, loaded: botChamp ? 100 : null });
     if (this.phase === 'waiting' && this.seats.length >= 2) {
       this.phase = 'select';
       this.remaining = this.selectSeconds;
@@ -86,16 +95,29 @@ export class ChampSelect {
     if (this.seats.every((s) => s.locked)) this.finalize();
   }
 
+  /** A player's page says how much it has loaded. */
+  setLoaded(id: string, percent: number): void {
+    const seat = this.seats.find((s) => s.id === id);
+    if (seat && !seat.bot) seat.loaded = percent;
+  }
+
+  /** Their page is gone for the moment, or starts over: what it had loaded no longer counts. */
+  unload(id: string): void {
+    const seat = this.seats.find((s) => s.id === id);
+    if (seat && !seat.bot && seat.loaded !== null) seat.loaded = 0;
+  }
+
   /** Advances the timers; true on the update the match should start. */
   update(dt: number): boolean {
     if (this.phase === 'select') {
       this.remaining -= dt;
       if (this.remaining <= 0) this.finalize();
     } else if (this.phase === 'final') {
-      this.remaining -= dt;
-      if (this.remaining <= 0) {
+      this.overtime += Math.max(0, dt - this.remaining);
+      this.remaining = Math.max(0, this.remaining - dt);
+      const loaded = this.seats.every((s) => s.loaded === null || s.loaded >= 100);
+      if (this.remaining <= 0 && (loaded || this.overtime >= this.loadSeconds)) {
         this.phase = 'done';
-        this.remaining = 0;
         return true;
       }
     }
@@ -110,8 +132,7 @@ export class ChampSelect {
     }
     this.phase = 'final';
     this.remaining = this.finalizeSeconds;
-    // No loading screen asked for: start on the next update.
-    if (this.remaining <= 0) this.remaining = 1e-9;
+    this.overtime = 0;
   }
 
   /** What one player sees: their own seat in full, the enemy's champion only once revealed. */
@@ -124,6 +145,7 @@ export class ChampSelect {
       locked: s.locked,
       summoners: own || reveal || s.bot ? s.summoners : null,
       bot: s.bot,
+      loaded: s.loaded,
     });
     const me = this.seats.find((s) => s.id === id);
     const enemy = this.seats.find((s) => s.id !== id);

@@ -127,6 +127,10 @@ export class OfflineLobby implements Lobby {
     this.emit();
   }
 
+  loaded(percent: number): void {
+    this.select.setLoaded(YOU, percent);
+  }
+
   leave(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;

@@ -72,6 +72,9 @@ export class ChampSelectScreen {
   private readonly elapsed = el('div', 'cs-elapsed', '0:00');
   private readonly offline = el('div', 'cs-offline', `${t().status.connectionLost} · ${t().status.reconnecting}`);
   private readonly loading = el('div', 'cs-loading');
+  private readonly loadingTitle = el('div', 'cs-ltitle');
+  /** How much this page has loaded, in percent. */
+  private loaded = 0;
   private readonly tiles = new Map<string, HTMLButtonElement>();
   private readonly randomTile = el('button', 'cs-tile cs-random');
   /** Practice: the bot's card, and the champions you can set it to play. */
@@ -456,15 +459,23 @@ export class ChampSelectScreen {
     // The loading screen comes up a beat after the last lock-in, so its flash plays first.
     const intoFinal = state.total - state.remaining;
     if (state.phase === 'done' || (state.phase === 'final' && (intoFinal >= LOCK_BEAT || state.total < LOCK_BEAT * 2))) this.showLoading(state);
+    // The other player left during it: back to waiting for one.
+    else if (state.phase !== 'final') this.loading.hidden = true;
+  }
+
+  /** This page has loaded so much of the match. */
+  setLoaded(percent: number): void {
+    this.loaded = percent;
+    if (!this.loading.hidden && this.state) this.showLoading(this.state);
   }
 
   private showLoading(state: SelectState): void {
-    const pct = Math.round(100 * (1 - state.remaining / Math.max(state.total, 1e-6)));
     if (this.loading.hidden) {
       this.loading.hidden = false;
       this.picker.hidden = true;
       const card = (seat: SeatView | null, own: boolean, side: 'left' | 'right') => {
         const c = el('div', `cs-lcard ${side}`);
+        c.dataset.side = own ? 'you' : 'enemy';
         const frame = el('div', 'cs-lframe');
         const art = el('div', 'cs-lart');
         art.style.setProperty('--tint', seat?.team === 'red' ? '#4a1420' : '#173d5e');
@@ -488,14 +499,21 @@ export class ChampSelectScreen {
         return c;
       };
       this.loading.replaceChildren(
-        el('div', 'cs-ltitle', t().cs.loading),
+        this.loadingTitle,
         card(state.you, true, 'left'),
         el('div', 'cs-vs', 'VS'),
         card(state.enemy, false, 'right'),
       );
     }
-    for (const bar of this.loading.querySelectorAll<HTMLElement>('.cs-lprogress i')) bar.style.width = `${pct}%`;
-    for (const label of this.loading.querySelectorAll('.cs-lpct')) label.textContent = `${pct}%`;
+    // What is really loaded, filling up no faster than the screen lasts: 100% is when it can start.
+    const shown = 100 * (1 - state.remaining / Math.max(state.total, 1e-6));
+    const progress = { you: Math.min(shown, this.loaded), enemy: Math.min(shown, state.enemy?.loaded ?? 100) };
+    for (const [side, percent] of Object.entries(progress)) {
+      const card = this.loading.querySelector(`[data-side="${side}"]`)!;
+      card.querySelector<HTMLElement>('.cs-lprogress i')!.style.width = `${percent}%`;
+      card.querySelector('.cs-lpct')!.textContent = `${Math.floor(percent)}%`;
+    }
+    this.loadingTitle.textContent = progress.you >= 100 && progress.enemy < 100 ? t().cs.waitingLoad : t().cs.loading;
   }
 
   destroy(): void {

@@ -190,8 +190,10 @@ export class OnlineSession implements Session, Lobby {
     });
     room.onMessage(MSG.select, (s: SelectState) => {
       this.silent = 0;
+      const first = !this.selectState;
       const moved = s.phase !== this.selectState?.phase;
       this.selectState = s;
+      if (first) this.tellLoaded();
       if (moved) this.keepSeat();
       for (const listener of this.selectListeners) listener(s);
     });
@@ -206,8 +208,10 @@ export class OnlineSession implements Session, Lobby {
         this.silent = 0;
         this.setDropped(false);
         this.keepSeat();
-        // The match may have started meanwhile.
-        if (!this.predictor) room.send(MSG.rejoin);
+        if (this.predictor) return;
+        // The match may have started meanwhile. If not, it waits again until told that this page is ready.
+        room.send(MSG.rejoin);
+        this.tellLoaded();
       });
     });
     this.ready = new Promise((resolve, reject) => {
@@ -254,8 +258,25 @@ export class OnlineSession implements Session, Lobby {
     if (this.connected) this.room.send(MSG.pick, msg);
   }
 
+  /** What the page said last; null until it does, and then nobody waits for it. */
+  private percent: number | null = null;
+
+  loaded(percent: number): void {
+    this.percent = percent;
+    this.tellLoaded();
+  }
+
+  private tellLoaded(): void {
+    if (this.percent !== null && this.connected && this.selectState && !this.olderServer) this.room.send(MSG.loaded, this.percent);
+  }
+
+  /** Right after an update the server can still be the one before, which throws us out for a message it doesn't know. */
+  private get olderServer(): boolean {
+    return !!this.selectState?.you && this.selectState.you.loaded === undefined;
+  }
+
   setTouch(touch: boolean): void {
-    if (this.connected) this.room.send(MSG.touch, touch);
+    if (this.connected && !this.olderServer) this.room.send(MSG.touch, touch);
   }
 
   async leave(): Promise<void> {

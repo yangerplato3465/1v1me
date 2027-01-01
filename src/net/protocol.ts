@@ -27,6 +27,8 @@ export const MSG = {
   rejoin: 'rejoin',
   /** client → server: whether you are playing by touch now, a boolean */
   touch: 'touch',
+  /** client → server: how much of the match your page has loaded, in percent. The match waits for 100. */
+  loaded: 'loaded',
 } as const;
 
 export interface JoinOptions {
@@ -74,6 +76,8 @@ export interface SeatView {
   touch?: boolean;
   /** Has lost the connection, and may be back. */
   away?: boolean;
+  /** How much of the match their page has loaded, in percent; null if it doesn't say (an older page). */
+  loaded: number | null;
 }
 
 export interface SelectState {
@@ -99,6 +103,9 @@ export function parsePick(raw: unknown): PickMessage | null {
   if (m.summoners !== undefined) pick.summoners = parseSummoners(m.summoners);
   return pick;
 }
+
+/** Validates an untrusted `loaded` message. */
+export const parseLoaded = (raw: unknown): number | null => (typeof raw === 'number' && raw >= 0 && raw <= 100 ? Math.floor(raw) : null);
 
 export interface Welcome {
   unitId: number;

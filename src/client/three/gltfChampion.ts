@@ -5,6 +5,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { Vec } from '../../sim/math';
 import { evasionOf, isUntargetable, readiedOf, riteOf, sizeOf, type Unit } from '../../sim/world';
 import type { ChampionDef } from '../../sim/defs';
+import { retry } from '../retry';
 import { modelHeight } from '../theme';
 import { ModelBase, Stride, type ChampionLook } from './models';
 
@@ -106,12 +107,23 @@ export const GLTF_CHAMPIONS: Record<string, GltfChampionSpec> = {
 };
 
 const assets = new Map<string, Promise<GLTF>>();
+/** Long enough for a slow phone connection. One that has died would otherwise keep us waiting forever. */
+const DOWNLOAD_TIMEOUT_MS = 25_000;
+
+async function download(file: string): Promise<GLTF> {
+  const res = await fetch(`${import.meta.env.BASE_URL}models/${file}`, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`${file}: ${res.status}`);
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await res.arrayBuffer(), '');
+}
+
 /** Loads each file under public/models once; everything drawn from it is a clone. */
 export function loadModel(file: string): Promise<GLTF> {
   let asset = assets.get(file);
   if (!asset) {
-    asset = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${import.meta.env.BASE_URL}models/${file}`);
+    asset = retry(() => download(file));
     assets.set(file, asset);
+    // Whoever needs it next starts over.
+    asset.catch(() => assets.delete(file));
   }
   return asset;
 }

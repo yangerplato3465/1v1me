@@ -111,6 +111,8 @@ export interface Messages {
     victory: string; defeat: string; backToMenu: string;
     /** The connection never came back: title and explanation. */
     lost: string; lostWhy: string;
+    /** The match can't start on this page. */
+    failed: string; failedWhy: string; reload: string;
     reason: (victory: boolean, reason: WinReason, cs: number) => string;
     stats: (k: number, d: number, cs: number, enemyCs: number, gold: number) => string;
   };
@@ -132,7 +134,10 @@ export interface Messages {
     matchFound: string;
     lockIn: string; lockedIn: string; picking: string; hidden: string;
     bot: string; search: string; all: string; random: string;
-    cancel: string; loading: string; randomNote: string; opponent: string; chooseSpell: string;
+    cancel: string; loading: string;
+    /** On the loading screen, once you are ready and the other player isn't. */
+    waitingLoad: string;
+    randomNote: string; opponent: string; chooseSpell: string;
   };
   /** Champion, ability and summoner spell names, keyed by their English name. */
   names: Record<string, string>;
@@ -228,6 +233,7 @@ const en: Messages = {
   },
   end: {
     victory: 'Victory', defeat: 'Defeat', backToMenu: 'Back to menu', lost: 'Connection lost', lostWhy: 'The match could not be rejoined.',
+    failed: 'Couldn\'t start', failedWhy: 'Part of the game didn\'t load. Reload to try again.', reload: 'Reload',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? 'First blood: the enemy champion died first.' : 'First blood: you died first.'
@@ -256,7 +262,7 @@ const en: Messages = {
     matchFound: 'MATCH FOUND!',
     lockIn: 'LOCK IN', lockedIn: 'LOCKED IN', picking: 'Picking…', hidden: 'Hidden until the game loads',
     bot: 'Bot', search: 'Search', all: 'All', random: 'Random',
-    cancel: 'Cancel', loading: 'LOADING', opponent: 'Practice opponent', randomNote: 'When time runs out, your selection locks in — or a random champion if you have none.',
+    cancel: 'Cancel', loading: 'LOADING', waitingLoad: 'Waiting for your opponent to load', opponent: 'Practice opponent', randomNote: 'When time runs out, your selection locks in — or a random champion if you have none.',
     chooseSpell: 'Choose a summoner spell',
   },
   names: {},
@@ -352,6 +358,7 @@ const zhTW: Messages = {
   },
   end: {
     victory: '勝利', defeat: '失敗', backToMenu: '返回選單', lost: '連線中斷', lostWhy: '無法重新加入對戰。',
+    failed: '無法開始', failedWhy: '部分遊戲內容載入失敗，請重新載入再試一次。', reload: '重新載入',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? '首殺：敵方英雄先陣亡。' : '首殺：你先陣亡了。'
@@ -380,7 +387,7 @@ const zhTW: Messages = {
     matchFound: '已找到對戰！',
     lockIn: '鎖定', lockedIn: '已鎖定', picking: '選擇中…', hidden: '遊戲載入時揭曉',
     bot: '電腦', search: '搜尋', all: '全部', random: '隨機',
-    cancel: '取消', loading: '載入中', opponent: '練習對手', randomNote: '時間到時會鎖定你選中的英雄；若尚未選擇則隨機分配。',
+    cancel: '取消', loading: '載入中', waitingLoad: '正在等待對手載入', opponent: '練習對手', randomNote: '時間到時會鎖定你選中的英雄；若尚未選擇則隨機分配。',
     chooseSpell: '選擇召喚師技能',
   },
   names: {
@@ -483,6 +490,7 @@ const ja: Messages = {
   },
   end: {
     victory: '勝利', defeat: '敗北', backToMenu: 'メニューに戻る', lost: '接続切れ', lostWhy: '試合に復帰できませんでした。',
+    failed: '開始できませんでした', failedWhy: 'ゲームの一部を読み込めませんでした。再読み込みしてください。', reload: '再読み込み',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? 'ファーストブラッド：敵チャンピオンが先に倒れました。' : 'ファーストブラッド：あなたが先に倒れました。'
@@ -511,7 +519,7 @@ const ja: Messages = {
     matchFound: 'マッチが見つかりました！',
     lockIn: '決定', lockedIn: '決定済み', picking: '選択中…', hidden: 'ロード画面で公開',
     bot: 'ボット', search: '検索', all: 'すべて', random: 'ランダム',
-    cancel: 'キャンセル', loading: 'ロード中', opponent: '練習相手', randomNote: '時間切れになると選択中のチャンピオンで決定します。未選択ならランダムです。',
+    cancel: 'キャンセル', loading: 'ロード中', waitingLoad: '対戦相手のロードを待っています', opponent: '練習相手', randomNote: '時間切れになると選択中のチャンピオンで決定します。未選択ならランダムです。',
     chooseSpell: 'サモナースペルを選択',
   },
   names: {
@@ -614,6 +622,7 @@ const ko: Messages = {
   },
   end: {
     victory: '승리', defeat: '패배', backToMenu: '메뉴로 돌아가기', lost: '연결 끊김', lostWhy: '대전에 다시 참가할 수 없습니다.',
+    failed: '시작할 수 없습니다', failedWhy: '게임 일부를 불러오지 못했습니다. 새로고침해 주세요.', reload: '새로고침',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? '퍼스트 블러드: 적 챔피언이 먼저 쓰러졌습니다.' : '퍼스트 블러드: 당신이 먼저 쓰러졌습니다.'
@@ -642,7 +651,7 @@ const ko: Messages = {
     matchFound: '매치를 찾았습니다!',
     lockIn: '확정', lockedIn: '확정됨', picking: '선택 중…', hidden: '로딩 화면에서 공개',
     bot: '봇', search: '검색', all: '전체', random: '무작위',
-    cancel: '취소', loading: '로딩 중', opponent: '연습 상대', randomNote: '시간이 다 되면 선택한 챔피언으로 확정됩니다. 선택하지 않았다면 무작위입니다.',
+    cancel: '취소', loading: '로딩 중', waitingLoad: '상대의 로딩을 기다리는 중', opponent: '연습 상대', randomNote: '시간이 다 되면 선택한 챔피언으로 확정됩니다. 선택하지 않았다면 무작위입니다.',
     chooseSpell: '소환사 주문 선택',
   },
   names: {

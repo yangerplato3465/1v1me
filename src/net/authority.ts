@@ -4,7 +4,7 @@ import { Knowledge } from '../sim/knowledge';
 import { Lane } from '../sim/lane';
 import { World, type Team } from '../sim/world';
 import { ChampSelect, type SelectTiming } from './champSelect';
-import { parseCommandMessage, parsePick, toUnitSnapshot, type SelectState, type Snapshot, type Welcome } from './protocol';
+import { parseCommandMessage, parseLoaded, parsePick, toUnitSnapshot, type SelectState, type Snapshot, type Welcome } from './protocol';
 
 export interface HoldTiming {
   /** Seconds a player who lost the connection has to come back before it counts as leaving. */
@@ -114,6 +114,12 @@ export class Authority {
     if (msg) this.select?.pick(seatId, msg);
   }
 
+  /** How much of the match a player's page has loaded: it doesn't start before both have everything, or only after a while. */
+  setLoaded(seatId: string, raw: unknown): void {
+    const percent = parseLoaded(raw);
+    if (percent !== null) this.select?.setLoaded(seatId, percent);
+  }
+
   selectStateFor(seatId: string): SelectState | null {
     if (!this.select) return null;
     const state = this.select.stateFor(seatId);
@@ -200,6 +206,7 @@ export class Authority {
     const alone = this.selecting && !this.practice && this.seats.size < 2;
     if (alone && !this.codeRoom) return false; // nobody should be matched with someone who isn't there
     seat.away = alone ? this.hold.host : this.hold.match;
+    this.select?.unload(seatId);
     return true;
   }
 
@@ -219,6 +226,7 @@ export class Authority {
     const seat = this.seats.get(seatId);
     if (!seat) return null;
     seat.lastSeq = seat.lastSeqTick = -1;
+    this.select?.unload(seatId);
     return seat.unitId < 0 ? null : { unitId: seat.unitId, tickRate: TICK_RATE };
   }
 

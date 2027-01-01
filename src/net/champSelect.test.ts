@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYABLE } from '../sim/defs';
-import { ChampSelect, SELECT_SECONDS, randomChampion } from './champSelect';
+import { ChampSelect, LOAD_SECONDS, SELECT_SECONDS, randomChampion } from './champSelect';
 
 const run = (select: ChampSelect, seconds: number) => {
   let started = false;
@@ -31,6 +31,62 @@ describe('champion select', () => {
     expect(run(select, 4.5)).toBe(false);
     expect(run(select, 1)).toBe(true);
     expect(select.seats.map((s) => s.champ)).toEqual(['exiledblade', 'wayfinder']);
+  });
+
+  describe('the loading screen', () => {
+    /** Both locked in, both pages loading. */
+    const loading = () => {
+      const select = new ChampSelect({ finalizeSeconds: 5 });
+      for (const [id, team] of [['a', 'blue'], ['b', 'red']] as const) {
+        select.add(id, team);
+        select.setLoaded(id, 0);
+      }
+      for (const id of ['a', 'b']) select.pick(id, { champ: 'wayfinder', lock: true });
+      expect(select.phase).toBe('final');
+      return select;
+    };
+
+    it('lasts until both have loaded, and each sees how far the other is', () => {
+      const select = loading();
+      select.setLoaded('a', 100);
+      select.setLoaded('b', 75);
+      expect(run(select, 10)).toBe(false);
+      expect(select.stateFor('a')).toMatchObject({ phase: 'final', remaining: 0, you: { loaded: 100 }, enemy: { loaded: 75 } });
+      select.setLoaded('b', 100);
+      expect(select.update(0.1)).toBe(true);
+    });
+
+    it('is no shorter for having loaded at once', () => {
+      const select = loading();
+      for (const id of ['a', 'b']) select.setLoaded(id, 100);
+      expect(run(select, 4.5)).toBe(false);
+      expect(run(select, 1)).toBe(true);
+    });
+
+    it('does not wait forever', () => {
+      const select = loading();
+      select.setLoaded('a', 100);
+      expect(run(select, 5 + LOAD_SECONDS - 1)).toBe(false);
+      expect(run(select, 1.5)).toBe(true);
+    });
+
+    it('waits again for a page that starts over, and not at all for one too old to say', () => {
+      const select = loading();
+      select.setLoaded('a', 100);
+      select.setLoaded('b', 100);
+      select.unload('b');
+      expect(run(select, 6)).toBe(false);
+      select.setLoaded('b', 100);
+      expect(select.update(0.1)).toBe(true);
+
+      const old = new ChampSelect({ finalizeSeconds: 5 });
+      old.add('a', 'blue');
+      old.add('b', 'red');
+      old.setLoaded('a', 100);
+      old.unload('b'); // lost the connection for a moment
+      for (const id of ['a', 'b']) old.pick(id, { champ: 'wayfinder', lock: true });
+      expect(run(old, 5.5)).toBe(true);
+    });
   });
 
   it('when time runs out, locks the hovered champion, or a random one', () => {
