@@ -37,6 +37,23 @@
       }
       #end-screen button:hover:not(:disabled) { background: #1c3a28; }
       #end-screen button:disabled { opacity: 0.5; cursor: default; }
+      /* A phone or tablet held upright: nothing but a reminder to turn it. Over every screen, the match too. */
+      #turn-device { display: none; }
+      @media (orientation: portrait) and (pointer: coarse) {
+        #turn-device {
+          position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px;
+          text-align: center; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; touch-action: none;
+          font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #f4f1e8;
+          background: radial-gradient(ellipse at 50% 42%, #0c2236 0%, #06121f 55%, #010a13 100%);
+        }
+      }
+      #turn-device svg { width: min(52vw, 240px); margin-bottom: 10px; fill: none; stroke: #c8aa6e; stroke-width: 3; stroke-linecap: round; }
+      #turn-device .from { stroke-width: 2; stroke-dasharray: 5 7; opacity: 0.45; }
+      #turn-device .to { fill: #0a1a2a; transform: rotate(90deg); transform-origin: 60px 60px; animation: turn-device 2.8s ease-in-out infinite; }
+      #turn-device h2 { margin: 0; font: 700 26px/1.25 Cinzel, Georgia, serif; color: #f0e6d2; }
+      #turn-device p { margin: 0; max-width: 320px; font-size: 15px; line-height: 1.5; color: #a9b4bd; }
+      @keyframes turn-device { 0%, 18% { transform: none; } 52%, 88% { transform: rotate(90deg); } 100% { transform: none; } }
+      @media (prefers-reduced-motion: reduce) { #turn-device .to { animation: none; } }
       @keyframes end-in { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: none; } }
     </style>
   </head>
@@ -114,6 +131,14 @@
       </form>
       </div>
       <p id="version"></p>
+    </div>
+    <div id="turn-device" role="status">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <rect class="from" x="32" y="8" width="56" height="104" rx="10" />
+        <g class="to"><rect x="32" y="8" width="56" height="104" rx="10" /><path d="M54 17h12" /></g>
+      </svg>
+      <h2 data-i18n="touch.turn">Turn your device sideways</h2>
+      <p data-i18n="touch.turnHint">Still seeing this? Turn off rotation lock on your device.</p>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

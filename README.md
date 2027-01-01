@@ -48,7 +48,8 @@ These are the default keys. Settings → **Hotkeys** changes them: click a key, 
 
 ### On a phone or tablet
 
-Hold it sideways. A touch screen gets its own controls and HUD, after Wild Rift's; they send the
+Hold it sideways: upright, it only shows a reminder to turn it, and a match goes on behind that.
+A touch screen gets its own controls and HUD, after Wild Rift's; they send the
 same orders as the mouse and keyboard, so phones and computers play each other. On a computer with
 a touch screen, the first touch brings them up and moving the mouse puts them away.
 

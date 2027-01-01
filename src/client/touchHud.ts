@@ -236,6 +236,8 @@ export class TouchHud {
     // No made-up mouse clicks after a touch, no magnifier, no scrolling: fingers belong to the game.
     for (const el of [this.root, canvas]) el.addEventListener('touchstart', (e) => this.active && e.cancelable && e.preventDefault(), { passive: false });
     window.addEventListener('resize', () => this.resize());
+    // Turned over mid-press: the thumbs are somewhere else on the screen now.
+    window.matchMedia?.('(orientation: portrait)').addEventListener('change', () => this.letGo());
     this.resize();
   }
 

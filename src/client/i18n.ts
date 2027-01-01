@@ -81,6 +81,8 @@ export interface Messages {
   touch: {
     attack: string; minions: string; turrets: string; cancel: string; scoreboard: string; menu: string;
     levelUp: (key: string) => string; artillery: string;
+    /** Shown over everything while a phone is held upright. */
+    turn: string; turnHint: string;
   };
   /** The scoreboard shown while Tab is held. */
   score: { title: string; champion: string; level: string; spells: string; items: string; kd: string; goal: (cs: number) => string };
@@ -184,6 +186,7 @@ const en: Messages = {
   touch: {
     attack: 'Attack', minions: 'Attack minions', turrets: 'Attack turrets', cancel: 'Cancel', scoreboard: 'Scoreboard', menu: 'Menu',
     levelUp: (key) => `Level up ${key}`, artillery: 'Tap the ground to fire',
+    turn: 'Turn your device sideways', turnHint: 'Still seeing this? Turn off rotation lock on your device.',
   },
   score: { title: 'Scoreboard', champion: 'Champion', level: 'Level', spells: 'Spells', items: 'Items', kd: 'Kills / Deaths', goal: (cs) => `Win: first blood · first turret · first to ${cs} CS` },
   floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel', stunned: 'STUNNED', dodged: 'dodged' },
@@ -298,6 +301,7 @@ const zhTW: Messages = {
   touch: {
     attack: '攻擊', minions: '攻擊小兵', turrets: '攻擊防禦塔', cancel: '取消', scoreboard: '計分板', menu: '選單',
     levelUp: (key) => `升級 ${key}`, artillery: '點擊地面開火',
+    turn: '請將裝置轉為橫向', turnHint: '畫面沒有轉動嗎？請關閉裝置的螢幕方向鎖定。',
   },
   score: { title: '計分板', champion: '英雄', level: '等級', spells: '技能', items: '裝備', kd: '擊殺 / 死亡', goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀` },
   floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消', stunned: '暈眩', dodged: '閃避' },
@@ -419,6 +423,7 @@ const ja: Messages = {
   touch: {
     attack: '攻撃', minions: 'ミニオンを攻撃', turrets: 'タワーを攻撃', cancel: 'キャンセル', scoreboard: 'スコアボード', menu: 'メニュー',
     levelUp: (key) => `${key} をレベルアップ`, artillery: '地面をタップして発射',
+    turn: '横向きにしてください', turnHint: '回転しない場合は、画面の回転ロックを解除してください。',
   },
   score: { title: 'スコアボード', champion: 'チャンピオン', level: 'レベル', spells: 'スペル', items: 'アイテム', kd: 'キル / デス', goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS` },
   floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル', stunned: 'スタン', dodged: '回避' },
@@ -540,6 +545,7 @@ const ko: Messages = {
   touch: {
     attack: '공격', minions: '미니언 공격', turrets: '포탑 공격', cancel: '취소', scoreboard: '점수판', menu: '메뉴',
     levelUp: (key) => `${key} 레벨 올리기`, artillery: '바닥을 눌러 발사',
+    turn: '기기를 가로로 돌려 주세요', turnHint: '화면이 돌아가지 않으면 기기의 화면 회전 잠금을 해제하세요.',
   },
   score: { title: '점수판', champion: '챔피언', level: '레벨', spells: '주문', items: '아이템', kd: '킬 / 데스', goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}` },
   floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소', stunned: '기절', dodged: '회피' },
