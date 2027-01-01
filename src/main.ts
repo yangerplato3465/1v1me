@@ -47,10 +47,10 @@ type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
 
 /** Matchmaking: a room (or the offline bot) to pick champions in. */
 async function openLobby(mode: Mode, settings: Settings, code?: string): Promise<Lobby> {
-  if (mode === 'offline') return new OfflineLobby(settings.summoners, settings.practiceOpponent);
+  if (mode === 'offline') return new OfflineLobby(settings.summoners, settings.practiceOpponent, settings.practiceLevel);
   // ?predict=0 turns client-side prediction off, to compare against plain interpolation.
   const predict = new URLSearchParams(location.search).get('predict') !== '0';
-  return OnlineSession.join(defaultServerUrl(), { mode, code, predict, summoners: settings.summoners, startLevel: settings.roomLevel });
+  return OnlineSession.join(defaultServerUrl(), { mode, code, predict, summoners: settings.summoners, startLevel: mode === 'practice' ? settings.practiceLevel : settings.roomLevel });
 }
 
 /** Fills every element tagged with data-i18n (text), data-i18n-placeholder or data-i18n-aria. */
@@ -303,30 +303,45 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   });
 }
 
-/** "Create a room" opens a row with the starting level and the button that creates it. */
-function setupCreateRow(settings: Settings): void {
-  const open = document.getElementById('open-create') as HTMLButtonElement;
-  const row = document.getElementById('create-row')!;
-  const levels = document.getElementById('start-levels')!;
-  for (const level of START_LEVELS) {
-    const input = document.createElement('input');
-    input.type = 'radio';
-    input.name = 'start-level';
-    input.value = String(level);
-    input.checked = level === settings.roomLevel;
-    input.addEventListener('change', () => {
-      settings.roomLevel = level;
-      saveSettings(settings);
-    });
-    const label = document.createElement('label');
-    label.append(input, String(level));
-    levels.append(label);
+/**
+ * "Create a room" and both bot matches open a row with the starting level and the button that
+ * begins. Only one row is open at a time.
+ */
+function setupLevelRows(settings: Settings): void {
+  const find = <T extends HTMLElement>(selector: string) => [...document.querySelectorAll<T>(selector)];
+  const rows = [
+    { row: document.getElementById('create-row')!, openers: find<HTMLButtonElement>('#open-create'), setting: 'roomLevel' },
+    { row: document.getElementById('bot-row')!, openers: find<HTMLButtonElement>('[data-bot]'), setting: 'practiceLevel' },
+  ] as const;
+  for (const { row, openers, setting } of rows) {
+    const levels = row.querySelector('.levels')!;
+    for (const level of START_LEVELS) {
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = setting;
+      input.value = String(level);
+      input.checked = level === settings[setting];
+      input.addEventListener('change', () => {
+        settings[setting] = level;
+        saveSettings(settings);
+      });
+      const label = document.createElement('label');
+      label.append(input, String(level));
+      levels.append(label);
+    }
+    for (const opener of openers) {
+      opener.addEventListener('click', () => {
+        // Pressed again, the same button puts its row away.
+        const open = opener.getAttribute('aria-expanded') !== 'true';
+        for (const other of rows) {
+          other.row.hidden = !open || other.row !== row;
+          for (const o of other.openers) o.setAttribute('aria-expanded', String(open && o === opener));
+        }
+        if (opener.dataset.bot) row.querySelector<HTMLButtonElement>('[data-mode]')!.dataset.mode = opener.dataset.bot;
+        if (open) levels.querySelector<HTMLInputElement>('input:checked')!.focus();
+      });
+    }
   }
-  open.addEventListener('click', () => {
-    row.hidden = !row.hidden;
-    open.setAttribute('aria-expanded', String(!row.hidden));
-    if (!row.hidden) levels.querySelector<HTMLInputElement>('input:checked')?.focus();
-  });
 }
 
 /** Opened from a friend's link: joins their room, once the page is actually looked at. */
@@ -347,13 +362,13 @@ function joinFromLink(codeInput: HTMLInputElement, join: HTMLButtonElement): voi
 function showMenu(): void {
   const menu = document.getElementById('menu')!;
   const error = document.getElementById('menu-error')!;
-  const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button[data-mode], #open-settings, #open-create')];
+  const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button[data-mode], #open-settings, #open-create, [data-bot]')];
   document.getElementById('version')!.textContent = `v${VERSION}`;
   const settings = loadSettings();
   setLanguage(settings.language);
   translatePage();
   setupSettings(settings, setupMuteButton(document.getElementById('mute-music') as HTMLButtonElement, settings));
-  setupCreateRow(settings);
+  setupLevelRows(settings);
   setSfxVolume(settings.sfxVolume);
   music.play('menu');
   setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });

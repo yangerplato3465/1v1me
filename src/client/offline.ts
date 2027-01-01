@@ -1,6 +1,6 @@
 import { t } from './i18n';
 import { BOT_SUMMONERS, PracticeBot } from '../sim/bot';
-import { DEFAULT_SUMMONERS, FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type SummonerId, type SummonerSlot } from '../sim/defs';
+import { DEFAULT_SUMMONERS, FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFINDER, type ChampionDef, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 import { Knowledge, type LastSeen } from '../sim/knowledge';
 import { Lane } from '../sim/lane';
 import { dist, lerpVec, type Vec } from '../sim/math';
@@ -25,11 +25,11 @@ export class OfflineSession implements Session {
   private readonly prev = new Map<number, Vec>();
   private acc = 0;
 
-  constructor(champ: ChampionDef = PLAYABLE[0], summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS, opponent: ChampionDef = WAYFINDER) {
+  constructor(champ: ChampionDef = PLAYABLE[0], summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS, opponent: ChampionDef = WAYFINDER, startLevel: StartLevel = START_LEVEL) {
     const world = new World();
     this.lane = new Lane(world);
-    const player = world.addUnit(champ, 'blue', FOUNTAINS.blue, { level: START_LEVEL, summoners });
-    const enemy = world.addUnit(opponent, 'red', FOUNTAINS.red, { level: START_LEVEL, summoners: BOT_SUMMONERS });
+    const player = world.addUnit(champ, 'blue', FOUNTAINS.blue, { level: startLevel, summoners });
+    const enemy = world.addUnit(opponent, 'red', FOUNTAINS.red, { level: startLevel, summoners: BOT_SUMMONERS });
     this.world = world;
     this.view = new Knowledge(world, player.team);
     this.playerId = player.id;
@@ -92,7 +92,7 @@ export class OfflineLobby implements Lobby {
   private readonly listeners: ((state: SelectState) => void)[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS, opponent: string = WAYFINDER.id) {
+  constructor(summoners: Record<SummonerSlot, SummonerId> = DEFAULT_SUMMONERS, opponent: string = WAYFINDER.id, private readonly startLevel: StartLevel = START_LEVEL) {
     this.select.add(YOU, 'blue', summoners);
     this.select.add(BOT, 'red', BOT_SUMMONERS, PLAYABLE.some((c) => c.id === opponent) ? opponent : WAYFINDER.id);
     this.ready = new Promise((resolve) => {
@@ -107,7 +107,7 @@ export class OfflineLobby implements Lobby {
           const seat = this.select.seats.find((s) => s.id === YOU)!;
           const bot = this.select.seats.find((s) => s.id === BOT)!;
           const def = (id: string | null) => PLAYABLE.find((c) => c.id === id);
-          resolve(new OfflineSession(def(seat.champ) ?? PLAYABLE[0], seat.summoners, def(bot.champ) ?? WAYFINDER));
+          resolve(new OfflineSession(def(seat.champ) ?? PLAYABLE[0], seat.summoners, def(bot.champ) ?? WAYFINDER, startLevel));
         }
       }, 100);
     });
@@ -129,7 +129,7 @@ export class OfflineLobby implements Lobby {
   }
 
   private emit(): void {
-    this.selectState = this.select.stateFor(YOU);
+    this.selectState = { ...this.select.stateFor(YOU), startLevel: this.startLevel };
     for (const listener of this.listeners) listener(this.selectState);
   }
 }

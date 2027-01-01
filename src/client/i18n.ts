@@ -38,7 +38,7 @@ export interface Messages {
     title: string;
     champion: string;
     duel: string;
-    create: string; startLevel: string; createNow: string;
+    create: string; startLevel: string; createNow: string; start: string;
     roomCode: string; roomCodeLabel: string; join: string;
     practiceGroup: string; practice: string; offline: string;
     roomGroup: string;
@@ -128,7 +128,7 @@ const en: Messages = {
     champion: 'Champion',
     title: '1v1me',
     duel: 'Find a duel',
-    create: 'Create a room', startLevel: 'Starting level', createNow: 'Create',
+    create: 'Create a room', startLevel: 'Starting level', createNow: 'Create', start: 'Start',
     roomCode: 'Room code', roomCodeLabel: '4-digit room code', join: 'Join',
     practiceGroup: 'Practice against a bot', practice: 'Online', offline: 'Offline',
     roomGroup: 'Play a friend',
@@ -243,7 +243,7 @@ const zhTW: Messages = {
     champion: '英雄',
     title: '來單挑啊',
     duel: '尋找對決',
-    create: '建立房間', startLevel: '起始等級', createNow: '建立',
+    create: '建立房間', startLevel: '起始等級', createNow: '建立', start: '開始',
     roomCode: '房間代碼', roomCodeLabel: '4 位數房間代碼', join: '加入',
     practiceGroup: '與電腦練習', practice: '線上', offline: '離線',
     roomGroup: '和朋友對戰',
@@ -365,7 +365,7 @@ const ja: Messages = {
     champion: 'チャンピオン',
     title: '1v1me',
     duel: 'デュエルを探す',
-    create: 'ルームを作成', startLevel: '開始レベル', createNow: '作成',
+    create: 'ルームを作成', startLevel: '開始レベル', createNow: '作成', start: '開始',
     roomCode: 'ルームコード', roomCodeLabel: '4桁のルームコード', join: '参加',
     practiceGroup: 'ボットと練習', practice: 'オンライン', offline: 'オフライン',
     roomGroup: '友達と対戦',
@@ -487,7 +487,7 @@ const ko: Messages = {
     champion: '챔피언',
     title: '1v1me',
     duel: '대결 찾기',
-    create: '방 만들기', startLevel: '시작 레벨', createNow: '만들기',
+    create: '방 만들기', startLevel: '시작 레벨', createNow: '만들기', start: '시작',
     roomCode: '방 코드', roomCodeLabel: '4자리 방 코드', join: '참가',
     practiceGroup: '봇과 연습', practice: '온라인', offline: '오프라인',
     roomGroup: '친구와 대전',

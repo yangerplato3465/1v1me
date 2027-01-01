@@ -388,7 +388,8 @@ export class ChampSelectScreen {
     const you = state.you;
 
     this.waiting.hidden = state.phase !== 'waiting';
-    if (this.lobby.roomCode && state.startLevel) {
+    // Only where it was somebody's choice: a found duel always starts at level 1.
+    if (state.startLevel && (this.lobby.roomCode || state.enemy?.bot)) {
       this.level.textContent = t().cs.startLevel(state.startLevel);
       this.mode.textContent = `${t().cs.blindPick} · ${t().cs.startLevel(state.startLevel)}`;
     }

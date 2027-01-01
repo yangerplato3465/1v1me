@@ -151,7 +151,8 @@ pack itself may not be sold or passed on. Each clip is trimmed so it starts at o
 Every mode goes the same way, like LoL's blind pick:
 
 1. **Match.** "Find a duel" waits for an opponent (and "Create a room" for your friend),
-   showing how long you've waited. Practice modes match you with the bot at once.
+   showing how long you've waited. Practice modes match you with the bot at once, after you choose
+   the starting level.
 2. **Champion select**, 60 seconds (`src/net/champSelect.ts`). Both players pick at the
    same time, and neither sees the other's champion until the loading screen, only whether
    they have locked in. Click a champion to select it, set your summoner spells (D and F)
@@ -343,8 +344,8 @@ LoL wiki's Basic attack and Cast time pages:
 From the official LoL wiki (Experience, Champion ability and Champion statistic pages):
 
 - **Start.** On the lane, both champions start at **level 1** with **1 skill point** and
-  nothing learned (`START_LEVEL`). Whoever creates a code room can choose level **3 or 6**
-  instead (`START_LEVELS`), with as many skill points; "Find a duel" and practice always start at 1. Abilities can't be cast until they have a rank. The bot
+  nothing learned (`START_LEVEL`). Against the bot, or in a room you create, you can choose level
+  **3 or 6** for both instead (`START_LEVELS`), with as many skill points; "Find a duel" always starts at 1. Abilities can't be cast until they have a rank. The bot
   opens with Q (Ember Warden with E), then learns its other two basic abilities at levels 2 and 3.
 - **Skill points.** One per level. A basic ability's next rank unlocks at every odd level
   (rank 2 at 3, rank 3 at 5, rank 4 at 7, rank 5 at 9; max 5). The ultimate can be

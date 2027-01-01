@@ -38,6 +38,8 @@ export interface Settings {
   summoners: Record<SummonerSlot, SummonerId>;
   /** The champion the practice bot plays, as last picked in champion select. */
   practiceOpponent: string;
+  /** The starting level last chosen against the bot. */
+  practiceLevel: StartLevel;
   /** The starting level last chosen for "Create a room". */
   roomLevel: StartLevel;
   /** 0 (off) to 100. The battle track is quieter than the menu's at every setting. */
@@ -63,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   attackMoveOnCursor: false,
   summoners: { ...DEFAULT_SUMMONERS },
   practiceOpponent: WAYFINDER.id,
+  practiceLevel: START_LEVEL,
   roomLevel: START_LEVEL,
   musicVolume: 70,
   musicMuted: false,
@@ -113,6 +116,7 @@ export function loadSettings(): Settings {
     attackMoveOnCursor: flag('attackMoveOnCursor'),
     summoners: parseSummoners(saved.summoners),
     practiceOpponent: PLAYABLE.some((c) => c.id === saved.practiceOpponent) ? saved.practiceOpponent! : DEFAULT_SETTINGS.practiceOpponent,
+    practiceLevel: parseStartLevel(saved.practiceLevel),
     roomLevel: parseStartLevel(saved.roomLevel),
     musicVolume: volume('musicVolume'),
     musicMuted: flag('musicMuted'),

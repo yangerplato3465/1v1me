@@ -82,7 +82,7 @@ export interface ConnectOptions {
    */
   mode: 'duel' | 'practice' | 'create' | 'join';
   code?: string;
-  /** create: the level both champions start at (default 1). */
+  /** create and practice: the level both champions start at (default 1). */
   startLevel?: StartLevel;
   /** Client-side prediction of your own champion (default on). */
   predict?: boolean;
@@ -131,7 +131,7 @@ export class OnlineSession implements Session, Lobby {
     const { mode, summoners } = how;
     const options: JoinOptions = { summoners };
     let room: Room;
-    if (mode === 'practice') room = await client.create(ROOM_NAME, { ...options, practice: true });
+    if (mode === 'practice') room = await client.create(ROOM_NAME, { ...options, practice: true, startLevel: how.startLevel });
     else if (mode === 'create') room = await client.create(ROOM_NAME, { ...options, privateRoom: true, startLevel: how.startLevel });
     else if (mode === 'join') room = await client.joinById(how.code ?? '', options);
     else room = await client.joinOrCreate(ROOM_NAME, options);

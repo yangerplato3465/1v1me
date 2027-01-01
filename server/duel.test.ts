@@ -304,13 +304,24 @@ describe('room codes', () => {
     }
   });
 
-  it('starts at level 1 everywhere else: found duels, practice, and rooms asking for an odd level', async () => {
+  it('starts you and the practice bot at the level you chose', async () => {
+    for (const startLevel of [3, 6] as const) {
+      const solo = track(await client().create(ROOM_NAME, { practice: true, startLevel }));
+      const s = await until(() => (champions(solo.latest()).length === 2 ? solo.latest() : null));
+      expect(champions(s).map((u) => u.level)).toEqual([startLevel, startLevel]);
+      expect(unitIn(s, (await solo.welcome).unitId)).toMatchObject({ skillPoints: startLevel, ranks: { Q: 0, W: 0, E: 0, R: 0 } });
+      await solo.room.leave();
+    }
+  });
+
+  it('starts at level 1 everywhere else: found duels, and bot matches and rooms asking for no level or an odd one', async () => {
     const found = [await client().joinOrCreate(ROOM_NAME, { startLevel: 6 }), await client().joinOrCreate(ROOM_NAME, { startLevel: 3 })];
     expect(found[0].roomId).toBe(found[1].roomId);
-    const practice = await client().create(ROOM_NAME, { practice: true, startLevel: 6 });
+    const practice = await client().create(ROOM_NAME, { practice: true });
+    const oddPractice = await client().create(ROOM_NAME, { practice: true, startLevel: 18 });
     const odd = await client().create(ROOM_NAME, { privateRoom: true, startLevel: 18 });
     const oddFriend = await client().joinById(odd.roomId, {});
-    for (const rooms of [found, [practice], [odd, oddFriend]]) {
+    for (const rooms of [found, [practice], [oddPractice], [odd, oddFriend]]) {
       const players = rooms.map((room) => track(room));
       const s = await until(() => (champions(players[0].latest()).length === 2 ? players[0].latest() : null));
       expect(champions(s).map((u) => u.level)).toEqual([1, 1]);

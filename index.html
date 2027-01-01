@@ -70,16 +70,22 @@
           <section class="group">
             <h2 data-i18n="menu.practiceGroup">Practice against a bot</h2>
             <div class="pair">
-              <button data-mode="offline"><span data-i18n="menu.offline">Offline</span></button>
-              <button data-mode="practice"><span data-i18n="menu.practice">Online</span></button>
+              <button type="button" data-bot="offline" aria-expanded="false" aria-controls="bot-row"><span data-i18n="menu.offline">Offline</span></button>
+              <button type="button" data-bot="practice" aria-expanded="false" aria-controls="bot-row"><span data-i18n="menu.practice">Online</span></button>
+            </div>
+            <div class="level-row" id="bot-row" hidden>
+              <span id="bot-level-label" data-i18n="menu.startLevel">Starting level</span>
+              <div class="levels" role="radiogroup" aria-labelledby="bot-level-label"></div>
+              <!-- Its data-mode is whichever of the two above opened the row. -->
+              <button data-mode="offline" data-i18n="menu.start">Start</button>
             </div>
           </section>
-          <section class="group">
+          <section class="group friend">
             <h2 data-i18n="menu.roomGroup">Play a friend</h2>
             <button id="open-create" type="button" aria-expanded="false" aria-controls="create-row"><span data-i18n="menu.create">Create a room</span></button>
-            <div id="create-row" hidden>
-              <span id="start-level-label" data-i18n="menu.startLevel">Starting level</span>
-              <div id="start-levels" role="radiogroup" aria-labelledby="start-level-label"></div>
+            <div class="level-row" id="create-row" hidden>
+              <span id="room-level-label" data-i18n="menu.startLevel">Starting level</span>
+              <div class="levels" role="radiogroup" aria-labelledby="room-level-label"></div>
               <button data-mode="create" data-i18n="menu.createNow">Create</button>
             </div>
             <div id="join-row">

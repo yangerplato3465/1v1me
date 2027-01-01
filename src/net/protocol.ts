@@ -37,7 +37,7 @@ export interface JoinOptions {
    * `joinById(code)`. Matchmaking ("Find a duel") never puts anyone else in it.
    */
   privateRoom?: boolean;
-  /** With `privateRoom`: the level both champions start at. Every other room starts at START_LEVEL. */
+  /** With `privateRoom` or `practice`: the level both champions start at. Matchmaking always starts at START_LEVEL. */
   startLevel?: StartLevel;
 }
 
@@ -74,7 +74,7 @@ export interface SelectState {
   total: number;
   you: SeatView | null;
   enemy: SeatView | null;
-  /** The level both champions will start at (online). */
+  /** The level both champions will start at. */
   startLevel?: StartLevel;
 }
 

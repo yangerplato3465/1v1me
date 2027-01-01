@@ -30,6 +30,8 @@ export class DuelRoom extends Room {
   private code: string | null = null;
 
   onCreate(options: JoinOptions = {}): void {
+    // Against the bot or a friend, whoever creates the room chooses. Matchmaking starts at level 1, whatever a client asks for.
+    if (options.practice || options.privateRoom) this.match.startLevel = parseStartLevel(options.startLevel);
     if (options.practice) {
       this.practice = true;
       this.maxClients = 1;
@@ -39,8 +41,6 @@ export class DuelRoom extends Room {
       this.code = newRoomCode();
       codesInUse.add(this.code);
       this.roomId = this.code;
-      // Only here: matchmaking and practice always start at level 1, whatever a client asks for.
-      this.match.startLevel = parseStartLevel(options.startLevel);
       void this.setPrivate(true);
     }
     this.onMessage(MSG.command, (client, raw) => this.match.receive(client.sessionId, raw));
