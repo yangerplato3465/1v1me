@@ -37,3 +37,13 @@
   .sb-panel header { grid-template-columns: 1fr; justify-items: center; gap: 4px; }
   .sb-row { grid-template-columns: minmax(0, 1fr) 40px 84px 84px 60px 50px; gap: 4px; }
 }
+@media (max-height: 520px) {
+  #scoreboard { padding-top: 15vh; }
+  .sb-panel { width: min(620px, 74vw); padding: 10px 14px 12px; }
+  .sb-row { grid-template-columns: minmax(0, 1fr) 40px 76px 76px 78px 44px; padding: 5px 8px; }
+  .sb-champ i { width: 38px; height: 38px; }
+  .sb-champ { gap: 8px; }
+  .sb-champ strong { font-size: 13px; }
+  .sb-icon { width: 30px; height: 30px; }
+  .sb-num { font-size: 16px; }
+}

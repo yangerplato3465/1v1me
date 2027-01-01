@@ -9,13 +9,30 @@ import { castModeFor, type Settings } from './settings';
 
 export type MarkerKind = 'move' | 'attack';
 
+/** How you're aiming right now, by mouse or by touch: what the renderer draws of it. */
+export interface Aimer {
+  /** The ability slot whose indicator is showing, if any. */
+  readonly aiming: AbilitySlot | null;
+  readonly attackMoveArmed: boolean;
+  /** The enemy pointed at. */
+  readonly hoverId: number | null;
+  /** Where you point, on the ground. */
+  readonly aimPoint: Vec;
+  /** Something placed by dragging its button that isn't an ability (Flash, a ward): its reach, and where it goes. */
+  readonly placing: { range: number; at: Vec; radius: number } | null;
+}
+
 /** Holding right-click re-issues the move toward the cursor at this interval, like LoL. */
 const MOVE_REPEAT_SECONDS = 0.1;
 
 /** Turns mouse/keyboard input into player commands, which go to the local sim or the server. */
-export class Controls {
+export class Controls implements Aimer {
+  /** With the mouse, Flash and wards go to the cursor at once. */
+  readonly placing = null;
   mouse: Vec = { x: 0, y: 0 };
   mouseInWindow = false;
+  /** The match is being played by touch: what reaches here as a mouse is a finger's echo. */
+  ignoreMouse = false;
   /** The ability slot whose indicator is showing, if any. */
   aiming: AbilitySlot | null = null;
   attackMoveArmed = false;
@@ -57,6 +74,7 @@ export class Controls {
       { passive: false },
     );
     window.addEventListener('mousemove', (e) => {
+      if (this.ignoreMouse) return;
       this.mouse = { x: e.clientX, y: e.clientY };
       this.mouseInWindow = true;
       if (this.dragFrom) {
@@ -83,10 +101,15 @@ export class Controls {
     this.held.clear();
     this.arrows.clear();
     this.dragFrom = null;
+    if (this.ignoreMouse) this.mouseInWindow = false;
   }
 
   get mouseWorld(): Vec {
     return this.camera.screenToWorld(this.mouse);
+  }
+
+  get aimPoint(): Vec {
+    return this.mouseWorld;
   }
 
   private holding(action: Action): boolean {
@@ -150,6 +173,7 @@ export class Controls {
   }
 
   private onMouseDown(e: MouseEvent): void {
+    if (this.ignoreMouse) return;
     // A click can arrive without a mousemove first (e.g. right after switching windows).
     this.mouse = { x: e.clientX, y: e.clientY };
     this.mouseInWindow = true;

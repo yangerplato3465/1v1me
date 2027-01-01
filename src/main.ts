@@ -8,6 +8,7 @@ import { showEndScreen } from './client/endScreen';
 import { setupFullscreenButton } from './client/fullscreen';
 import { GameMenu } from './client/gameMenu';
 import { Hud } from './client/hud';
+import { Notices } from './client/notices';
 import { ItemPicker } from './client/itemPicker';
 import { Scoreboard } from './client/scoreboard';
 import { OfflineLobby } from './client/offline';
@@ -28,12 +29,17 @@ import { music } from './client/music';
 import { setupMuteButton } from './client/muteButton';
 import { sfx } from './client/sfx';
 import { setupSfxSlider } from './client/sfxSlider';
+import { TouchControls } from './client/touchControls';
+import { TouchHud } from './client/touchHud';
+import { watchTouch } from './client/touchMode';
 import { COLORS } from './client/theme';
 import { PLAYABLE, START_LEVELS, UNIT_DEFS } from './sim/defs';
 import { LANGUAGES, setLanguage, t, type Lang } from './client/i18n';
 
 /** How much wider the view is while you channel artillery. */
 const CHANNEL_VIEW = 1.25;
+/** Camera zoom when playing by touch: a little closer, since everything is smaller on a phone. */
+const TOUCH_ZOOM = 0.85;
 /** How long a forfeit may take to be confirmed by the server. */
 const FORFEIT_TIMEOUT_MS = 3000;
 
@@ -107,7 +113,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     () => session.send({ type: 'potion' }),
     settings.keys,
   );
-  app.stage.addChild(hud.root);
+  const notices = new Notices();
+  app.stage.addChild(hud.root, notices.root);
   // The match opens with the starting-item pick; the game runs behind it.
   const itemPicker = new ItemPicker(session.view, session.playerId, (cmd) => session.send(cmd));
   const scoreboard = new Scoreboard();
@@ -116,10 +123,26 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     // The Victory/Defeat screen follows. If the connection is gone it never will: back to the start page.
     setTimeout(() => over || location.reload(), FORFEIT_TIMEOUT_MS);
   });
-  controls.onMenu = () => {
+  const openMenu = () => {
     controls.letGo();
+    touchHud.letGo();
     gameMenu.show();
   };
+  controls.onMenu = openMenu;
+
+  // On a phone or tablet the match has its own controls and HUD, and the camera stays on your champion.
+  const touch = new TouchControls(session.view, camera, session.playerId, (cmd) => session.send(cmd));
+  const touchHud = new TouchHud(app.canvas, touch, session.view, { levelUp: (slot) => session.send({ type: 'levelUp', slot }), menu: openMenu });
+  let byTouch = false;
+  watchTouch((on) => {
+    byTouch = on;
+    controls.ignoreMouse = on;
+    controls.letGo();
+    renderer.aimer = on ? touch : controls;
+    touchHud.setActive(on);
+    camera.locked = on || settings.cameraLocked;
+    camera.zoomTo(on ? TOUCH_ZOOM : 1);
+  });
 
   let kills = 0;
   let deaths = 0;
@@ -144,7 +167,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       gl.setSize(app.screen.width, app.screen.height);
     }
     camera.resize(app.screen.width, app.screen.height);
-    controls.update(dt);
+    if (byTouch) touch.update(dt);
+    else controls.update(dt);
 
     for (const ev of session.update(dt)) {
       if (ev.type === 'death') {
@@ -158,6 +182,7 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
         itemPicker.destroy();
         gameMenu.destroy();
         scoreboard.destroy();
+        touchHud.destroy();
         const myTeam = session.view.units.get(session.playerId)?.team;
         showEndScreen(ev.winner === myTeam, ev.reason, { kills, deaths, cs: csOf(session.playerId), enemyCs: csOf(enemyOf()?.id), gold });
       }
@@ -187,22 +212,17 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       dt,
     );
     itemPicker.update();
-    hud.root.visible = !!player;
+    hud.root.visible = !!player && !byTouch;
+    notices.update(app.screen.width, { fps: ticker.FPS, tickRate: session.tickRate, cameraLocked: camera.locked, status: session.status(), banner: session.banner?.() ?? null }, byTouch, touchHud.insetLeft);
     if (player) {
       const enemy = enemyOf();
-      scoreboard.update(controls.scoreHeld && !over, [
+      scoreboard.update((controls.scoreHeld || touchHud.scoreOpen) && !over, [
         { unit: player, cs: csOf(player.id), kills, deaths },
         ...(enemy ? [{ unit: enemy, cs: csOf(enemy.id), kills: deaths, deaths: kills }] : []),
       ]);
-      hud.update(app.screen.width, app.screen.height, player, session.view.isAlive(player), {
-        view: session.view,
-        fps: ticker.FPS,
-        tickRate: session.tickRate,
-        cameraLocked: camera.locked,
-        aiming: controls.aiming,
-        status: session.status(),
-        banner: session.banner?.() ?? null,
-      });
+      const alive = session.view.isAlive(player);
+      if (byTouch) touchHud.update(player, alive);
+      else hud.update(app.screen.width, app.screen.height, player, alive, { view: session.view, aiming: controls.aiming });
     }
   });
 }

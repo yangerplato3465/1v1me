@@ -22,7 +22,8 @@
   --body: 'Spiegel', Inter, 'Segoe UI', system-ui, sans-serif;
 
   position: fixed;
-  inset: 0;
+  /* Clear of a phone's notch. */
+  inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   z-index: 5;
   overflow: hidden;
   color: var(--gold1);
@@ -317,3 +318,37 @@
 .cs-opponent img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cs-opponent:hover { border-color: #c8aa6e; transform: translateY(-2px); filter: none; }
 .cs-opponent.on { border-color: #e84057; box-shadow: 0 0 12px rgba(232, 64, 87, 0.7); filter: none; }
+
+/* A phone on its side: every champion and the button that locks one in on one screen, smaller. */
+@media (max-height: 520px) {
+  .cs { --side: clamp(150px, 24vw, 210px); }
+  .cs-top { top: 6px; }
+  .cs-mode { display: none; }
+  .cs-title { margin: 0; font-size: 15px; }
+  .cs-timer { margin: 0; font-size: 20px; line-height: 1.1; }
+  .cs-team, .cs-grid-panel { top: 54px; }
+  .cs-team { width: var(--side); }
+  .cs-ally { left: 12px; }
+  .cs-enemy { right: 12px; }
+  .cs-side-label { margin-bottom: 4px; font-size: 10px; }
+  .cs-card { gap: 8px; height: 64px; padding: 0 8px; }
+  .cs-portrait { width: 46px; height: 46px; }
+  .cs-champ { font-size: 13px; }
+  .cs-grid-panel { width: calc(100% - 2 * var(--side) - 48px); min-width: 0; padding: 6px 10px 8px; }
+  .cs-filters { margin-bottom: 6px; }
+  .cs-search { width: 90px; min-width: 0; }
+  .cs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 6px 8px; }
+  .cs-tile { width: auto; }
+  .cs-tile .cs-face { width: 100%; height: auto; max-width: 80px; margin: 0 auto; aspect-ratio: 1; }
+  .cs-tile .cs-name { margin-top: 2px; font-size: 11px; }
+  .cs-bottom { bottom: 8px; gap: 0; }
+  .cs-note, .cs-spell-button .cs-key { display: none; }
+  .cs-lock { min-width: 180px; padding: 10px 24px; font-size: 16px; }
+  .cs-spell-picker { bottom: 64px; }
+  .cs-opponents { margin-top: 8px; }
+  .cs-opponent-label { margin-bottom: 4px; font-size: 10px; }
+  .cs-opponent { width: 40px; height: 40px; }
+  .cs-lcard { width: 200px; }
+  .cs-lframe { height: calc(100vh - 100px); }
+  .cs-ltitle { top: 10px; }
+}

@@ -785,7 +785,7 @@ export const ignoresAbilities = (u: Unit): boolean => isStructure(u) || isWard(u
 export const isHiddenFrom = (u: Unit, team: Team): boolean => isWard(u) && u.team !== team && !u.statuses.some((s) => s.kind === 'seen');
 
 /** Where a ward aimed at `point` ends up: as far that way as it reaches, on walkable ground and beside any turret. */
-function wardSpot(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, point: Vec): Vec {
+export function wardSpot(view: Pick<GameView, 'units' | 'isAlive'>, u: Unit, point: Vec): Vec {
   const away = sub(point, u.pos);
   let spot = clampToWorld(len(away) > WARDING.range ? add(u.pos, scale(away, WARDING.range / len(away))) : point);
   for (const t of view.units.values()) {

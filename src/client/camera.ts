@@ -1,6 +1,6 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { WORLD_SIZE } from '../sim/defs';
-import { clamp, type Vec } from '../sim/math';
+import { clamp, normalize, type Vec } from '../sim/math';
 import { MAP_BOTTOM } from '../sim/terrain';
 
 /**
@@ -103,7 +103,11 @@ export class Camera {
 
   /** Mouse wheel: positive `steps` zooms out, negative zooms in. */
   zoomBy(steps: number): void {
-    this.zoomLevel = clamp(this.zoomLevel + steps * ZOOM_STEP, MIN_ZOOM, 1);
+    this.zoomTo(this.zoomLevel + steps * ZOOM_STEP);
+  }
+
+  zoomTo(level: number): void {
+    this.zoomLevel = clamp(level, MIN_ZOOM, 1);
     this.sync();
   }
 
@@ -141,6 +145,13 @@ export class Camera {
     // The camera always looks down, so every ray on screen reaches the floor; keep it finite anyway.
     const t = origin.y / Math.max(-dir.y, 1e-6);
     return { x: origin.x + dir.x * t, y: origin.z + dir.z * t };
+  }
+
+  /** The direction on the ground that looks like `screen` (y down) on screen, normalized: where a thumb pushes. */
+  dirToGround(screen: Vec): Vec {
+    // As in panScreen: a pixel up the screen covers more ground than one across it.
+    const along = -screen.y / Math.sin(PITCH);
+    return normalize({ x: RIGHT.x * screen.x + FORWARD.x * along, y: RIGHT.y * screen.x + FORWARD.y * along });
   }
 
   /** A world direction as it appears on screen at the point the camera looks at, normalized. */

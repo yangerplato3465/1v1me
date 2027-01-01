@@ -1,26 +1,20 @@
 import { Container, Graphics, GraphicsPath, Sprite, Text } from 'pixi.js';
 import { clamp } from '../sim/math';
-import { ABILITY_SLOTS, BASIC_MAX_RANK, POTION, SUMMONERS, WARDING, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, atRank, type AbilitySlot } from '../sim/defs';
-import { canDrinkPotion, canPlaceWard, canRankUp, chargingOf, cooldownOf, dominusOf, evasionOf, grandmasterOf, hasFury, potionOf, readiedOf, recastInReach, recastOf, resistsOf, riteOf, shieldOf, tempestHaste, type GameView, type Unit } from '../sim/world';
-import { VERSION } from '../net/version';
-import { POTION_ICON, WARD_ICON, abilityIcon, showsSecond } from './abilityIcons';
+import { ABILITY_SLOTS, BASIC_MAX_RANK, POTION, SUMMONERS, WARDING, SUMMONER_SLOTS, type SummonerId, type SummonerSlot, MAX_LEVEL, ULTIMATE_MAX_RANK, XP_FOR_LEVEL, type AbilitySlot } from '../sim/defs';
+import { canDrinkPotion, canPlaceWard, canRankUp, hasFury, potionOf, resistsOf, shieldOf, type GameView, type Unit } from '../sim/world';
+import { POTION_ICON, WARD_ICON, abilityIcon } from './abilityIcons';
 import { iconTexture } from './iconTexture';
 import { t, tName } from './i18n';
 import { keyLabel, type KeyBindings } from './keys';
+import { hudLabel as label } from './hudLabel';
+import { seconds, slotState, type SlotState } from './slotState';
 import { GLYPH_SIZE, SPELL_GLYPHS } from './spellGlyphs';
-import { COLORS, FONT, MONO, SUMMONER_COLORS, resourceColor } from './theme';
+import { COLORS, SUMMONER_COLORS, resourceColor } from './theme';
 
 export interface HudInfo {
   /** The match, for what your second parts can reach. */
   view: GameView;
-  fps: number;
-  tickRate: number;
-  cameraLocked: boolean;
   aiming: AbilitySlot | null;
-  /** Mode / connection line shown top-right, e.g. "offline" or "online · room abc". */
-  status: string;
-  /** Big notice at the top of the screen, e.g. the room code while waiting for a friend. */
-  banner: string | null;
 }
 
 const SLOT = 64;
@@ -35,20 +29,6 @@ const GROUP_GAP = 16;
 const PANEL_H = 142;
 const PLUS = 22;
 
-function label(size: number, opts: { color?: number; bold?: boolean; mono?: boolean } = {}): Text {
-  return new Text({
-    text: '',
-    style: {
-      fontFamily: opts.mono ? MONO : FONT,
-      fontSize: size,
-      fill: opts.color ?? COLORS.text,
-      fontWeight: opts.bold ? 'bold' : 'normal',
-      stroke: { color: 0x000000, width: 3 },
-      lineHeight: size * 1.45,
-    },
-  });
-}
-
 /** Writes a key's name in the corner of its slot, small if it is long ("Space"). */
 function writeKey(text: Text, code: string, size: number): void {
   text.text = keyLabel(code);
@@ -61,8 +41,8 @@ function keyText(code: string, size: number): Text {
   return text;
 }
 
-/** Whole seconds, then tenths in the last one, never reading 0 while there's still some left. */
-const seconds = (left: number): string => (left < 1 ? Math.max(0.1, left).toFixed(1) : String(Math.ceil(left)));
+/** The icon's color for each look. */
+const TINT: Record<SlotState['look'], number> = { unlearned: 0x4a5257, plain: 0xffffff, noMana: 0x5f7fd0, outOfReach: 0x7d858a };
 
 /** Darkens the part of a square still to wait for (`share`), sweeping away clockwise from the top like LoL's. */
 function pie(g: Graphics, x: number, y: number, size: number, share: number): void {
@@ -126,10 +106,6 @@ export class Hud {
   private readonly ward: ItemSlot;
   private readonly slots: Record<AbilitySlot, SlotLabels>;
   private readonly summonerSlots: Record<SummonerSlot, SummonerLabels>;
-  private readonly info = label(13, { mono: true, color: COLORS.muted });
-  /** The banner's first line, big (the room code), and the rest under it. */
-  private readonly banner = label(34, { bold: true, color: COLORS.gold });
-  private readonly bannerNote = label(15, { color: COLORS.text });
   private readonly level = label(20, { bold: true, color: COLORS.gold });
   private readonly points = label(14, { bold: true, color: COLORS.gold });
   /** Armor and magic resist, left of the level badge. */
@@ -141,9 +117,6 @@ export class Hud {
   private readonly manaRegen = label(11, { bold: true, color: 0xc6dcff });
 
   constructor(onLevelUp: (slot: AbilitySlot) => void, onPotion: () => void, keys: KeyBindings) {
-    this.info.anchor.set(1, 0);
-    this.banner.anchor.set(0.5, 0);
-    this.bannerNote.anchor.set(0.5, 0);
     this.level.anchor.set(0.5);
     this.points.anchor.set(0.5, 1);
     this.resists.style.align = 'right';
@@ -151,8 +124,8 @@ export class Hud {
     for (const t of [this.hpText, this.manaText]) t.anchor.set(0.5);
     for (const t of [this.hpRegen, this.manaRegen]) t.anchor.set(1, 0.5);
     this.root.addChild(
-      this.panel, this.info, this.level, this.points, this.resists,
-      this.hpText, this.hpRegen, this.manaText, this.manaRegen, this.banner, this.bannerNote,
+      this.panel, this.level, this.points, this.resists,
+      this.hpText, this.hpRegen, this.manaText, this.manaRegen,
     );
     const slots = {} as Record<AbilitySlot, SlotLabels>;
     const icons = Object.fromEntries(ABILITY_SLOTS.map((slot) => [slot, new Sprite()])) as Record<AbilitySlot, Sprite>;
@@ -270,46 +243,33 @@ export class Hud {
     this.drawPotion(g, over, player, rowX + groupW - 2 * SUMMONER - SUMMONER_GAP, itemY);
     this.drawWard(g, over, player, rowX + groupW - SUMMONER, itemY);
 
-    const active = new Set([readiedOf(player), evasionOf(player), dominusOf(player), grandmasterOf(player), chargingOf(player)].map((s) => s?.slot));
     ABILITY_SLOTS.forEach((slot, i) => {
-      const ability = player.def.abilities[slot];
+      const state = slotState(info.view, player, slot);
       const sx = rowX + i * (SLOT + SLOT_GAP);
       const sy = py + 12;
       const labels = this.slots[slot];
       labels.key.position.set(sx + 6, sy + 3);
       labels.cooldown.position.set(sx + SLOT / 2, sy + SLOT / 2);
-      labels.key.alpha = ability ? 1 : 0.35;
+      labels.key.alpha = state ? 1 : 0.35;
       labels.plus.position.set(sx + (SLOT - PLUS) / 2, py - PLUS - 6);
       labels.plus.visible = canRankUp(player, slot);
-      if (!ability) {
+      if (!state) {
         g.roundRect(sx, sy, SLOT, SLOT, 8).fill({ color: 0x141c18, alpha: 0.9 }).stroke({ width: 1, color: 0x2c3833 });
         labels.cooldown.text = '';
         labels.icon.visible = false;
         return;
       }
-      const rank = player.ranks[slot];
-      const cd = player.cooldowns[slot];
-      const ready = cd <= 0;
-      // A second part is another skill for as long as it's open: its own icon and cost, and no cooldown
-      // shown. The first part's cooldown runs on underneath and shows once this is used or lapses, like LoL.
-      const recast = recastOf(player, slot);
-      // Channeling artillery: each press fires a shot, and the number is how many are left.
-      const rite = riteOf(player)?.slot === slot ? riteOf(player) : null;
-      const cost = recast ? ('recastCost' in ability ? ability.recastCost : 0) : ability.manaCost;
-      const affordable = player.mana >= atRank(cost, rank);
-      const usable = affordable && (!recast || ((recast.delay ?? 0) <= 0 && recastInReach(info.view, player, slot)));
-      // Being aimed, readied for the next attack, or still running.
-      const lit = info.aiming === slot || active.has(slot) || !!recast || !!rite;
+      const { rank, wait, recast } = state;
+      const lit = state.lit || info.aiming === slot;
       // Both are asked for every time, so the second is ready before it's first needed.
       const [first, second] = [false, true].map((alt) => iconTexture(`${player.def.id}-${slot}-${alt}`, () => abilityIcon(player.def.id, slot, alt)));
-      const texture = showsSecond(player, slot) ? (second ?? first) : first;
+      const texture = state.second ? (second ?? first) : first;
       labels.icon.visible = !!texture;
       if (texture) {
         labels.icon.texture = texture;
         labels.icon.setSize(SLOT - 2);
         labels.icon.position.set(sx + 1, sy + 1);
-        // LoL's tints: gray before it's learned, blue without the mana for it.
-        labels.icon.tint = rank === 0 ? 0x4a5257 : usable ? 0xffffff : rite ? 0xffffff : recast && affordable ? 0x7d858a : ready || recast ? 0x5f7fd0 : 0xffffff;
+        labels.icon.tint = TINT[state.look];
         labels.icon.alpha = rank === 0 ? 0.55 : 1;
       }
       if (rank === 0) {
@@ -320,19 +280,17 @@ export class Hud {
         labels.cooldown.text = '';
       } else {
         g.roundRect(sx, sy, SLOT, SLOT, 4).fill(0x1a2a36);
-        const waiting = !ready && !recast && !rite;
-        if (waiting) {
-          const full = cooldownOf(player, ability.cooldown, rank) * (ability.kind === 'steelTempest' ? 1 - tempestHaste(player, ability) : 1);
+        if (wait) {
           over.rect(sx + 1, sy + 1, SLOT - 2, SLOT - 2).fill({ color: 0x050a10, alpha: 0.45 });
-          pie(over, sx + 1, sy + 1, SLOT - 2, cd / full);
+          pie(over, sx + 1, sy + 1, SLOT - 2, wait);
         }
         if (recast) {
           // How long the second part stays open.
           over.rect(sx + 1, sy + SLOT - 6, SLOT - 2, 5).fill({ color: 0x000000, alpha: 0.7 });
-          over.rect(sx + 1, sy + SLOT - 6, (SLOT - 2) * clamp(recast.remaining / recast.total, 0, 1), 5).fill(0xffe08a);
+          over.rect(sx + 1, sy + SLOT - 6, (SLOT - 2) * recast, 5).fill(0xffe08a);
         }
-        over.roundRect(sx, sy, SLOT, SLOT, 4).stroke({ width: lit ? 3 : 2, color: lit ? 0xffd97a : waiting ? 0x44515c : 0xa08a55 });
-        labels.cooldown.text = rite ? String(rite.shotsLeft) : !waiting ? '' : seconds(cd);
+        over.roundRect(sx, sy, SLOT, SLOT, 4).stroke({ width: lit ? 3 : 2, color: lit ? 0xffd97a : wait ? 0x44515c : 0xa08a55 });
+        labels.cooldown.text = state.label;
       }
       // Rank pips under the slot.
       const maxRank = slot === 'R' ? ULTIMATE_MAX_RANK : BASIC_MAX_RANK;
@@ -383,14 +341,6 @@ export class Hud {
         resource === 'fury' ? '' : resource === 'flow' ? (player.mana >= maxMana - 1e-6 ? t().hud.shieldReady : '') : `+${manaRegen.toFixed(1)}`;
       this.manaRegen.position.set(barX + barW - 4, manaY + manaH / 2);
     }
-
-    this.info.text = `${info.status}\n${t().hud.info(Math.round(info.fps), info.tickRate, info.cameraLocked)} · v${VERSION}`;
-    this.info.position.set(screenW - 16, 14);
-    const [headline = '', ...rest] = (info.banner ?? '').split('\n');
-    this.banner.text = headline;
-    this.bannerNote.text = rest.join('\n');
-    this.banner.position.set(screenW / 2, 24);
-    this.bannerNote.position.set(screenW / 2, 72);
   }
 
   /** The potion slot: how many are left, and while one runs, its seconds left (with the queued ones). */

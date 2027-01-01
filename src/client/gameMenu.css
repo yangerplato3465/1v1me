@@ -22,3 +22,11 @@
 #game-menu button.off { color: #a09b8c; }
 #game-menu button.danger { color: #ff9a9a; border-color: #7a2a30; }
 #game-menu button.danger:hover { color: #ffd0d0; border-color: #e0525e; background: linear-gradient(180deg, #3a1218, #1c090d); }
+/* A phone on its side: two columns, so nothing has to scroll. */
+@media (max-height: 520px) {
+  #game-menu { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 12px); overflow: auto; }
+  #game-menu > div { grid-template-columns: 1fr 1fr; padding: 16px 20px 20px; }
+  #game-menu h2, #game-menu p { grid-column: 1 / -1; }
+  #game-menu h2 { font-size: 18px; }
+  #game-menu p { margin-bottom: 4px; }
+}

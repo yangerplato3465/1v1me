@@ -46,6 +46,39 @@ These are the default keys. Settings → **Hotkeys** changes them: click a key, 
 | Mouse wheel | Zoom in and out (from LoL's default distance down to 60% of it) |
 | Esc | Put away an aimed ability; otherwise open the menu: music on or off, and Forfeit (asks first). The match goes on behind it |
 
+### On a phone or tablet
+
+Hold it sideways. A touch screen gets its own controls and HUD, after Wild Rift's; they send the
+same orders as the mouse and keyboard, so phones and computers play each other. On a computer with
+a touch screen, the first touch brings them up and moving the mouse puts them away.
+
+| Touch | Action |
+|---|---|
+| Left thumb, anywhere in the lower left | The stick: walk that way. It starts where your thumb lands and follows it |
+| Big button | Attack: a champion in range first, then the nearest minion. Hold it to keep attacking, also while walking: you stop just for each hit |
+| Big button, dragged onto someone | Lock that target. It stays locked until it dies or gets away |
+| Helmet, tower | Attack only minions (the weakest in range) or only the turret |
+| Ability, tapped | Aims by itself: at the enemy champion where they stand now, else the nearest minion, else where you're heading. It doesn't lead the shot, so aiming by hand is better |
+| Ability, dragged | Aim by hand; it goes off when you let go. Slide onto the **✕** to cancel |
+| Flash, dashes and blinks, tapped | Go where the stick points |
+| Ward, tapped | Into the nearest brush in reach, or ahead of you. Drag to place it yourself |
+| The row with **+** | Spend a skill point |
+
+Some abilities have their own way:
+
+- **Arc Lance** charges while you hold it, and fires where you drag when you let go.
+- **Rite of Ascension**: once it is up, tap the ground for each shot (the big button fires at the
+  enemy champion). Pushing the stick anew ends it; a stick you were already holding doesn't.
+- **Guardian Leap** tapped shields you; within 3 seconds of placing a ward it hops to the ward, and
+  so does **Brazier Leap**.
+- **Drifting Cut** tapped goes through the enemy nearest where the stick points.
+
+The camera stays on your champion, a little closer in than on a computer. The rules are in
+`src/client/touchAim.ts` (who and where a tap or a drag means) and `src/client/touchControls.ts`
+(what each finger does); button places and sizes are at the top of `src/client/touchHud.ts`.
+
+### Camera
+
 The camera works like LoL's (Controls and Hotkeys on the LoL wiki). It starts **free** by
 default; Settings → "Camera at start" switches that, like LoL's Default Camera Mode. A
 free camera jumps back to your champion when you respawn ("move camera on revive").
@@ -785,10 +818,13 @@ src/client/   rendering, camera, input, HUD
   renderer.ts the 3D scene (three.js) plus a Pixi overlay for health bars and combat text
   camera.ts   LoL-style perspective camera: follow, free pan, per-side offset, zoom
   picking.ts  which unit the cursor is on
+  controls.ts mouse and keyboard; touchControls.ts is the same by touch, with touchAim.ts for its
+              aiming rules, touchHud.ts for what is on the screen and touchMode.ts to tell which it is
   cursors.ts  the match's mouse cursors, drawn as SVG
   overlay.ts  health bars and labels pinned above 3D models
   three/      map, unit models, missiles, and the floor painter for rings and aim indicators
-  hud.ts      the HUD (Pixi, drawn on a transparent canvas over the 3D one)
+  hud.ts      the HUD (Pixi, drawn on a transparent canvas over the 3D one); slotState.ts is what an
+              ability's button shows, for it and the touch HUD; notices.ts the text over the match
   abilityIcons.ts  every ability's icon as an SVG scene, with a second one for second parts
   scoreboard.ts    the Tab scoreboard
   session.ts  where state comes from: OfflineSession (local World) or OnlineSession (server)

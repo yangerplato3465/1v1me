@@ -52,7 +52,7 @@ import {
 } from '../sim/world';
 import type { Camera } from './camera';
 import { COMBAT_SOUNDS, CombatSfx } from './combatSfx';
-import type { Controls, MarkerKind } from './controls';
+import type { Aimer, MarkerKind } from './controls';
 import { barOrder, makeBar, type UnitBar } from './overlay';
 import { BRUSH_SEEN } from './three/brush';
 import { buildMap, type MapScene } from './three/map';
@@ -250,7 +250,8 @@ export class Renderer {
     overlay: Container,
     private readonly world: GameView,
     private readonly camera: Camera,
-    private readonly controls: Controls,
+    /** How you're aiming: the mouse's or the touch controls'. */
+    public aimer: Aimer,
     private readonly playerId: number,
   ) {
     const bank = new SoundBank([...SUMMONER_IDS, ...COMBAT_SOUNDS.map((id) => `combat/${id}`)]);
@@ -567,7 +568,7 @@ export class Renderer {
     for (const u of this.world.units.values()) {
       if (!this.world.isAlive(u)) continue;
       const p = renderPos(u);
-      const hovered = this.controls.hoverId === u.id;
+      const hovered = this.aimer.hoverId === u.id;
       // Selection ring under champions, and under whatever enemy the cursor is on.
       if (isChampion(u) || hovered) g.ring(p, u.def.radius + 6, hovered ? 8 : 5, teamColor(u.team), 0.9);
       const deathMark = u.statuses.find((st) => st.kind === 'deathMark');
@@ -650,12 +651,18 @@ export class Renderer {
       // The whirlwind is ready: a faint ring at its reach, as LoL shows it.
       const tempest = Object.values(player.def.abilities).find((a) => a?.kind === 'steelTempest');
       if (tempest?.kind === 'steelTempest' && stormStacks(player) >= tempest.stacksForTornado) g.ring(pp, tempest.tornado.range, 4, WIND_COLOR, 0.22 + 0.08 * pulse);
-      if (this.controls.attackMoveArmed) g.ring(pp, attackRangeOf(player) + player.def.radius, 5, 0xffffff, 0.45);
-      const slot = this.controls.aiming;
+      if (this.aimer.attackMoveArmed) g.ring(pp, attackRangeOf(player) + player.def.radius, 5, 0xffffff, 0.45);
+      // A ward or Flash being dragged: how far it reaches, and where it goes.
+      const placing = this.aimer.placing;
+      if (placing) {
+        g.ring(pp, placing.range, 5, 0x5fb8ff, 0.6).line(pp, placing.at, 5, 0x5fb8ff, 0.5);
+        g.disc(placing.at, placing.radius, 0x5fb8ff, 0.3).ring(placing.at, placing.radius, 5, 0x5fb8ff, 0.9);
+      }
+      const slot = this.aimer.aiming;
       const myShadows = this.world.shadows.filter((sh) => sh.ownerId === player.id);
       const mimicking = slot && player.def.shadowMimics?.includes(slot) ? myShadows : [];
       const aimed = slot && player.def.abilities[slot];
-      const mouse = this.controls.mouseWorld;
+      const mouse = this.aimer.aimPoint;
       const dir = normalize(sub(mouse, pp));
       const color = slot === 'R' ? ULT_COLOR : 0x5fb8ff;
       const charge = chargingOf(player);
@@ -923,7 +930,7 @@ export class Renderer {
       }
       const p = renderPos(u);
       const alive = this.world.isAlive(u) && this.world.canSee(myTeam, u);
-      model.hovered = this.controls.hoverId === u.id;
+      model.hovered = this.aimer.hoverId === u.id;
       model.ult = gales.pose(u.id)?.k ?? null;
       model.root.rotation.x = model.root.rotation.z = 0;
       model.update(u, p, alive, dt);

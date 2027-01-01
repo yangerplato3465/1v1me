@@ -47,3 +47,17 @@
 @media (max-width: 920px) {
   .ip-cards { grid-template-columns: repeat(2, 200px); }
 }
+/* A phone on its side: all four in a row, without the room the big cards take. */
+@media (max-height: 520px) {
+  .ip-panel { box-sizing: border-box; width: min(820px, 100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)); max-height: calc(100vh - 12px); padding: 10px 14px 12px; overflow: auto; }
+  .ip-panel h2 { font-size: 17px; }
+  .ip-note { margin: 2px 0 16px; font-size: 11px; }
+  .ip-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .ip-card { gap: 4px; padding: 12px 6px 8px; }
+  .ip-icon { width: 40px; height: 40px; }
+  .ip-icon svg { width: 24px; height: 24px; }
+  .ip-name { font-size: 13px; }
+  .ip-stats { font-size: 12px; line-height: 1.35; }
+  .ip-passive { min-height: 0; font-size: 10.5px; line-height: 1.35; }
+  .ip-cost { font-size: 12px; }
+}
