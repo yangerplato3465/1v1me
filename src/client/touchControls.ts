@@ -5,6 +5,7 @@ import { SPELL_BUFFER_SECONDS, canDrinkPotion, canPlaceWard, chargingOf, isChamp
 import type { Camera } from './camera';
 import type { Aimer } from './controls';
 import { slotState } from './slotState';
+import type { TargetPriority } from './touchLayout';
 import { canSwap, dragPoint, lockHolds, outOfReach, pickAttack, pickAttackToward, summonerPoint, tapPoint, touchStyle, wardDragPoint, wardPoint, type AttackButton, type Push } from './touchAim';
 
 /** A button that isn't one of the attack buttons. */
@@ -81,6 +82,7 @@ export class TouchControls implements Aimer {
     private readonly camera: Camera,
     private readonly playerId: number,
     private readonly send: (cmd: PlayerCommand) => void,
+    private readonly priority: TargetPriority = 'champion',
   ) {}
 
   private get player(): Unit | null {
@@ -315,11 +317,11 @@ export class TouchControls implements Aimer {
   private attackTarget(u: Unit, button: AttackButton, currentId: number | null): Unit | null {
     const locked = this.lockId === null ? undefined : this.view.units.get(this.lockId);
     if (button === 'any' && lockHolds(this.view, u, locked)) return locked;
-    const pick = pickAttack(this.view, u, button);
+    const pick = pickAttack(this.view, u, button, this.priority);
     const current = currentId === null ? undefined : this.view.units.get(currentId);
-    // Stays on who it's hitting, unless a champion comes into range.
+    // Stays on who it's hitting, unless champions come first and one comes into range.
     if (!lockHolds(this.view, u, current) || outOfReach(u, current) > 0) return pick;
-    return pick && isChampion(pick) && !isChampion(current) && outOfReach(u, pick) <= 0 ? pick : current;
+    return this.priority === 'champion' && pick && isChampion(pick) && !isChampion(current) && outOfReach(u, pick) <= 0 ? pick : current;
   }
 
   /** Gives the attack button's orders. Returns whether the stick has to wait, so that the hit goes out. */

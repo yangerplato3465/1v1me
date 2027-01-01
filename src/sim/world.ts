@@ -494,6 +494,17 @@ export interface MatchResult {
   reason: WinReason;
 }
 
+/** What a champion has to show for the match so far. */
+export interface Score {
+  kills: number;
+  deaths: number;
+  /** Minions last-hit. */
+  cs: number;
+  /** From everything it killed. */
+  gold: number;
+}
+export const NO_SCORE: Readonly<Score> = { kills: 0, deaths: 0, cs: 0, gold: 0 };
+
 export interface WorldOptions {
   /**
    * False for the client's prediction copy: units still move, attack, cast, blink, dash
@@ -858,8 +869,8 @@ export class World {
   winConditions = false;
   /** Set when a win condition is met; the world stops there. */
   result: MatchResult | null = null;
-  /** Minions last-hit by each champion. */
-  readonly cs = new Map<number, number>();
+  /** By champion; one without any yet isn't in it. */
+  readonly scores = new Map<number, Score>();
   /** Time since the last regeneration tick, and whether this step is one. */
   private regenClock = 0;
   private regenTick = false;
@@ -3272,6 +3283,7 @@ export class World {
     if (ward.hp > 0) return false;
     ward.respawnIn = Infinity;
     this.events.push({ type: 'death', unitId: ward.id, killerId: attacker.id, kind: 'ward', pos: { ...ward.pos }, bounty: ward.def.bounty ?? 0 });
+    this.keepScore(ward, 'ward', attacker.id, ward.def.bounty ?? 0);
     return false;
   }
 
@@ -3399,8 +3411,25 @@ export class World {
     }
     const bounty = target.def.bounty ?? (kind === 'champion' ? CHAMPION_BOUNTY : 0);
     this.events.push({ type: 'death', unitId: target.id, killerId: sourceId, kind, pos: { ...target.pos }, bounty });
+    this.keepScore(target, kind, sourceId, bounty);
     if (this.authoritative) this.awardXp(target, sourceId);
     if (this.authoritative && this.winConditions) this.checkWin(target, kind, sourceId);
+  }
+
+  private scoreOf(id: number): Score {
+    const score = this.scores.get(id) ?? { ...NO_SCORE };
+    this.scores.set(id, score);
+    return score;
+  }
+
+  private keepScore(victim: Unit, kind: UnitKind, killerId: number, bounty: number): void {
+    if (kind === 'champion') this.scoreOf(victim.id).deaths++;
+    const killer = this.units.get(killerId);
+    if (!killer || !isChampion(killer)) return;
+    const score = this.scoreOf(killer.id);
+    score.gold += bounty;
+    if (kind === 'champion') score.kills++;
+    if (kind === 'minion') score.cs++;
   }
 
   /** The first win condition met ends the match. */
@@ -3412,11 +3441,7 @@ export class World {
     else if (kind === 'turret') result = { winner: other, reason: 'firstTurret' };
     else if (kind === 'minion') {
       const killer = this.units.get(killerId);
-      if (killer && isChampion(killer)) {
-        const cs = (this.cs.get(killer.id) ?? 0) + 1;
-        this.cs.set(killer.id, cs);
-        if (cs >= CS_TO_WIN) result = { winner: killer.team, reason: 'cs' };
-      }
+      if (killer && (this.scores.get(killer.id)?.cs ?? 0) >= CS_TO_WIN) result = { winner: killer.team, reason: 'cs' };
     }
     if (result) this.end(result);
   }

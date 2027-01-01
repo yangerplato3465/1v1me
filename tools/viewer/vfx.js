@@ -4,6 +4,7 @@ import {
   MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, RingGeometry, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { Vfx } from '/src/client/three/vfx.ts';
 import { MissileView } from '/src/client/three/missiles.ts';
 import { RITE_CHEST } from '/src/client/three/ults.ts';
@@ -55,7 +56,7 @@ const FILE_HEIGHT = { wayfinder: 1.8, exiledblade: 1.85, ascendant: 1.96, veiled
 const HEIGHT = 170;
 const SLUMP = new Quaternion();
 const RADIUS = 65;
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 async function champion(id, team) {
   const gltf = await loader.loadAsync(`/models/${id}.glb`);
   const root = gltf.scene;

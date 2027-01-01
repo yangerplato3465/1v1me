@@ -45,13 +45,14 @@ export interface Messages {
     settings: string;
     fullscreen: string; exitFullscreen: string;
     musicOn: string; musicOff: string;
-    joinNeedsCode: string; connecting: string;
+    joinNeedsCode: string; connecting: string; rejoining: string;
     noRoom: (code: string) => string;
     cantConnect: (url: string) => string;
   };
   ranged: string; melee: string;
   settings: {
     title: string; language: string; musicVolume: string; sfxVolume: string;
+    graphics: string; graphicsAuto: string; graphicsHigh: string; graphicsLow: string; graphicsHint: string;
     castMode: string; perKey: string; useCastMode: string;
     summoners: string;
     cameraStart: string; cameraFree: string; cameraLocked: string;
@@ -76,14 +77,24 @@ export interface Messages {
     shieldReady: string; armor: string; magicResist: string;
     info: (fps: number, hz: number, locked: boolean) => string;
     you: string; enemy: string; potion: string; ward: string;
+    /** What the phone next to a name means. */
+    byTouch: string;
   };
   /** The buttons of the touch controls. */
   touch: {
     attack: string; minions: string; turrets: string; cancel: string; scoreboard: string; menu: string;
     levelUp: (key: string) => string; artillery: string;
     /** Shown over everything while a phone is held upright. */
-    turn: string; turnHint: string;
+    turn: string; turnHint: string; turnFull: string;
   };
+  /** The touch part of the settings, and the screen for arranging its buttons. */
+  touchSettings: {
+    title: string; stick: string; floating: string; fixed: string;
+    target: string; champion: string; nearest: string; lowest: string;
+    arrange: string; arrangeHint: string; size: string; reset: string;
+  };
+  /** How to get an iPhone to play in full screen. */
+  homeScreen: { title: string; share: string; add: string; open: string; close: string };
   /** The scoreboard shown while Tab is held. */
   score: { title: string; champion: string; level: string; spells: string; items: string; kd: string; goal: (cs: number) => string };
   floats: { marked: string; ignite: string; exhaust: string; airborne: string; shield: string; level: string; cancel: string; stunned: string; dodged: string };
@@ -92,10 +103,14 @@ export interface Messages {
     room: (id: string) => string; waiting: string;
     roundTrip: (rtt: string) => string; predictionOn: string; predictionOff: string;
     roomCode: (code: string) => string; share: string; waitingBanner: string;
+    /** Your own connection, and the other player's with the seconds they have left. */
+    connectionLost: string; reconnecting: string; enemyAway: string; enemyAwayNote: (seconds: number) => string;
   };
   gameMenu: { title: string; note: string; resume: string; forfeit: string; question: string; confirmForfeit: string; keepPlaying: string };
   end: {
     victory: string; defeat: string; backToMenu: string;
+    /** The connection never came back: title and explanation. */
+    lost: string; lostWhy: string;
     reason: (victory: boolean, reason: WinReason, cs: number) => string;
     stats: (k: number, d: number, cs: number, enemyCs: number, gold: number) => string;
   };
@@ -136,13 +151,15 @@ const en: Messages = {
     fullscreen: 'Full screen', exitFullscreen: 'Exit full screen',
     musicOn: 'Music: on', musicOff: 'Music: off',
     joinNeedsCode: 'Type the 4-digit room code your friend sees.',
-    connecting: 'Connecting…',
+    connecting: 'Connecting…', rejoining: 'Rejoining your match…',
     noRoom: (code) => `No open room with code ${code}. Check the number; the room may be full or closed.`,
     cantConnect: (url) => `Could not connect to ${url}. Is the server running (npm run dev)?`,
   },
   ranged: 'Ranged', melee: 'Melee',
   settings: {
     title: 'Settings', language: 'Language', musicVolume: 'Music volume', sfxVolume: 'Sound effects volume',
+    graphics: 'Graphics', graphicsAuto: 'Automatic', graphicsHigh: 'High', graphicsLow: 'Low',
+    graphicsHint: 'Automatic starts with everything on, and turns to low if a match runs slowly.',
     castMode: 'Cast mode', perKey: 'Per-key override', useCastMode: 'Use cast mode',
     summoners: 'Summoner spells',
     cameraStart: 'Camera at start', cameraFree: 'Free', cameraLocked: 'Locked to champion',
@@ -181,13 +198,19 @@ const en: Messages = {
     skillPoints: (n) => `${n} skill point${n > 1 ? 's' : ''} to spend`,
     shieldReady: 'shield ready', armor: 'Armor', magicResist: 'Magic resist',
     info: (fps, hz, locked) => `${fps} fps · sim ${hz} Hz · camera ${locked ? 'locked' : 'free'}`,
-    you: 'You', enemy: 'Enemy', potion: 'Potion', ward: 'Ward',
+    you: 'You', enemy: 'Enemy', potion: 'Potion', ward: 'Ward', byTouch: 'Playing by touch',
   },
   touch: {
     attack: 'Attack', minions: 'Attack minions', turrets: 'Attack turrets', cancel: 'Cancel', scoreboard: 'Scoreboard', menu: 'Menu',
     levelUp: (key) => `Level up ${key}`, artillery: 'Tap the ground to fire',
-    turn: 'Turn your device sideways', turnHint: 'Still seeing this? Turn off rotation lock on your device.',
+    turn: 'Turn your device sideways', turnHint: 'Still seeing this? Turn off rotation lock on your device.', turnFull: 'Play in full screen',
   },
+  touchSettings: {
+    title: 'Touch controls', stick: 'Move stick', floating: 'Where your thumb lands', fixed: 'Always in its place',
+    target: 'Attack button hits', champion: 'Champions first', nearest: 'The closest enemy', lowest: 'The lowest health',
+    arrange: 'Arrange the buttons', arrangeHint: 'Drag each button to where your thumbs want it.', size: 'Size', reset: 'Reset',
+  },
+  homeScreen: { title: 'Play in full screen', share: 'Tap Share in your browser.', add: 'Choose “Add to Home Screen”.', open: 'Open 1v1me from your home screen.', close: 'Got it' },
   score: { title: 'Scoreboard', champion: 'Champion', level: 'Level', spells: 'Spells', items: 'Items', kd: 'Kills / Deaths', goal: (cs) => `Win: first blood · first turret · first to ${cs} CS` },
   floats: { marked: 'marked', ignite: 'IGNITE', exhaust: 'EXHAUST', airborne: 'AIRBORNE', shield: 'SHIELD', level: 'LEVEL', cancel: 'cancel', stunned: 'STUNNED', dodged: 'dodged' },
   status: {
@@ -197,13 +220,14 @@ const en: Messages = {
     roomCode: (code) => `Room code  ${code}`,
     share: 'Send a friend the link, or the code to type in on the start page.',
     waitingBanner: 'Waiting for an opponent…',
+    connectionLost: 'Connection lost', reconnecting: 'Reconnecting…', enemyAway: 'Your opponent lost the connection', enemyAwayNote: (n) => `You win in ${n} s if they don't come back.`,
   },
   gameMenu: {
     title: 'Menu', note: 'The match goes on while this is open.', resume: 'Resume', forfeit: 'Forfeit',
     question: 'Give up the match? It counts as a defeat.', confirmForfeit: 'Yes, forfeit', keepPlaying: 'Keep playing',
   },
   end: {
-    victory: 'Victory', defeat: 'Defeat', backToMenu: 'Back to menu',
+    victory: 'Victory', defeat: 'Defeat', backToMenu: 'Back to menu', lost: 'Connection lost', lostWhy: 'The match could not be rejoined.',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? 'First blood: the enemy champion died first.' : 'First blood: you died first.'
@@ -251,13 +275,15 @@ const zhTW: Messages = {
     fullscreen: '全螢幕', exitFullscreen: '離開全螢幕',
     musicOn: '音樂：開', musicOff: '音樂：關',
     joinNeedsCode: '請輸入朋友畫面上的 4 位數房間代碼。',
-    connecting: '連線中…',
+    connecting: '連線中…', rejoining: '正在重新加入對戰…',
     noRoom: (code) => `找不到代碼為 ${code} 的房間。請確認號碼；房間可能已滿或已關閉。`,
     cantConnect: (url) => `無法連線到 ${url}。伺服器有在執行嗎（npm run dev）？`,
   },
   ranged: '遠程', melee: '近戰',
   settings: {
     title: '設定', language: '語言', musicVolume: '音樂音量', sfxVolume: '音效音量',
+    graphics: '畫質', graphicsAuto: '自動', graphicsHigh: '高', graphicsLow: '低',
+    graphicsHint: '自動會先開啟所有效果，若對戰不順暢則改為低畫質。',
     castMode: '施放模式', perKey: '個別按鍵設定', useCastMode: '使用施放模式',
     summoners: '召喚師技能',
     cameraStart: '開場鏡頭', cameraFree: '自由', cameraLocked: '鎖定英雄',
@@ -296,13 +322,19 @@ const zhTW: Messages = {
     skillPoints: (n) => `${n} 點技能點可用`,
     shieldReady: '護盾就緒', armor: '物理防禦', magicResist: '魔法防禦',
     info: (fps, hz, locked) => `${fps} fps · 模擬 ${hz} Hz · 鏡頭${locked ? '鎖定' : '自由'}`,
-    you: '你', enemy: '敵人', potion: '藥水', ward: '守衛',
+    you: '你', enemy: '敵人', potion: '藥水', ward: '守衛', byTouch: '使用觸控操作',
   },
   touch: {
     attack: '攻擊', minions: '攻擊小兵', turrets: '攻擊防禦塔', cancel: '取消', scoreboard: '計分板', menu: '選單',
     levelUp: (key) => `升級 ${key}`, artillery: '點擊地面開火',
-    turn: '請將裝置轉為橫向', turnHint: '畫面沒有轉動嗎？請關閉裝置的螢幕方向鎖定。',
+    turn: '請將裝置轉為橫向', turnHint: '畫面沒有轉動嗎？請關閉裝置的螢幕方向鎖定。', turnFull: '以全螢幕遊玩',
   },
+  touchSettings: {
+    title: '觸控操作', stick: '移動搖桿', floating: '跟隨拇指位置', fixed: '固定位置',
+    target: '攻擊鍵優先攻擊', champion: '英雄優先', nearest: '最近的敵人', lowest: '血量最低的敵人',
+    arrange: '調整按鍵位置', arrangeHint: '將按鍵拖到拇指順手的位置。', size: '大小', reset: '重設',
+  },
+  homeScreen: { title: '以全螢幕遊玩', share: '在瀏覽器中點選「分享」。', add: '選擇「加入主畫面」。', open: '從主畫面開啟遊戲。', close: '知道了' },
   score: { title: '計分板', champion: '英雄', level: '等級', spells: '技能', items: '裝備', kd: '擊殺 / 死亡', goal: (cs) => `勝利條件：首殺 · 首座防禦塔 · 率先 ${cs} 補刀` },
   floats: { marked: '標記', ignite: '點燃', exhaust: '虛弱', airborne: '擊飛', shield: '護盾', level: '等級', cancel: '取消', stunned: '暈眩', dodged: '閃避' },
   status: {
@@ -312,13 +344,14 @@ const zhTW: Messages = {
     roomCode: (code) => `房間代碼  ${code}`,
     share: '把連結傳給朋友，或請對方在開始畫面輸入代碼。',
     waitingBanner: '等待對手中…',
+    connectionLost: '連線中斷', reconnecting: '重新連線中…', enemyAway: '對手連線中斷', enemyAwayNote: (n) => `若對手在 ${n} 秒內沒有回來，你就獲勝。`,
   },
   gameMenu: {
     title: '選單', note: '選單開啟時，對戰仍會繼續。', resume: '繼續遊戲', forfeit: '投降',
     question: '要放棄這場對戰嗎？這會算作落敗。', confirmForfeit: '確定投降', keepPlaying: '繼續對戰',
   },
   end: {
-    victory: '勝利', defeat: '失敗', backToMenu: '返回選單',
+    victory: '勝利', defeat: '失敗', backToMenu: '返回選單', lost: '連線中斷', lostWhy: '無法重新加入對戰。',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? '首殺：敵方英雄先陣亡。' : '首殺：你先陣亡了。'
@@ -373,13 +406,15 @@ const ja: Messages = {
     fullscreen: '全画面', exitFullscreen: '全画面を終了',
     musicOn: '音楽：オン', musicOff: '音楽：オフ',
     joinNeedsCode: '友達の画面に表示されている4桁のルームコードを入力してください。',
-    connecting: '接続中…',
+    connecting: '接続中…', rejoining: '試合に復帰しています…',
     noRoom: (code) => `コード ${code} の空きルームがありません。番号を確認してください。満員か閉じられた可能性があります。`,
     cantConnect: (url) => `${url} に接続できません。サーバーは起動していますか（npm run dev）？`,
   },
   ranged: '遠距離', melee: '近接',
   settings: {
     title: '設定', language: '言語', musicVolume: '音楽の音量', sfxVolume: '効果音の音量',
+    graphics: '画質', graphicsAuto: '自動', graphicsHigh: '高', graphicsLow: '低',
+    graphicsHint: '自動では最高画質で始まり、試合の動きが重いと低画質に切り替わります。',
     castMode: 'キャストモード', perKey: 'キーごとの設定', useCastMode: 'キャストモードに従う',
     summoners: 'サモナースペル',
     cameraStart: '開始時のカメラ', cameraFree: 'フリー', cameraLocked: 'チャンピオンにロック',
@@ -418,13 +453,19 @@ const ja: Messages = {
     skillPoints: (n) => `スキルポイント ${n}`,
     shieldReady: 'シールド準備完了', armor: '物理防御', magicResist: '魔法防御',
     info: (fps, hz, locked) => `${fps} fps · シム ${hz} Hz · カメラ${locked ? 'ロック' : 'フリー'}`,
-    you: 'あなた', enemy: '敵', potion: 'ポーション', ward: 'ワード',
+    you: 'あなた', enemy: '敵', potion: 'ポーション', ward: 'ワード', byTouch: 'タッチ操作でプレイ中',
   },
   touch: {
     attack: '攻撃', minions: 'ミニオンを攻撃', turrets: 'タワーを攻撃', cancel: 'キャンセル', scoreboard: 'スコアボード', menu: 'メニュー',
     levelUp: (key) => `${key} をレベルアップ`, artillery: '地面をタップして発射',
-    turn: '横向きにしてください', turnHint: '回転しない場合は、画面の回転ロックを解除してください。',
+    turn: '横向きにしてください', turnHint: '回転しない場合は、画面の回転ロックを解除してください。', turnFull: '全画面でプレイ',
   },
+  touchSettings: {
+    title: 'タッチ操作', stick: '移動スティック', floating: '触れた場所に出す', fixed: '常に同じ場所',
+    target: '攻撃ボタンの対象', champion: 'チャンピオン優先', nearest: '一番近い敵', lowest: '体力が最も低い敵',
+    arrange: 'ボタンの配置を変える', arrangeHint: 'ボタンを押しやすい場所へドラッグしてください。', size: '大きさ', reset: 'リセット',
+  },
+  homeScreen: { title: '全画面でプレイ', share: 'ブラウザの「共有」をタップします。', add: '「ホーム画面に追加」を選びます。', open: 'ホーム画面から 1v1me を開きます。', close: 'OK' },
   score: { title: 'スコアボード', champion: 'チャンピオン', level: 'レベル', spells: 'スペル', items: 'アイテム', kd: 'キル / デス', goal: (cs) => `勝利条件：ファーストブラッド · 最初のタワー · 先に ${cs} CS` },
   floats: { marked: 'マーク', ignite: 'イグナイト', exhaust: 'イグゾースト', airborne: '打ち上げ', shield: 'シールド', level: 'レベル', cancel: 'キャンセル', stunned: 'スタン', dodged: '回避' },
   status: {
@@ -434,13 +475,14 @@ const ja: Messages = {
     roomCode: (code) => `ルームコード  ${code}`,
     share: '友達にリンクを送るか、スタート画面でコードを入力してもらいましょう。',
     waitingBanner: '対戦相手を待っています…',
+    connectionLost: '接続が切れました', reconnecting: '再接続中…', enemyAway: '対戦相手の接続が切れました', enemyAwayNote: (n) => `${n} 秒以内に戻らなければ、あなたの勝ちです。`,
   },
   gameMenu: {
     title: 'メニュー', note: 'メニューを開いている間も試合は続きます。', resume: 'ゲームに戻る', forfeit: '降参',
     question: '試合をあきらめますか？敗北になります。', confirmForfeit: '降参する', keepPlaying: '試合を続ける',
   },
   end: {
-    victory: '勝利', defeat: '敗北', backToMenu: 'メニューに戻る',
+    victory: '勝利', defeat: '敗北', backToMenu: 'メニューに戻る', lost: '接続切れ', lostWhy: '試合に復帰できませんでした。',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? 'ファーストブラッド：敵チャンピオンが先に倒れました。' : 'ファーストブラッド：あなたが先に倒れました。'
@@ -495,13 +537,15 @@ const ko: Messages = {
     fullscreen: '전체 화면', exitFullscreen: '전체 화면 종료',
     musicOn: '음악: 켜짐', musicOff: '음악: 꺼짐',
     joinNeedsCode: '친구 화면에 보이는 4자리 방 코드를 입력하세요.',
-    connecting: '연결 중…',
+    connecting: '연결 중…', rejoining: '대전에 다시 참가하는 중…',
     noRoom: (code) => `코드 ${code}인 열린 방이 없습니다. 번호를 확인하세요. 방이 가득 찼거나 닫혔을 수 있습니다.`,
     cantConnect: (url) => `${url}에 연결할 수 없습니다. 서버가 실행 중인가요(npm run dev)?`,
   },
   ranged: '원거리', melee: '근접',
   settings: {
     title: '설정', language: '언어', musicVolume: '음악 음량', sfxVolume: '효과음 음량',
+    graphics: '그래픽', graphicsAuto: '자동', graphicsHigh: '높음', graphicsLow: '낮음',
+    graphicsHint: '자동은 모든 효과를 켠 상태로 시작하고, 대전이 느려지면 낮음으로 바꿉니다.',
     castMode: '시전 방식', perKey: '키별 설정', useCastMode: '시전 방식 따르기',
     summoners: '소환사 주문',
     cameraStart: '시작 시 카메라', cameraFree: '자유', cameraLocked: '챔피언에 고정',
@@ -540,13 +584,19 @@ const ko: Messages = {
     skillPoints: (n) => `스킬 포인트 ${n}`,
     shieldReady: '보호막 준비', armor: '방어력', magicResist: '마법 저항력',
     info: (fps, hz, locked) => `${fps} fps · 시뮬 ${hz} Hz · 카메라 ${locked ? '고정' : '자유'}`,
-    you: '나', enemy: '적', potion: '물약', ward: '와드',
+    you: '나', enemy: '적', potion: '물약', ward: '와드', byTouch: '터치로 플레이 중',
   },
   touch: {
     attack: '공격', minions: '미니언 공격', turrets: '포탑 공격', cancel: '취소', scoreboard: '점수판', menu: '메뉴',
     levelUp: (key) => `${key} 레벨 올리기`, artillery: '바닥을 눌러 발사',
-    turn: '기기를 가로로 돌려 주세요', turnHint: '화면이 돌아가지 않으면 기기의 화면 회전 잠금을 해제하세요.',
+    turn: '기기를 가로로 돌려 주세요', turnHint: '화면이 돌아가지 않으면 기기의 화면 회전 잠금을 해제하세요.', turnFull: '전체 화면으로 플레이',
   },
+  touchSettings: {
+    title: '터치 조작', stick: '이동 스틱', floating: '엄지가 닿는 곳', fixed: '항상 같은 자리',
+    target: '공격 버튼 대상', champion: '챔피언 우선', nearest: '가장 가까운 적', lowest: '체력이 가장 낮은 적',
+    arrange: '버튼 배치 바꾸기', arrangeHint: '버튼을 엄지가 닿기 편한 곳으로 끌어다 놓으세요.', size: '크기', reset: '초기화',
+  },
+  homeScreen: { title: '전체 화면으로 플레이', share: '브라우저에서 공유를 누르세요.', add: '“홈 화면에 추가”를 선택하세요.', open: '홈 화면에서 1v1me를 여세요.', close: '확인' },
   score: { title: '점수판', champion: '챔피언', level: '레벨', spells: '주문', items: '아이템', kd: '킬 / 데스', goal: (cs) => `승리: 퍼스트 블러드 · 첫 포탑 · 먼저 CS ${cs}` },
   floats: { marked: '표식', ignite: '점화', exhaust: '탈진', airborne: '에어본', shield: '보호막', level: '레벨', cancel: '취소', stunned: '기절', dodged: '회피' },
   status: {
@@ -556,13 +606,14 @@ const ko: Messages = {
     roomCode: (code) => `방 코드  ${code}`,
     share: '친구에게 링크를 보내거나, 시작 화면에서 코드를 입력하게 하세요.',
     waitingBanner: '상대를 기다리는 중…',
+    connectionLost: '연결 끊김', reconnecting: '다시 연결하는 중…', enemyAway: '상대의 연결이 끊겼습니다', enemyAwayNote: (n) => `${n}초 안에 돌아오지 않으면 승리합니다.`,
   },
   gameMenu: {
     title: '메뉴', note: '메뉴가 열려 있어도 경기는 계속됩니다.', resume: '게임으로 돌아가기', forfeit: '기권',
     question: '경기를 포기하시겠습니까? 패배로 처리됩니다.', confirmForfeit: '기권하기', keepPlaying: '계속하기',
   },
   end: {
-    victory: '승리', defeat: '패배', backToMenu: '메뉴로 돌아가기',
+    victory: '승리', defeat: '패배', backToMenu: '메뉴로 돌아가기', lost: '연결 끊김', lostWhy: '대전에 다시 참가할 수 없습니다.',
     reason: (v, r, cs) =>
       r === 'firstBlood'
         ? v ? '퍼스트 블러드: 적 챔피언이 먼저 쓰러졌습니다.' : '퍼스트 블러드: 당신이 먼저 쓰러졌습니다.'

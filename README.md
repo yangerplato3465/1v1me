@@ -51,7 +51,14 @@ These are the default keys. Settings → **Hotkeys** changes them: click a key, 
 Hold it sideways: upright, it only shows a reminder to turn it, and a match goes on behind that.
 A touch screen gets its own controls and HUD, after Wild Rift's; they send the
 same orders as the mouse and keyboard, so phones and computers play each other. On a computer with
-a touch screen, the first touch brings them up and moving the mouse puts them away.
+a touch screen, the first touch brings them up and moving the mouse puts them away. A small phone
+next to a name (champion select, scoreboard, over the champion's head) tells who plays by touch.
+
+Android goes full screen and stays sideways when a match starts. An iPhone's browser has no full
+screen for games, so there the **Full screen** button explains how to add the game to the Home
+Screen (`public/manifest.webmanifest`, icons in `public/icons/`), which opens it without the
+browser's bars. Keeping the screen on, and Android's offer to install the game, need https; over a
+plain http address on your Wi-Fi they do nothing.
 
 | Touch | Action |
 |---|---|
@@ -65,6 +72,13 @@ a touch screen, the first touch brings them up and moving the mouse puts them aw
 | Ward, tapped | Into the nearest brush in reach, or ahead of you. Drag to place it yourself |
 | The row with **+** | Spend a skill point |
 
+Settings → **Touch controls** has:
+
+- **Move stick**: where your thumb lands, or always in its place.
+- **Attack button hits**: champions first, the closest enemy, or the lowest health.
+- **Arrange the buttons**: drag each to where you want it, and make them all smaller or bigger
+  (80 to 120%). A button can't go on top of another, or so near the **✕** that aiming would cancel.
+
 Some abilities have their own way:
 
 - **Arc Lance** charges while you hold it, and fires where you drag when you let go.
@@ -76,7 +90,14 @@ Some abilities have their own way:
 
 The camera stays on your champion, a little closer in than on a computer. The rules are in
 `src/client/touchAim.ts` (who and where a tap or a drag means) and `src/client/touchControls.ts`
-(what each finger does); button places and sizes are at the top of `src/client/touchHud.ts`.
+(what each finger does); button places and sizes are at the top of `src/client/touchLayout.ts`.
+
+### Graphics
+
+Settings → **Graphics**. Low draws fewer pixels and a plain dark spot under each unit instead of
+real shadows, which halves what the graphics chip is asked to draw. Automatic starts on high and
+turns to low for the rest of a match that stays under about 42 frames a second
+(`src/client/graphics.ts`).
 
 ### Camera
 
@@ -214,7 +235,15 @@ loading screen. The sounds are synthesized (`src/client/sfx.ts`).
   prediction releases them (`src/client/cosmetic.ts`); the server's copies of them are
   hidden. Whether they hit is still decided by the server, so damage numbers arrive
   about a round trip after the visual impact.
-- **Not yet:** reconnection and rematches.
+- **Losing the connection.** You have 30 seconds to come back, and the match goes on meanwhile;
+  after that the other player wins. The page reconnects by itself, also after a reload or a phone
+  putting it away, and both players see what is going on. A match against the bot waits for you
+  instead, and someone alone in a private room keeps it for 5 minutes, enough to send the code from
+  another app. The server notices a dead connection within about 4 seconds (`server/app.ts`); the
+  rules are in `src/net/authority.ts` (`HoldTiming`), the page's side in `src/client/online.ts` and
+  `src/client/rejoin.ts`.
+- **Updating.** Page and server must be the same version: update them together.
+- **Not yet:** rematches.
 
 ## The lane
 
@@ -309,6 +338,10 @@ water is one flat sheet over it with a shader: depth from the banks in, light pa
 the bed, streaks of current, foam along the edge, and rings around whoever wades through. It takes
 the scene's sun and shadows. The patterns are a small texture made once at the start, which keeps
 the shader cheap. Water, reeds and lily pads are only for looks and don't slow anyone.
+
+**Models** are compressed for the web: after exporting one from Blender, run `npm run models`
+(`tools/models/compress.mjs`), which makes it about a third of the size and looks the same. It skips
+the ones already done.
 
 **Turrets**: `art/turret.blend` (exported to `public/models/turret.glb`), built by
 `tools/blender/turret.py`: a masonry tower with buttresses and team banners, under a crown whose
@@ -829,6 +862,9 @@ src/client/   rendering, camera, input, HUD
               ability's button shows, for it and the touch HUD; notices.ts the text over the match
   abilityIcons.ts  every ability's icon as an SVG scene, with a second one for second parts
   scoreboard.ts    the Tab scoreboard
+  touchLayout.ts   where the touch buttons go; touchEditor.ts is the screen for arranging them
+  graphics.ts      high and low graphics, and when to turn them down
+  phone.ts         what is special about phones; fullscreen.ts is full screen and holding it sideways
   session.ts  where state comes from: OfflineSession (local World) or OnlineSession (server)
   prediction.ts  client-side prediction and reconciliation for your own champion
 server/       Colyseus server and the DuelRoom
@@ -837,5 +873,5 @@ server/       Colyseus server and the DuelRoom
 ## Next steps
 
 1. Levels and items, so attack speed and damage can reach mid-game values.
-2. Reconnection, and a rematch button on the end screen.
+2. A rematch button on the end screen.
 3. Items beyond the starting one, including armor, magic resist and penetration.

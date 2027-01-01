@@ -6,6 +6,7 @@ import { t, tName } from './i18n';
 import { copyText, roomLink } from './roomLink';
 import type { Lobby } from './session';
 import { saveSettings, type Settings } from './settings';
+import { phoneIcon } from './phoneIcon';
 import { sfx } from './sfx';
 import { SPELL_GLYPHS } from './spellGlyphs';
 import { COLORS, SUMMONER_COLORS } from './theme';
@@ -69,6 +70,7 @@ export class ChampSelectScreen {
   /** Code rooms: the starting level, which only the room's creator chose. */
   private readonly level = el('div', 'cs-level');
   private readonly elapsed = el('div', 'cs-elapsed', '0:00');
+  private readonly offline = el('div', 'cs-offline', `${t().status.connectionLost} · ${t().status.reconnecting}`);
   private readonly loading = el('div', 'cs-loading');
   private readonly tiles = new Map<string, HTMLButtonElement>();
   private readonly randomTile = el('button', 'cs-tile cs-random');
@@ -104,8 +106,10 @@ export class ChampSelectScreen {
       embers.append(e);
     }
     this.enemy.append(el('div', 'cs-side-label', t().hud.enemy), this.enemyCard, this.opponentPanel());
-    this.root.append(this.showcase.canvas, el('div', 'cs-vignette'), embers, this.header(), this.ally, this.enemy, this.gridPanel(), this.bottom(), this.picker, this.waitingPanel(), this.loading);
-    this.picker.hidden = true;
+    this.root.append(this.showcase.canvas, el('div', 'cs-vignette'), embers, this.header(), this.ally, this.enemy, this.gridPanel(), this.bottom(), this.picker, this.waitingPanel(), this.loading, this.offline);
+    this.offline.setAttribute('role', 'status');
+    this.offline.hidden = this.picker.hidden = true;
+    lobby.onLink?.((up) => (this.offline.hidden = up));
     this.loading.hidden = true;
     document.body.append(this.root);
 
@@ -326,7 +330,9 @@ export class ChampSelectScreen {
     const name = champ ? champName(champ) : !seat ? '' : seat.locked ? t().cs.lockedIn : t().cs.picking;
     info.append(el('div', 'cs-champ', name));
     const player = own ? t().hud.you : seat?.bot ? `${t().hud.enemy} · ${t().cs.bot}` : t().hud.enemy;
-    info.append(el('div', 'cs-player', player));
+    const line = el('div', 'cs-player', seat?.away ? `${player} · ${t().status.reconnecting}` : player);
+    if (seat?.touch) line.insertAdjacentHTML('beforeend', phoneIcon());
+    info.append(line);
     const spells = el('div', 'cs-card-spells');
     for (const slot of SUMMONER_SLOTS) spells.append(spellIcon(seat?.summoners?.[slot] ?? null));
     card.append(portrait, info, spells);

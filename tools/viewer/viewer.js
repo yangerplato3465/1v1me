@@ -5,6 +5,7 @@ import {
   SRGBColorSpace, Vector3, WebGLRenderer, MathUtils,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 const q = new URLSearchParams(location.search);
 const model = q.get('model') ?? 'wayfinder';
@@ -57,7 +58,7 @@ if (light === 'menu') {
   scene.add(ground);
 }
 
-const gltf = await new GLTFLoader().loadAsync(`/models/${model}.glb`);
+const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`/models/${model}.glb`);
 const root = gltf.scene;
 root.traverse((o) => {
   if (o.isMesh) {

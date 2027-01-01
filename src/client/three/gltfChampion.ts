@@ -1,5 +1,6 @@
 import { AnimationMixer, Group, Vector3, type AnimationAction, type Object3D, type Mesh, type MeshStandardMaterial } from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { Vec } from '../../sim/math';
 import { evasionOf, isUntargetable, readiedOf, riteOf, sizeOf, type Unit } from '../../sim/world';
@@ -109,7 +110,7 @@ const assets = new Map<string, Promise<GLTF>>();
 export function loadModel(file: string): Promise<GLTF> {
   let asset = assets.get(file);
   if (!asset) {
-    asset = new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${file}`);
+    asset = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${import.meta.env.BASE_URL}models/${file}`);
     assets.set(file, asset);
   }
   return asset;

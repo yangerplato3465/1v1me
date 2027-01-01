@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>1v1me</title>
+    <!-- Opened from a phone's home screen it fills the screen, which is the only way to on an iPhone. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#010a13" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&display=swap" />
@@ -29,6 +37,7 @@
       }
       #end-screen.victory h1 { color: #e8c675; }
       #end-screen.defeat h1 { color: #e0525e; }
+      #end-screen.lost h1 { font-size: clamp(36px, 7vw, 72px); letter-spacing: 0.04em; }
       #end-screen .why { margin: 0; font-size: 18px; font-weight: 600; }
       #end-screen .stats { margin: 0 0 14px; font-size: 14px; color: #9aa7a0; }
       #end-screen button {
@@ -51,6 +60,10 @@
       #turn-device .from { stroke-width: 2; stroke-dasharray: 5 7; opacity: 0.45; }
       #turn-device .to { fill: #0a1a2a; transform: rotate(90deg); transform-origin: 60px 60px; animation: turn-device 2.8s ease-in-out infinite; }
       #turn-device h2 { margin: 0; font: 700 26px/1.25 Cinzel, Georgia, serif; color: #f0e6d2; }
+      #turn-device button {
+        margin-top: 8px; min-height: 48px; padding: 12px 24px; font: inherit; font-size: 16px; font-weight: 600;
+        color: #f4f1e8; background: #12251a; border: 2px solid #c8aa6e; border-radius: 10px;
+      }
       #turn-device p { margin: 0; max-width: 320px; font-size: 15px; line-height: 1.5; color: #a9b4bd; }
       @keyframes turn-device { 0%, 18% { transform: none; } 52%, 88% { transform: rotate(90deg); } 100% { transform: none; } }
       @media (prefers-reduced-motion: reduce) { #turn-device .to { animation: none; } }
@@ -105,19 +118,35 @@
         <label><span data-i18n="settings.language">Language</span> <select id="language"></select></label>
         <label><span data-i18n="settings.musicVolume">Music volume</span> <input type="range" id="music-volume" min="0" max="100" step="5" /></label>
         <label><span data-i18n="settings.sfxVolume">Sound effects volume</span> <input type="range" id="sfx-volume" min="0" max="100" step="5" /></label>
-        <label><span data-i18n="settings.castMode">Cast mode</span> <select id="cast-default"></select></label>
-        <p class="hint" id="cast-hint"></p>
-        <fieldset>
+        <label><span data-i18n="settings.graphics">Graphics</span> <select id="graphics"></select></label>
+        <p class="hint" data-i18n="settings.graphicsHint">Automatic starts with everything on, and turns to low if a match runs slowly.</p>
+        <!-- needs-touch: only with a touch screen. needs-keys: nothing to a phone. -->
+        <fieldset class="needs-touch">
+          <legend data-i18n="touchSettings.title">Touch controls</legend>
+          <label><span data-i18n="touchSettings.stick">Move stick</span> <select id="touch-stick">
+            <option value="floating" data-i18n="touchSettings.floating">Where your thumb lands</option>
+            <option value="fixed" data-i18n="touchSettings.fixed">Always in its place</option>
+          </select></label>
+          <label><span data-i18n="touchSettings.target">Attack button hits</span> <select id="touch-target">
+            <option value="champion" data-i18n="touchSettings.champion">Champions first</option>
+            <option value="nearest" data-i18n="touchSettings.nearest">The closest enemy</option>
+            <option value="lowest" data-i18n="touchSettings.lowest">The lowest health</option>
+          </select></label>
+          <button type="button" class="secondary" id="arrange-touch" data-i18n="touchSettings.arrange">Arrange the buttons</button>
+        </fieldset>
+        <label class="needs-keys"><span data-i18n="settings.castMode">Cast mode</span> <select id="cast-default"></select></label>
+        <p class="hint needs-keys" id="cast-hint"></p>
+        <fieldset class="needs-keys">
           <legend data-i18n="settings.perKey">Per-key override</legend>
           <label>Q <select data-slot="Q"></select></label>
           <label>W <select data-slot="W"></select></label>
           <label>E <select data-slot="E"></select></label>
           <label>R <select data-slot="R"></select></label>
         </fieldset>
-        <fieldset id="hotkeys">
+        <fieldset class="needs-keys" id="hotkeys">
           <legend data-i18n="keys.title">Hotkeys</legend>
         </fieldset>
-        <label><span data-i18n="settings.cameraStart">Camera at start</span> <select id="camera-mode">
+        <label class="needs-keys"><span data-i18n="settings.cameraStart">Camera at start</span> <select id="camera-mode">
           <option value="free" data-i18n="settings.cameraFree">Free</option>
           <option value="locked" data-i18n="settings.cameraLocked">Locked to champion</option>
         </select></label>
@@ -127,9 +156,9 @@
         </select></label>
         <label><span data-i18n="settings.autoAttack">Auto attack</span> <input type="checkbox" id="auto-attack" /></label>
         <p class="hint" data-i18n="settings.autoAttackHint">When idle, attack enemies that come into range. Stop pauses it until your next order.</p>
-        <label><span data-i18n="settings.attackMoveCursor">Attack move on cursor</span> <input type="checkbox" id="attack-move-cursor" /></label>
-        <p class="hint" data-i18n="settings.attackMoveHint">Attack move targets the enemy nearest the cursor first, instead of nearest your champion.</p>
-        <p class="hint" data-i18n="settings.cameraHint">Per-side offset shows more of the enemy side when locked. Pan with the screen edges, arrow keys or by dragging with the middle mouse button.</p>
+        <label class="needs-keys"><span data-i18n="settings.attackMoveCursor">Attack move on cursor</span> <input type="checkbox" id="attack-move-cursor" /></label>
+        <p class="hint needs-keys" data-i18n="settings.attackMoveHint">Attack move targets the enemy nearest the cursor first, instead of nearest your champion.</p>
+        <p class="hint needs-keys" data-i18n="settings.cameraHint">Per-side offset shows more of the enemy side when locked. Pan with the screen edges, arrow keys or by dragging with the middle mouse button.</p>
         <div class="actions">
           <button type="button" class="secondary" id="settings-back" data-i18n="settings.back">Back</button>
           <button type="submit" data-i18n="settings.save">Save</button>
@@ -137,6 +166,15 @@
       </form>
       </div>
       <p id="version"></p>
+      <dialog id="home-screen" aria-labelledby="home-screen-title">
+        <h2 id="home-screen-title" data-i18n="homeScreen.title">Play in full screen</h2>
+        <ol>
+          <li data-i18n="homeScreen.share">Tap Share in your browser.</li>
+          <li data-i18n="homeScreen.add">Choose “Add to Home Screen”.</li>
+          <li data-i18n="homeScreen.open">Open 1v1me from your home screen.</li>
+        </ol>
+        <button type="button" data-i18n="homeScreen.close">Got it</button>
+      </dialog>
     </div>
     <div id="turn-device" role="status">
       <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -145,6 +183,7 @@
       </svg>
       <h2 data-i18n="touch.turn">Turn your device sideways</h2>
       <p data-i18n="touch.turnHint">Still seeing this? Turn off rotation lock on your device.</p>
+      <button id="turn-fullscreen" type="button" data-i18n="touch.turnFull" hidden>Play in full screen</button>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

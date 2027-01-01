@@ -2,7 +2,7 @@ import { ABILITY_SLOTS, DEFAULT_SUMMONERS, ITEMS, START_LEVEL, START_LEVELS, SUM
 import type { LastSeen } from '../sim/knowledge';
 import type { Vec } from '../sim/math';
 import type { Sight } from '../sim/sight';
-import { unitStats, type Order, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
+import { unitStats, type MatchResult, type Order, type PlayerCommand, type Projectile, type Score, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 
 // Messages shared by the Colyseus server and the browser client. The server is
 // authoritative: clients send numbered CommandMessages, the server sends a Snapshot every
@@ -15,7 +15,7 @@ export const DEFAULT_PORT = 2568;
 export const MSG = {
   /** client → server: a CommandMessage */
   command: 'cmd',
-  /** server → client: Welcome, once after joining */
+  /** server → client: Welcome, when your champion spawns and in answer to `rejoin` */
   welcome: 'welcome',
   /** server → client: Snapshot, every tick */
   snapshot: 'snap',
@@ -23,6 +23,10 @@ export const MSG = {
   select: 'select',
   /** client → server: a PickMessage, during champion select */
   pick: 'pick',
+  /** client → server: back in the room without a Welcome (the page was reloaded); its commands count from 0 again */
+  rejoin: 'rejoin',
+  /** client → server: whether you are playing by touch now, a boolean */
+  touch: 'touch',
 } as const;
 
 export interface JoinOptions {
@@ -37,6 +41,8 @@ export interface JoinOptions {
    * `joinById(code)`. Matchmaking ("Find a duel") never puts anyone else in it.
    */
   privateRoom?: boolean;
+  /** Playing by touch. */
+  touch?: boolean;
   /** With `privateRoom` or `practice`: the level both champions start at. Matchmaking always starts at START_LEVEL. */
   startLevel?: StartLevel;
 }
@@ -64,6 +70,10 @@ export interface SeatView {
   locked: boolean;
   summoners: Record<SummonerSlot, SummonerId> | null;
   bot: boolean;
+  /** Playing by touch. */
+  touch?: boolean;
+  /** Has lost the connection, and may be back. */
+  away?: boolean;
 }
 
 export interface SelectState {
@@ -156,6 +166,14 @@ export interface Snapshot {
   sights: Sight[];
   /** Enemy champions you can't see right now, as they were when last seen. */
   missing?: LastSeen[];
+  /** Every champion's score, by unit id. The enemy's gold reads 0. */
+  scores: [number, Score][];
+  /** How the match ended, in every snapshot from then on. */
+  over?: MatchResult;
+  /** The enemy has lost the connection, and forfeits in this many seconds. */
+  enemyAway?: number;
+  /** Ids of the champions played by touch. */
+  touch?: number[];
   /** Events that happened during this tick. */
   events: SimEvent[];
   you?: OwnState;

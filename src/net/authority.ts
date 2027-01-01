@@ -6,6 +6,14 @@ import { World, type Team } from '../sim/world';
 import { ChampSelect, type SelectTiming } from './champSelect';
 import { parseCommandMessage, parsePick, toUnitSnapshot, type SelectState, type Snapshot, type Welcome } from './protocol';
 
+export interface HoldTiming {
+  /** Seconds a player who lost the connection has to come back before it counts as leaving. */
+  match: number;
+  /** The same for someone alone in a code room: a phone drops the page while they send a friend the code. */
+  host: number;
+}
+const HOLD: HoldTiming = { match: 30, host: 300 };
+
 export interface AuthorityOptions {
   /**
    * The lane match (default true): turrets, minion waves, and champions starting at
@@ -17,6 +25,7 @@ export interface AuthorityOptions {
    * Champion select before the fight (see enter). Off by default, where join spawns at once.
    */
   champSelect?: SelectTiming;
+  hold?: Partial<HoldTiming>;
 }
 
 const BOT_SEAT = 'bot';
@@ -26,7 +35,11 @@ interface Seat {
   team: Team;
   lastSeq: number;
   lastSeqTick: number;
+  touch: boolean;
+  /** Seconds left to come back, for a player who lost the connection. */
+  away: number | null;
 }
+const newSeat = (unitId: number, team: Team): Seat => ({ unitId, team, lastSeq: -1, lastSeqTick: -1, touch: false, away: null });
 
 /**
  * The authoritative match, independent of Colyseus: seats, command intake and the tick.
@@ -37,6 +50,9 @@ export class Authority {
   readonly lane: Lane | null;
   /** The level champions spawn at on the lane; set it before the match starts. */
   startLevel: StartLevel = START_LEVEL;
+  /** A code room: whoever made it is waited for even when alone. */
+  codeRoom = false;
+  private readonly hold: HoldTiming;
   private readonly seats = new Map<string, Seat>();
   /** What each side knows. */
   private readonly known: Partial<Record<Team, Knowledge>> = {};
@@ -53,6 +69,12 @@ export class Authority {
   constructor(options: AuthorityOptions = {}) {
     this.lane = options.lane === false ? null : new Lane(this.world);
     this.select = options.champSelect ? new ChampSelect(options.champSelect) : null;
+    this.hold = { ...HOLD, ...options.hold };
+  }
+
+  /** Seats taken, those of players who lost the connection included. */
+  get seatCount(): number {
+    return this.seats.size;
   }
 
   /** True until champion select is over (always false without one). */
@@ -75,7 +97,9 @@ export class Authority {
       return;
     }
     const team = this.freeTeam();
-    this.seats.set(seatId, { unitId: -1, team, lastSeq: -1, lastSeqTick: -1 });
+    this.seats.set(seatId, newSeat(-1, team));
+    // Someone is waiting now: a host who is away no longer has all that time.
+    for (const seat of this.seats.values()) if (seat.away !== null && this.seats.size > 1) seat.away = Math.min(seat.away, this.hold.match);
     this.select.add(seatId, team, summoners);
     if (practice) {
       this.practice = true;
@@ -91,7 +115,16 @@ export class Authority {
   }
 
   selectStateFor(seatId: string): SelectState | null {
-    return this.select ? { ...this.select.stateFor(seatId), startLevel: this.startLevel } : null;
+    if (!this.select) return null;
+    const state = this.select.stateFor(seatId);
+    const enemy = this.enemyOf(seatId);
+    if (state.enemy && enemy) state.enemy = { ...state.enemy, touch: enemy.touch, away: enemy.away !== null };
+    return { ...state, startLevel: this.startLevel };
+  }
+
+  private enemyOf(seatId: string): Seat | undefined {
+    for (const [id, seat] of this.seats) if (id !== seatId) return seat;
+    return undefined;
   }
 
   /** Welcomes for seats whose champion just spawned. */
@@ -137,7 +170,7 @@ export class Authority {
     const progression = this.lane ? { level: this.startLevel } : undefined;
     const unit = this.world.addUnit(def, team, FOUNTAINS[team], progression);
     if (summoners) unit.summoners = { ...summoners };
-    this.seats.set(seatId, { unitId: unit.id, team, lastSeq: -1, lastSeqTick: -1 });
+    this.seats.set(seatId, newSeat(unit.id, team));
 
     if (practice && !this.bot) {
       this.addBot(team === 'blue' ? 'red' : 'blue', unit.id);
@@ -157,6 +190,43 @@ export class Authority {
     this.world.removeUnit(seat.unitId);
   }
 
+  /**
+   * A player lost the connection. True if their seat is kept for a while (see HoldTiming): the
+   * match goes on without them, except against the bot, which waits. False: they are as good as gone.
+   */
+  drop(seatId: string): boolean {
+    const seat = this.seats.get(seatId);
+    if (!seat || this.world.result) return false;
+    const alone = this.selecting && !this.practice && this.seats.size < 2;
+    if (alone && !this.codeRoom) return false; // nobody should be matched with someone who isn't there
+    seat.away = alone ? this.hold.host : this.hold.match;
+    return true;
+  }
+
+  /** They are back in time. */
+  back(seatId: string): void {
+    const seat = this.seats.get(seatId);
+    if (seat) seat.away = null;
+  }
+
+  /** Seats whose players have been gone too long. The caller lets go of them with leave. */
+  get overdue(): string[] {
+    return [...this.seats].filter(([, seat]) => seat.away !== null && seat.away <= 0).map(([id]) => id);
+  }
+
+  /** A reloaded page starts over with its command numbers, and needs its Welcome if the match is on. */
+  rejoin(seatId: string): Welcome | null {
+    const seat = this.seats.get(seatId);
+    if (!seat) return null;
+    seat.lastSeq = seat.lastSeqTick = -1;
+    return seat.unitId < 0 ? null : { unitId: seat.unitId, tickRate: TICK_RATE };
+  }
+
+  setTouch(seatId: string, touch: boolean): void {
+    const seat = this.seats.get(seatId);
+    if (seat) seat.touch = touch;
+  }
+
   receive(seatId: string, raw: unknown): void {
     const seat = this.seats.get(seatId);
     const msg = parseCommandMessage(raw);
@@ -167,8 +237,10 @@ export class Authority {
     if (msg.cmd) this.world.issue({ ...msg.cmd, unitId: seat.unitId });
   }
 
-  /** Advances one tick and returns the whole match (see snapshotFor), or null during champion select. */
+  /** Advances one tick and returns the whole match (see snapshotFor), or null during champion select and while the bot waits for you. */
   step(dt: number): Snapshot | null {
+    for (const seat of this.seats.values()) if (seat.away !== null) seat.away -= dt;
+    if (this.practice && [...this.seats.values()].some((s) => s.away !== null)) return null;
     if (this.select) {
       const select = this.select;
       if (select.update(dt)) this.startMatch(select);
@@ -187,6 +259,8 @@ export class Authority {
       zones: this.world.zones,
       sights: this.world.sights,
       events: this.world.drainEvents(),
+      scores: [...this.world.scores],
+      ...(this.world.result ? { over: this.world.result } : {}),
     };
   }
 
@@ -199,6 +273,8 @@ export class Authority {
     const known = (this.known[seat.team] ??= new Knowledge(this.world, seat.team));
     known.update();
     const { projectiles, shadows, walls, zones, sights, missing } = known;
+    const away = this.enemyOf(seatId)?.away ?? null;
+    const touch = [...this.seats.values()].filter((s) => s.touch).map((s) => s.unitId);
     return {
       tick: shared.tick,
       units: shared.units.filter((u) => known.units.has(u.id)),
@@ -209,6 +285,10 @@ export class Authority {
       sights: [...sights],
       ...(missing.length ? { missing } : {}),
       events: known.events(shared.events),
+      scores: shared.scores.map(([id, score]) => [id, id === unit.id ? score : { ...score, gold: 0 }]),
+      ...(shared.over ? { over: shared.over } : {}),
+      ...(away !== null && !shared.over ? { enemyAway: Math.max(0, Math.ceil(away)) } : {}),
+      ...(touch.length ? { touch } : {}),
       you: { ack: seat.lastSeq, ackTick: seat.lastSeqTick, order, postponed, autoAttack, holdPosition },
     };
   }

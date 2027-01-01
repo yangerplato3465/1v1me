@@ -1,9 +1,11 @@
+import { isTouchDevice } from './phone';
+
 /**
  * Whether the match is being played by touch right now. It starts that way on phones and tablets;
  * anywhere else a first touch turns it on, and moving a real mouse turns it off again.
  */
 export function watchTouch(onChange: (touch: boolean) => void): void {
-  let touch = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches ?? false;
+  let touch = isTouchDevice();
   onChange(touch);
   const set = (on: boolean) => {
     if (on === touch) return;

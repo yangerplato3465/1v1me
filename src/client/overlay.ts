@@ -2,6 +2,7 @@ import { Container, Graphics, Text } from 'pixi.js';
 import { t } from './i18n';
 import type { Vec } from '../sim/math';
 import { isChampion, isMinion, isStructure, isWard, shieldOf, type Unit } from '../sim/world';
+import { phoneMark } from './phoneIcon';
 import { COLORS, FONT, hpColor, resourceColor } from './theme';
 
 /** Gap in screen pixels between the top of a unit's model and its health bar. */
@@ -13,6 +14,8 @@ const BAR_GAP_PX = 10;
  */
 export interface UnitBar {
   readonly root: Container;
+  /** Puts a phone next to the name: played by touch. */
+  byTouch?: boolean;
   /** `head` is the screen point just above the model's top; `feet`, where it stands. */
   update(unit: Unit, alive: boolean, head: Vec, feet: Vec): void;
 }
@@ -26,8 +29,10 @@ export function makeBar(unit: Unit, isPlayer: boolean, allied: boolean): UnitBar
 
 class ChampionBar implements UnitBar {
   readonly root = new Container();
+  byTouch = false;
   private readonly bars = new Graphics();
   private readonly name: Text;
+  private readonly phone = phoneMark();
   private readonly level: Text;
   private readonly respawn: Text;
 
@@ -38,6 +43,7 @@ class ChampionBar implements UnitBar {
     });
     this.name.anchor.set(0.5, 1);
     this.name.position.set(0, -BAR_GAP_PX - 20);
+    this.phone.position.set(this.name.width / 2 + 9, this.name.y - this.name.height / 2);
     this.level = new Text({ text: '', style: { fontFamily: FONT, fontSize: 12, fontWeight: 'bold', fill: COLORS.gold } });
     this.level.anchor.set(0.5);
     this.respawn = new Text({
@@ -45,7 +51,7 @@ class ChampionBar implements UnitBar {
       style: { fontFamily: FONT, fontSize: 20, fontWeight: 'bold', fill: COLORS.text, stroke: { color: 0x000000, width: 4 } },
     });
     this.respawn.anchor.set(0.5);
-    this.root.addChild(this.bars, this.name, this.level, this.respawn);
+    this.root.addChild(this.bars, this.name, this.phone, this.level, this.respawn);
   }
 
   update(unit: Unit, alive: boolean, head: Vec, feet: Vec): void {
@@ -53,6 +59,7 @@ class ChampionBar implements UnitBar {
     this.respawn.text = alive ? '' : unit.respawnIn.toFixed(1);
     this.respawn.position.set(feet.x - head.x, (feet.y - head.y) / 2);
     this.name.visible = alive;
+    this.phone.visible = alive && this.byTouch;
     this.level.visible = alive;
     const b = this.bars.clear();
     if (!alive) return;

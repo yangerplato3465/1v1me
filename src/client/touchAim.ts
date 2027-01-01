@@ -1,6 +1,7 @@
 import { FLASH, SUMMONERS, WARDING, type AbilityDef, type AbilitySlot, type SummonerSlot } from '../sim/defs';
 import { add, dist, dot, fromAngle, normalize, scale, sub, type Vec } from '../sim/math';
 import { BRUSHES, brushAt } from '../sim/terrain';
+import type { TargetPriority } from './touchLayout';
 import { AROUND_SELF, attackRangeOf, ignoresAbilities, isAirborne, isChampion, isMinion, isStructure, isUntargetable, isWard, leapGoal, recastOf, riteOf, stormStacks, type GameView, type Unit } from '../sim/world';
 
 /**
@@ -55,15 +56,23 @@ const nearest = (u: Unit, among: readonly Unit[]): Unit | null => least(among, (
 
 /**
  * Who an attack button goes for: a champion in range first, then the nearest enemy in range, then
- * a champion and anyone else a little further off. The minion button takes the minion in range
+ * a champion and anyone else a little further off. With another `priority` a champion is only one
+ * enemy among others, and it is the nearest in range or the one with the least health; turrets
+ * still come last, since hitting one is seldom what you want while anything else is near. The minion button takes the minion in range
  * with the least health, since the nearest is often not the one about to die.
  */
-export function pickAttack(view: View, u: Unit, button: AttackButton): Unit | null {
+export function pickAttack(view: View, u: Unit, button: AttackButton, priority: TargetPriority = 'champion'): Unit | null {
   const all = enemiesOf(view, u);
   const within = (only: (o: Unit) => boolean, extra: number) => all.filter((o) => only(o) && outOfReach(u, o) <= extra);
   if (button === 'minion') return least(within(isMinion, 0), (o) => o.hp) ?? nearest(u, within(isMinion, ATTACK_NOTICE));
   if (button === 'turret') return nearest(u, within(isStructure, TURRET_NOTICE));
   const anyone = () => true;
+  const fighters = (o: Unit) => isChampion(o) || isMinion(o);
+  if (priority !== 'champion') {
+    const inRange = within(fighters, 0);
+    const pick = priority === 'lowest' ? least(inRange, (o) => o.hp) : nearest(u, inRange);
+    return pick ?? nearest(u, within(anyone, 0)) ?? nearest(u, within(fighters, ATTACK_NOTICE)) ?? nearest(u, within(anyone, ATTACK_NOTICE));
+  }
   return (
     nearest(u, within(isChampion, 0)) ??
     nearest(u, within(isMinion, 0)) ??

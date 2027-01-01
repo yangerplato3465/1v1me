@@ -1,19 +1,18 @@
 import './scoreboard.css';
 import { CS_TO_WIN, ITEMS, SUMMONERS, SUMMONER_SLOTS } from '../sim/defs';
-import type { Unit } from '../sim/world';
+import type { Score, Unit } from '../sim/world';
 import { POTION_ICON } from './abilityIcons';
 import { t, tName } from './i18n';
 import { ITEM_COLORS, ITEM_GLYPHS } from './itemPicker';
+import { phoneIcon } from './phoneIcon';
 import { SPELL_GLYPHS } from './spellGlyphs';
 import { COLORS, SUMMONER_COLORS } from './theme';
 import { renderPortraits } from './three/showcase';
 
-export interface ScoreRow {
+export interface ScoreRow extends Readonly<Score> {
   /** The champion, or the enemy's as you last saw it. */
   unit: Pick<Unit, 'def' | 'team' | 'level' | 'summoners' | 'item' | 'potions'>;
-  cs: number;
-  kills: number;
-  deaths: number;
+  byTouch: boolean;
 }
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
@@ -76,7 +75,7 @@ export class Scoreboard {
       ${rows.map((row, i) => this.row(row, i === 0)).join('')}</div>`;
   }
 
-  private row({ unit, cs, kills, deaths }: ScoreRow, you: boolean): string {
+  private row({ unit, cs, kills, deaths, byTouch }: ScoreRow, you: boolean): string {
     const portrait = this.portraits.get(`${unit.def.id}:${unit.team}`);
     const spells = SUMMONER_SLOTS.map((slot) => {
       const id = unit.summoners[slot];
@@ -86,7 +85,7 @@ export class Scoreboard {
     const items = `${item ? glyph(ITEM_GLYPHS[item.id] ?? '', ITEM_COLORS[item.id] ?? '#c8aa6e', tName(item.name)) : '<span class="sb-icon empty"></span>'}
       <span class="sb-icon ${unit.potions ? '' : 'used'}" style="--c:#ff4d5e" title="${t().hud.potion}"><img alt="" src="data:image/svg+xml,${encodeURIComponent(POTION_ICON)}"><b>${unit.potions}</b></span>`;
     return `<div class="sb-row ${you ? 'you' : 'enemy'}" style="--team:${hex(unit.team === 'blue' ? COLORS.blue : COLORS.red)}">
-      <span class="sb-champ"><i>${portrait ? `<img alt="" src="${portrait}">` : ''}</i><span><strong>${tName(unit.def.name)}</strong><small>${you ? t().hud.you : t().hud.enemy}</small></span></span>
+      <span class="sb-champ"><i>${portrait ? `<img alt="" src="${portrait}">` : ''}</i><span><strong>${tName(unit.def.name)}</strong><small>${you ? t().hud.you : t().hud.enemy}${byTouch ? phoneIcon() : ''}</small></span></span>
       <span class="sb-num">${unit.level}</span><span class="sb-icons">${spells}</span><span class="sb-icons">${items}</span>
       <span class="sb-num">${kills} / ${deaths}</span>
       <span class="sb-cs">${cs}</span></div>`;

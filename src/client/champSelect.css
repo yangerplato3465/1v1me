@@ -252,6 +252,13 @@
 }
 .cs-cancel:hover { color: var(--gold1); border-color: var(--gold2); }
 
+/* Over whichever of these screens is up when the connection goes. */
+.cs-offline {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2; padding: 10px 22px; white-space: nowrap;
+  font: 600 15px var(--body); color: var(--gold1); background: rgba(40, 10, 16, 0.95); border: 1px solid #a8434d; border-radius: 2px;
+}
+.cs-offline[hidden] { display: none; }
+
 /* MATCH FOUND! */
 .cs-found { position: absolute; inset: 0; display: grid; place-content: center; pointer-events: none; }
 .cs-found span {
@@ -348,7 +355,19 @@
   .cs-opponents { margin-top: 8px; }
   .cs-opponent-label { margin-bottom: 4px; font-size: 10px; }
   .cs-opponent { width: 40px; height: 40px; }
+  .cs-waiting { gap: 8px; }
+  .cs-waiting h2 { font-size: 20px; }
+  .cs-ring { width: 36px; height: 36px; }
+  .cs-elapsed { font-size: 17px; }
+  .cs-code { font-size: 13px; }
+  .cs-code b { margin: 0; font-size: 34px; line-height: 1.15; }
+  .cs-copy { margin: 8px 0; }
+  .cs-link { margin-bottom: 6px; }
+  .cs-cancel { margin-top: 0; min-height: 40px; }
   .cs-lcard { width: 200px; }
   .cs-lframe { height: calc(100vh - 100px); }
   .cs-ltitle { top: 10px; }
+}
+@media (max-height: 340px) {
+  .cs-ring { display: none; }
 }

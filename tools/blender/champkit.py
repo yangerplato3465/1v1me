@@ -6,6 +6,7 @@ model, skeleton, skin weights and animation clips rebuild with one command:
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
       -P tools/blender/wayfinder.py -- --out public/models/wayfinder.glb --blend art/wayfinder.blend
+  npm run models    # compresses what was exported
 
 What lives here:
   * geometry: superellipse lofts and tubes, lathes, rounded boxes, ellipsoids, deformers;

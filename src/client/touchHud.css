@@ -6,11 +6,11 @@ html.touch, html.touch body { touch-action: none; overscroll-behavior: none; -we
 #touch-hud {
   position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden;
   font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #f4f1e8; touch-action: none;
-  --left: env(safe-area-inset-left, 0px); --right: env(safe-area-inset-right, 0px); --bottom: env(safe-area-inset-bottom, 0px); --top: env(safe-area-inset-top, 0px);
 }
+#touch-hud, #touch-editor { --left: env(safe-area-inset-left, 0px); --right: env(safe-area-inset-right, 0px); --bottom: env(safe-area-inset-bottom, 0px); --top: env(safe-area-inset-top, 0px); }
 #touch-hud[hidden] { display: none; }
-#touch-hud * { box-sizing: border-box; }
-#touch-hud img, #touch-hud svg { display: block; pointer-events: none; }
+#touch-hud *, #touch-editor * { box-sizing: border-box; }
+#touch-hud img, #touch-hud svg, #touch-editor img, #touch-editor svg { display: block; pointer-events: none; }
 
 /* --- buttons: --x and --y are the center, from the bottom right corner --- */
 .th-button {
@@ -88,7 +88,7 @@ html.touch, html.touch body { touch-action: none; overscroll-behavior: none; -we
 .th-aim[hidden], .th-button[hidden], .th-levels[hidden], .th-hint[hidden] { display: none; }
 
 /* --- learning abilities: a row above the buttons --- */
-.th-levels { position: absolute; right: calc(var(--right) + 5 * var(--u)); bottom: calc(var(--bottom) + 60 * var(--u)); display: flex; gap: calc(2.2 * var(--u)); }
+.th-levels { position: absolute; right: calc(var(--right) + 5 * var(--u)); bottom: calc(var(--bottom) + var(--y) * var(--u)); display: flex; gap: calc(2.2 * var(--u)); }
 .th-level {
   position: relative; width: calc(12.5 * var(--u)); height: calc(12.5 * var(--u)); padding: 0; border: calc(0.5 * var(--u)) solid #ffd97a; border-radius: calc(2.4 * var(--u));
   color: #1b1408; font: inherit; background: #0c1410; pointer-events: auto; touch-action: none; box-shadow: 0 0 calc(3 * var(--u)) rgba(255, 217, 122, 0.55);

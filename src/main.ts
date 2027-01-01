@@ -4,8 +4,11 @@ import { WebGLRenderer } from 'three';
 import { showMatchCursor } from './client/cursors';
 import { Camera } from './client/camera';
 import { Controls } from './client/controls';
-import { showEndScreen } from './client/endScreen';
-import { setupFullscreenButton } from './client/fullscreen';
+import { showEndScreen, showLostScreen } from './client/endScreen';
+import { canForceLandscape, playFullscreen, setupFullscreenButton, toggleFullscreen } from './client/fullscreen';
+import { isTouchDevice, keepAwake, needsHomeScreen } from './client/phone';
+import { clearRejoin, loadRejoin } from './client/rejoin';
+import { GRAPHICS, SlowWatch, pixelRatio, type GraphicsChoice } from './client/graphics';
 import { GameMenu } from './client/gameMenu';
 import { Hud } from './client/hud';
 import { Notices } from './client/notices';
@@ -30,7 +33,9 @@ import { setupMuteButton } from './client/muteButton';
 import { sfx } from './client/sfx';
 import { setupSfxSlider } from './client/sfxSlider';
 import { TouchControls } from './client/touchControls';
+import { openTouchEditor } from './client/touchEditor';
 import { TouchHud } from './client/touchHud';
+import type { TargetPriority } from './client/touchLayout';
 import { watchTouch } from './client/touchMode';
 import { COLORS } from './client/theme';
 import { PLAYABLE, START_LEVELS, UNIT_DEFS } from './sim/defs';
@@ -42,15 +47,18 @@ const CHANNEL_VIEW = 1.25;
 const TOUCH_ZOOM = 0.85;
 /** How long a forfeit may take to be confirmed by the server. */
 const FORFEIT_TIMEOUT_MS = 3000;
+/** And telling the server that you left champion select. */
+const LEAVE_TIMEOUT_MS = 600;
 
 type Mode = 'offline' | 'practice' | 'duel' | 'create' | 'join';
+
+/** ?predict=0 turns client-side prediction off, to compare against plain interpolation. */
+const predicts = () => new URLSearchParams(location.search).get('predict') !== '0';
 
 /** Matchmaking: a room (or the offline bot) to pick champions in. */
 async function openLobby(mode: Mode, settings: Settings, code?: string): Promise<Lobby> {
   if (mode === 'offline') return new OfflineLobby(settings.summoners, settings.practiceOpponent, settings.practiceLevel);
-  // ?predict=0 turns client-side prediction off, to compare against plain interpolation.
-  const predict = new URLSearchParams(location.search).get('predict') !== '0';
-  return OnlineSession.join(defaultServerUrl(), { mode, code, predict, summoners: settings.summoners, startLevel: mode === 'practice' ? settings.practiceLevel : settings.roomLevel });
+  return OnlineSession.join(defaultServerUrl(), { mode, code, predict: predicts(), touch: isTouchDevice(), summoners: settings.summoners, startLevel: mode === 'practice' ? settings.practiceLevel : settings.roomLevel });
 }
 
 /** Fills every element tagged with data-i18n (text), data-i18n-placeholder or data-i18n-aria. */
@@ -72,7 +80,9 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   // Two layers: three.js draws the 3D world, and a transparent Pixi canvas on top draws the
   // HUD, health bars and combat text. Input goes to the top canvas.
   const gl = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  gl.setPixelRatio(resolution);
+  let lowGraphics = settings.graphics === 'low';
+  const slowWatch = settings.graphics === 'auto' ? new SlowWatch() : null;
+  gl.setPixelRatio(pixelRatio(lowGraphics));
   gl.setSize(window.innerWidth, window.innerHeight);
   gl.domElement.id = 'world';
   const app = new Application();
@@ -107,7 +117,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     settings,
     (u) => ({ pos: session.renderPos(u), lift: renderer.lifts.get(u.id) ?? 0 }),
   );
-  const renderer = new Renderer(gl, app.stage, session.view, camera, controls, session.playerId);
+  const renderer = new Renderer(gl, app.stage, session.view, camera, controls, session.playerId, lowGraphics);
+  renderer.byTouch = (id) => id !== session.playerId && !!session.byTouch?.(id);
   const hud = new Hud(
     (slot) => session.send({ type: 'levelUp', slot }),
     () => session.send({ type: 'potion' }),
@@ -121,7 +132,11 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   const gameMenu = new GameMenu(settings, () => {
     session.send({ type: 'forfeit' });
     // The Victory/Defeat screen follows. If the connection is gone it never will: back to the start page.
-    setTimeout(() => over || location.reload(), FORFEIT_TIMEOUT_MS);
+    setTimeout(() => {
+      if (over) return;
+      clearRejoin();
+      location.reload();
+    }, FORFEIT_TIMEOUT_MS);
   });
   const openMenu = () => {
     controls.letGo();
@@ -131,8 +146,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
   controls.onMenu = openMenu;
 
   // On a phone or tablet the match has its own controls and HUD, and the camera stays on your champion.
-  const touch = new TouchControls(session.view, camera, session.playerId, (cmd) => session.send(cmd));
-  const touchHud = new TouchHud(app.canvas, touch, session.view, { levelUp: (slot) => session.send({ type: 'levelUp', slot }), menu: openMenu });
+  const touch = new TouchControls(session.view, camera, session.playerId, (cmd) => session.send(cmd), settings.touch.target);
+  const touchHud = new TouchHud(app.canvas, touch, session.view, settings.touch, { levelUp: (slot) => session.send({ type: 'levelUp', slot }), menu: openMenu });
   let byTouch = false;
   watchTouch((on) => {
     byTouch = on;
@@ -142,15 +157,20 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     touchHud.setActive(on);
     camera.locked = on || settings.cameraLocked;
     camera.zoomTo(on ? TOUCH_ZOOM : 1);
+    session.setTouch?.(on);
   });
 
-  let kills = 0;
-  let deaths = 0;
-  /** Gold from every kill you landed. */
-  let gold = 0;
-  /** Minions each champion last-hit, for the race to CS_TO_WIN. */
-  const csBy = new Map<number, number>();
   let over = false;
+  /** Takes the match's controls away, and says what there is to show for it. */
+  const endMatch = () => {
+    over = true;
+    itemPicker.destroy();
+    gameMenu.destroy();
+    scoreboard.destroy();
+    touchHud.destroy();
+    const enemy = enemyOf();
+    return { ...session.score(session.playerId), enemyCs: enemy ? session.score(enemy.id).cs : 0 };
+  };
 
   /** The enemy champion; out of sight, as you last saw it. */
   const enemyOf = () => {
@@ -159,10 +179,15 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     const last = session.missing[0];
     return seen ?? (last && { ...last, def: UNIT_DEFS[last.champ] });
   };
-  const csOf = (id: number | undefined) => (id === undefined ? 0 : (csBy.get(id) ?? 0));
 
   app.ticker.add((ticker) => {
     const dt = Math.min(ticker.deltaMS / 1000, 0.25);
+    if (!lowGraphics && slowWatch?.update(ticker.elapsedMS / 1000)) {
+      console.info('The match runs slowly: turning the graphics down');
+      lowGraphics = true;
+      gl.setPixelRatio(pixelRatio(true));
+      renderer.lowerGraphics();
+    }
     if (gl.domElement.clientWidth !== app.screen.width || gl.domElement.clientHeight !== app.screen.height) {
       gl.setSize(app.screen.width, app.screen.height);
     }
@@ -171,20 +196,9 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     else controls.update(dt);
 
     for (const ev of session.update(dt)) {
-      if (ev.type === 'death') {
-        if (ev.unitId === session.playerId) deaths++;
-        else if (ev.kind === 'champion' && ev.killerId === session.playerId) kills++;
-        if (ev.killerId === session.playerId) gold += ev.bounty;
-        if (ev.kind === 'minion') csBy.set(ev.killerId, (csBy.get(ev.killerId) ?? 0) + 1);
-      }
       if (ev.type === 'gameOver' && !over) {
-        over = true;
-        itemPicker.destroy();
-        gameMenu.destroy();
-        scoreboard.destroy();
-        touchHud.destroy();
         const myTeam = session.view.units.get(session.playerId)?.team;
-        showEndScreen(ev.winner === myTeam, ev.reason, { kills, deaths, cs: csOf(session.playerId), enemyCs: csOf(enemyOf()?.id), gold });
+        showEndScreen(ev.winner === myTeam, ev.reason, endMatch());
       }
       // LoL's "move camera on revive": a free camera jumps back to you when you respawn.
       if (ev.type === 'respawn' && ev.unitId === session.playerId) {
@@ -193,6 +207,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
       }
       renderer.handleEvent(ev);
     }
+
+    if (session.lost && !over) showLostScreen(endMatch());
 
     const player = session.view.units.get(session.playerId);
     if (player && !framed) {
@@ -217,8 +233,8 @@ async function runGame(session: Session, settings: Settings): Promise<void> {
     if (player) {
       const enemy = enemyOf();
       scoreboard.update((controls.scoreHeld || touchHud.scoreOpen) && !over, [
-        { unit: player, cs: csOf(player.id), kills, deaths },
-        ...(enemy ? [{ unit: enemy, cs: csOf(enemy.id), kills: deaths, deaths: kills }] : []),
+        { unit: player, ...session.score(player.id), byTouch: !!session.byTouch?.(player.id) },
+        ...(enemy ? [{ unit: enemy, ...session.score(enemy.id), byTouch: !!session.byTouch?.(enemy.id) }] : []),
       ]);
       const alive = session.view.isAlive(player);
       if (byTouch) touchHud.update(player, alive);
@@ -239,6 +255,9 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   const musicVolume = document.getElementById('music-volume') as HTMLInputElement;
   const sfxVolume = document.getElementById('sfx-volume') as HTMLInputElement;
   const hint = document.getElementById('cast-hint')!;
+  const graphics = document.getElementById('graphics') as HTMLSelectElement;
+  const touchStick = document.getElementById('touch-stick') as HTMLSelectElement;
+  const touchTarget = document.getElementById('touch-target') as HTMLSelectElement;
   const perSlot = [...form.querySelectorAll<HTMLSelectElement>('select[data-slot]')];
   const option = (value: string, label: string) => new Option(label, value);
   const keys = new KeyBinder(document.getElementById('hotkeys')!);
@@ -246,6 +265,8 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   const castLabel = (mode: CastMode) => t().castModes[mode].label;
   for (const l of LANGUAGES) language.add(option(l.value, l.label));
   for (const m of CAST_MODES) fallback.add(option(m.value, castLabel(m.value)));
+  const graphicsLabels: Record<GraphicsChoice, string> = { auto: t().settings.graphicsAuto, high: t().settings.graphicsHigh, low: t().settings.graphicsLow };
+  for (const g of GRAPHICS) graphics.add(option(g, graphicsLabels[g]));
   for (const select of perSlot) {
     select.add(option('', t().settings.useCastMode));
     for (const m of CAST_MODES) select.add(option(m.value, castLabel(m.value)));
@@ -260,6 +281,9 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
     attackMoveCursor.checked = settings.attackMoveOnCursor;
     musicVolume.value = String(settings.musicVolume);
     sfxVolume.value = String(settings.sfxVolume);
+    graphics.value = settings.graphics;
+    touchStick.value = settings.touch.stick;
+    touchTarget.value = settings.touch.target;
     for (const select of perSlot) select.value = settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] ?? '';
     keys.fill(settings.keys);
     showHint();
@@ -269,6 +293,13 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
   document.getElementById('open-settings')!.addEventListener('click', () => {
     fill();
     menu.classList.add('show-settings');
+  });
+  // Saved on its own: it has its own Save.
+  document.getElementById('arrange-touch')!.addEventListener('click', () => {
+    openTouchEditor(settings.touch, ({ size, places }) => {
+      settings.touch = { ...settings.touch, size, places };
+      saveSettings(settings);
+    });
   });
   // Heard while you drag it, even if muted; Back returns to how it was.
   musicVolume.addEventListener('input', () => music.setVolume(musicVolume.valueAsNumber));
@@ -291,6 +322,8 @@ function setupSettings(settings: Settings, applyMusic: () => void): void {
     if (musicVolume.valueAsNumber !== settings.musicVolume) settings.musicMuted = false;
     settings.musicVolume = musicVolume.valueAsNumber;
     settings.sfxVolume = sfxVolume.valueAsNumber;
+    settings.graphics = graphics.value as GraphicsChoice;
+    settings.touch = { ...settings.touch, stick: touchStick.value as 'floating' | 'fixed', target: touchTarget.value as TargetPriority };
     applyMusic();
     for (const select of perSlot) {
       settings.slotCastModes[select.dataset.slot as keyof Settings['slotCastModes']] = (select.value || null) as CastMode | null;
@@ -345,9 +378,7 @@ function setupLevelRows(settings: Settings): void {
 }
 
 /** Opened from a friend's link: joins their room, once the page is actually looked at. */
-function joinFromLink(codeInput: HTMLInputElement, join: HTMLButtonElement): void {
-  const { code, rest } = readRoomLink(location.href);
-  if (!code) return;
+function joinFromLink(code: string, rest: string, codeInput: HTMLInputElement, join: HTMLButtonElement): void {
   history.replaceState(null, '', rest);
   codeInput.value = code;
   const go = () => {
@@ -357,6 +388,25 @@ function joinFromLink(codeInput: HTMLInputElement, join: HTMLButtonElement): voi
   };
   document.addEventListener('visibilitychange', go);
   go();
+}
+
+/** The start page's ways into full screen: its button, and the one on the reminder to turn a phone. */
+function setupFullScreen(): void {
+  const button = document.getElementById('fullscreen-menu') as HTMLButtonElement;
+  const turn = document.getElementById('turn-fullscreen') as HTMLButtonElement;
+  turn.hidden = !canForceLandscape();
+  turn.addEventListener('click', () => void toggleFullscreen().catch((err) => console.warn('Full screen was refused', err)));
+  if (!needsHomeScreen()) {
+    setupFullscreenButton(button, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
+    return;
+  }
+  // An iPhone: the button tells how instead.
+  const help = document.getElementById('home-screen') as HTMLDialogElement;
+  button.textContent = t().menu.fullscreen;
+  button.addEventListener('click', () => help.showModal());
+  help.addEventListener('click', (e) => {
+    if (e.target === help || e.target instanceof HTMLButtonElement) help.close();
+  });
 }
 
 function showMenu(): void {
@@ -371,7 +421,7 @@ function showMenu(): void {
   setupLevelRows(settings);
   setSfxVolume(settings.sfxVolume);
   music.play('menu');
-  setupFullscreenButton(document.getElementById('fullscreen-menu') as HTMLButtonElement, { enter: t().menu.fullscreen, exit: t().menu.exitFullscreen });
+  setupFullScreen();
 
   // The backdrop: a live duel between the champions, and embers rising through it.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -390,8 +440,53 @@ function showMenu(): void {
     if (e.key === 'Enter') menu.querySelector<HTMLButtonElement>('button[data-mode="join"]')!.click();
   });
 
+  /** Opens a lobby and plays what comes of it. `failed` puts what went wrong into words. */
+  const play = async (open: () => Promise<Lobby>, notice: string, failed: (reason: string) => string) => {
+    keepAwake();
+    buttons.forEach((b) => (b.disabled = true));
+    error.textContent = notice;
+    let lobby: Lobby;
+    try {
+      lobby = await open();
+    } catch (err) {
+      console.error(err);
+      error.textContent = failed(err instanceof Error ? err.message : String(err));
+      buttons.forEach((b) => (b.disabled = false));
+      return;
+    }
+    art.dispose();
+    if (lobby.started) {
+      // Back in a match: the start page stays up, saying so, until there is something to see.
+      music.play('battle');
+      await runGame(await lobby.ready, settings);
+      menu.remove();
+      return;
+    }
+    // Matched (or waiting for a match): champion select takes over until the fight.
+    menu.hidden = true;
+    const leave = async () => {
+      // Let the goodbye get out before the page goes: without it the seat would be kept.
+      await Promise.race([lobby.leave(), new Promise((resolve) => setTimeout(resolve, LEAVE_TIMEOUT_MS))]);
+      location.reload();
+    };
+    const screen = new ChampSelectScreen(lobby, settings, () => void leave());
+    let session: Session;
+    try {
+      session = await lobby.ready;
+    } catch (err) {
+      // Left, or the server went away during champion select.
+      console.warn(err);
+      location.reload();
+      return;
+    }
+    menu.remove();
+    music.play('battle');
+    await runGame(session, settings);
+    screen.destroy();
+  };
+
   for (const button of buttons.filter((b) => b.dataset.mode)) {
-    button.addEventListener('click', async () => {
+    button.addEventListener('click', () => {
       const mode = button.dataset.mode as Mode;
       const code = codeInput.value;
       if (mode === 'join' && !isRoomCode(code)) {
@@ -399,45 +494,21 @@ function showMenu(): void {
         codeInput.focus();
         return;
       }
-      buttons.forEach((b) => (b.disabled = true));
-      error.textContent = mode === 'offline' ? '' : t().menu.connecting;
-      let lobby: Lobby;
-      try {
-        lobby = await openLobby(mode, settings, code);
-      } catch (err) {
-        console.error(err);
-        const reason = err instanceof Error ? err.message : String(err);
-        error.textContent =
-          mode === 'join' && !/fetch|network|ECONN|connect/i.test(reason)
-            ? t().menu.noRoom(code)
-            : t().menu.cantConnect(defaultServerUrl());
-        buttons.forEach((b) => (b.disabled = false));
-        return;
-      }
-      // Matched (or waiting for a match): champion select takes over until the fight.
-      menu.hidden = true;
-      art.dispose();
-      const leave = () => {
-        lobby.leave();
-        location.reload();
-      };
-      const screen = new ChampSelectScreen(lobby, settings, leave);
-      let session: Session;
-      try {
-        session = await lobby.ready;
-      } catch (err) {
-        // The server went away during champion select.
-        console.error(err);
-        location.reload();
-        return;
-      }
-      menu.remove();
-      music.play('battle');
-      await runGame(session, settings);
-      screen.destroy();
+      playFullscreen();
+      void play(
+        () => openLobby(mode, settings, code),
+        mode === 'offline' ? '' : t().menu.connecting,
+        (reason) => (mode === 'join' && !/fetch|network|ECONN|connect/i.test(reason) ? t().menu.noRoom(code) : t().menu.cantConnect(defaultServerUrl())),
+      );
     });
   }
-  joinFromLink(codeInput, menu.querySelector<HTMLButtonElement>('button[data-mode="join"]')!);
+
+  const link = readRoomLink(location.href);
+  const seat = loadRejoin();
+  clearRejoin();
+  if (link.code) joinFromLink(link.code, link.rest, codeInput, menu.querySelector<HTMLButtonElement>('button[data-mode="join"]')!);
+  // Reloaded in the middle of a match: straight back into it. If it is over by now, this is just the start page.
+  else if (seat) void play(() => OnlineSession.rejoin(defaultServerUrl(), seat, predicts()), t().menu.rejoining, () => '');
 }
 
 showMenu();

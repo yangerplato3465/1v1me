@@ -1,3 +1,5 @@
+import { pixelRatio } from '../graphics';
+import { loadSettings } from '../settings';
 import {
   AdditiveBlending,
   AmbientLight,
@@ -134,7 +136,7 @@ export class Showcase {
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 0);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(pixelRatio(loadSettings().graphics === 'low'));
     this.canvas = this.renderer.domElement;
     const loop = () => {
       if (this.disposed) return;
@@ -239,7 +241,7 @@ export class MenuStage {
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.setClearColor(0x000000, 0);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(pixelRatio(loadSettings().graphics === 'low'));
     this.canvas = this.renderer.domElement;
     this.scene.add(groundGlow('rgba(200,170,110,0.55)', 2.6));
     const left = groundGlow('rgba(61,139,255,0.5)', 1.1);

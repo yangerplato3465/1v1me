@@ -43,7 +43,11 @@ export class Notices {
     const [headline = '', ...rest] = (info.banner ?? '').split('\n');
     this.banner.text = headline;
     this.bannerNote.text = rest.join('\n');
+    // Between the sticks' side and the row for learning abilities, which starts about there.
+    this.banner.scale.set(1);
+    this.banner.scale.set(touch ? Math.min(0.7, (screenW * 0.42) / this.banner.width) : 1);
+    this.bannerNote.scale.set(touch ? 0.85 : 1);
     this.banner.position.set(screenW / 2, top);
-    this.bannerNote.position.set(screenW / 2, top + 48);
+    this.bannerNote.position.set(screenW / 2, top + (touch ? this.banner.height + 2 : 48));
   }
 }

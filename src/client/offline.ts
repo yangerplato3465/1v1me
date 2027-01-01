@@ -4,7 +4,7 @@ import { DEFAULT_SUMMONERS, FOUNTAINS, PLAYABLE, START_LEVEL, TICK_RATE, WAYFIND
 import { Knowledge, type LastSeen } from '../sim/knowledge';
 import { Lane } from '../sim/lane';
 import { dist, lerpVec, type Vec } from '../sim/math';
-import { World, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Unit } from '../sim/world';
+import { NO_SCORE, World, type PlayerCommand, type Projectile, type Score, type Shadow, type SimEvent, type Unit } from '../sim/world';
 import { ChampSelect } from '../net/champSelect';
 import type { PickMessage, SelectState } from '../net/protocol';
 import type { Lobby, Session } from './session';
@@ -73,6 +73,10 @@ export class OfflineSession implements Session {
 
   get missing(): LastSeen[] {
     return this.view.missing;
+  }
+
+  score(unitId: number): Readonly<Score> {
+    return this.world.scores.get(unitId) ?? NO_SCORE;
   }
 
   status(): string {

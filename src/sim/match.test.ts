@@ -54,7 +54,7 @@ describe('win conditions', () => {
 
   it(`CS: the first champion to last-hit ${CS_TO_WIN} minions wins; minions killing minions don't count`, () => {
     const { world, red, run, over } = setup();
-    world.cs.set(red.id, CS_TO_WIN - 2);
+    world.scores.set(red.id, { kills: 0, deaths: 0, cs: CS_TO_WIN - 2, gold: 0 });
     const lastHit = () => {
       const minion = world.addUnit(CASTER_MINION, 'blue', { x: red.pos.x - 400, y: 750 });
       minion.hp = 1;
@@ -62,7 +62,7 @@ describe('win conditions', () => {
       run(1.5);
     };
     lastHit();
-    expect(world.cs.get(red.id)).toBe(CS_TO_WIN - 1);
+    expect(world.scores.get(red.id)?.cs).toBe(CS_TO_WIN - 1);
     expect(over()).toHaveLength(0);
     lastHit();
     expect(over()).toEqual([{ type: 'gameOver', winner: 'red', reason: 'cs' }]);

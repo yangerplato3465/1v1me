@@ -218,6 +218,8 @@ export class Renderer {
   private leaving: UnitModel[] = [];
   /** Every champion seen so far, as it was last: whose hit it was that came out of the dark. */
   private readonly met = new Map<number, Unit>();
+  /** Whether someone else plays this champion by touch, which shows next to the name. */
+  byTouch: (unitId: number) => boolean = () => false;
   /** How high off the ground each unit was drawn last. */
   readonly lifts = new Map<number, number>();
   private readonly shadowModels = new Map<number, ChampionModel>();
@@ -253,13 +255,15 @@ export class Renderer {
     /** How you're aiming: the mouse's or the touch controls'. */
     public aimer: Aimer,
     private readonly playerId: number,
+    /** The lower graphics setting: blobs instead of the sun's shadows. */
+    private low = false,
   ) {
     const bank = new SoundBank([...SUMMONER_IDS, ...COMBAT_SOUNDS.map((id) => `combat/${id}`)]);
     this.spellSfx = new SpellSfx(bank);
     this.combatSfx = new CombatSfx(bank, world, playerId, this.met);
     // Start fetching the models before anyone spawns.
     for (const file of [TURRET_FILE, ...Object.values(GLTF_CHAMPIONS).map((spec) => spec.file)]) void loadModel(file).catch(() => {});
-    gl.shadowMap.enabled = true;
+    gl.shadowMap.enabled = !low;
     gl.shadowMap.type = PCFShadowMap;
     gl.toneMapping = ACESFilmicToneMapping;
     gl.toneMappingExposure = 1.05;
@@ -270,7 +274,7 @@ export class Renderer {
     // The sun hangs high toward the top of the screen and casts soft shadows down it. Its
     // shadow box follows the camera, so it only needs to cover what's on screen.
     const sun = this.sun;
-    sun.castShadow = true;
+    sun.castShadow = !low;
     sun.shadow.mapSize.set(2048, 2048);
     const box = 2200;
     Object.assign(sun.shadow.camera, { left: -box, right: box, top: box, bottom: -box, near: 100, far: 6000 });
@@ -296,6 +300,13 @@ export class Renderer {
     this.vfx.gales.onSlam = (pos) => this.combatSfx.moment('exiledblade', 'R', 'slam', pos);
     this.bars.sortableChildren = true;
     overlay.addChild(this.bars, this.air, this.texts);
+  }
+
+  /** In the middle of a match. Without the sun's shadows every material would have to be compiled again, so they only go blank. */
+  lowerGraphics(): void {
+    this.low = true;
+    this.gl.shadowMap.autoUpdate = false;
+    this.sun.shadow.intensity = 0;
   }
 
   addMarker(pos: Vec, kind: MarkerKind): void {
@@ -569,6 +580,7 @@ export class Renderer {
       if (!this.world.isAlive(u)) continue;
       const p = renderPos(u);
       const hovered = this.aimer.hoverId === u.id;
+      if (this.low && !isStructure(u)) g.disc(p, u.def.radius * 0.9, 0x000000, 0.3);
       // Selection ring under champions, and under whatever enemy the cursor is on.
       if (isChampion(u) || hovered) g.ring(p, u.def.radius + 6, hovered ? 8 : 5, teamColor(u.team), 0.9);
       const deathMark = u.statuses.find((st) => st.kind === 'deathMark');
@@ -955,7 +967,9 @@ export class Renderer {
       }
       this.vfx.unit(u.id, p, lift, height, u.def.radius, state, dt);
       const head = this.camera.worldToScreen(p, unitHeight(u) + BAR_LIFT + lift);
-      this.unitBars.get(u.id)!.update(u, alive, head, this.camera.worldToScreen(p));
+      const bar = this.unitBars.get(u.id)!;
+      bar.byTouch = this.byTouch(u.id);
+      bar.update(u, alive, head, this.camera.worldToScreen(p));
     }
     this.vfx.sweep();
   }

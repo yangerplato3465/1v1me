@@ -166,7 +166,7 @@ describe('Escape', () => {
 describe('settings storage', () => {
   it('round-trips and falls back to defaults for junk', () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
-    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, keys: { ...DEFAULT_KEYS, Q: 'KeyT' }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant', practiceLevel: 3, roomLevel: 6, musicVolume: 35, musicMuted: true, sfxVolume: 15 });
+    saveSettings({ language: 'ko', castMode: 'quick', slotCastModes: { Q: 'normal', W: null, E: null, R: null }, keys: { ...DEFAULT_KEYS, Q: 'KeyT' }, cameraLocked: true, cameraLockMode: 'fixed', autoAttack: false, attackMoveOnCursor: true, summoners: { D: 'heal', F: 'barrier' }, practiceOpponent: 'ascendant', practiceLevel: 3, roomLevel: 6, musicVolume: 35, musicMuted: true, sfxVolume: 15, graphics: 'low', touch: { size: 110, stick: 'fixed', target: 'lowest', places: { Q: [50, 20] } } });
     const loaded = loadSettings();
     expect(loaded.keys).toEqual({ ...DEFAULT_KEYS, Q: 'KeyT' });
     expect(loaded.cameraLocked).toBe(true);
@@ -181,8 +181,10 @@ describe('settings storage', () => {
     expect(loaded.musicVolume).toBe(35);
     expect(loaded.musicMuted).toBe(true);
     expect(loaded.sfxVolume).toBe(15);
+    expect(loaded.graphics).toBe('low');
+    expect(loaded.touch).toEqual({ size: 110, stick: 'fixed', target: 'lowest', places: { Q: [50, 20] } });
 
-    localStorage.setItem('1v1me.settings', '{"champion":"shadeblade","castMode":"turbo","slotCastModes":{"Q":42}}');
+    localStorage.setItem('1v1me.settings', '{"champion":"shadeblade","castMode":"turbo","slotCastModes":{"Q":42},"graphics":"ultra","touch":{"size":"big","stick":7,"target":"me","places":{"Q":[1],"W":["a",2],"cancel":[1,2]}}}');
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
 });

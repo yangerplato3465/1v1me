@@ -37,6 +37,23 @@ describe('attack buttons', () => {
     expect(pickAttack(world, me, 'any')).toBeNull();
   });
 
+  it('go for whoever is closest or weakest instead, if you set them to', () => {
+    const { world, me, at } = setup(WAYFINDER);
+    const near = at(MELEE_MINION, 150);
+    const weak = at(MELEE_MINION, 350);
+    weak.hp = 30;
+    const foe = at(EXILED_BLADE, 450);
+    expect(pickAttack(world, me, 'any')).toBe(foe);
+    expect(pickAttack(world, me, 'any', 'nearest')).toBe(near);
+    expect(pickAttack(world, me, 'any', 'lowest')).toBe(weak);
+    foe.hp = 20;
+    expect(pickAttack(world, me, 'any', 'lowest')).toBe(foe);
+    // Someone a step away only counts with nobody in range.
+    near.pos = weak.pos = { x: ME.x + 5000, y: ME.y };
+    foe.pos = { x: ME.x + 800, y: ME.y };
+    expect([pickAttack(world, me, 'any', 'nearest'), pickAttack(world, me, 'any', 'lowest')]).toEqual([foe, foe]);
+  });
+
   it('the minion button takes the weakest minion in range, never a champion', () => {
     const { world, me, at } = setup(WAYFINDER);
     at(EXILED_BLADE, 150);

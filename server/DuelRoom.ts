@@ -1,5 +1,5 @@
 import { Room, type Client } from '@colyseus/core';
-import { Authority } from '../src/net/authority';
+import { Authority, type HoldTiming } from '../src/net/authority';
 import type { SelectTiming } from '../src/net/champSelect';
 import { MSG, parseStartLevel, parseSummoners, type JoinOptions } from '../src/net/protocol';
 import { TICK_RATE } from '../src/sim/defs';
@@ -24,8 +24,12 @@ export class DuelRoom extends Room {
 
   /** Champion select timing; tests shorten it. */
   static timing: SelectTiming = {};
+  /** How long seats are kept for players who lost the connection; tests shorten it. */
+  static hold: Partial<HoldTiming> = {};
 
-  private readonly match = new Authority({ champSelect: { ...DuelRoom.timing } });
+  private readonly match = new Authority({ champSelect: { ...DuelRoom.timing }, hold: DuelRoom.hold });
+  /** Seats being kept, and how to give each up. */
+  private readonly held = new Map<string, () => void>();
   private practice = false;
   private code: string | null = null;
 
@@ -38,6 +42,7 @@ export class DuelRoom extends Room {
       void this.setPrivate(true);
     } else if (options.privateRoom) {
       // The code is the room id, so a friend joins with joinById(code). Private rooms stay out of matchmaking.
+      this.match.codeRoom = true;
       this.code = newRoomCode();
       codesInUse.add(this.code);
       this.roomId = this.code;
@@ -45,8 +50,14 @@ export class DuelRoom extends Room {
     }
     this.onMessage(MSG.command, (client, raw) => this.match.receive(client.sessionId, raw));
     this.onMessage(MSG.pick, (client, raw) => this.match.pick(client.sessionId, raw));
+    this.onMessage(MSG.touch, (client, raw) => this.match.setTouch(client.sessionId, raw === true));
+    this.onMessage(MSG.rejoin, (client) => {
+      const welcome = this.match.rejoin(client.sessionId);
+      if (welcome) client.send(MSG.welcome, welcome);
+    });
     this.setFixedTimestep((ctx) => {
       const shared = this.match.step(ctx.dt);
+      for (const seatId of this.match.overdue) this.held.get(seatId)?.();
       // Welcomes go out on the tick the champions spawn; snapshots start on the next.
       for (const [seatId, welcome] of this.match.drainWelcomes()) this.clients.getById(seatId)?.send(MSG.welcome, welcome);
       for (const client of this.clients) {
@@ -62,8 +73,26 @@ export class DuelRoom extends Room {
   onJoin(client: Client, options: JoinOptions = {}): void {
     const champ = typeof options.champ === 'string' ? options.champ : undefined;
     this.match.enter(client.sessionId, this.practice, parseSummoners(options.summoners), champ);
+    this.match.setTouch(client.sessionId, options.touch === true);
     // Once two are in champion select nobody else gets in, even if one leaves mid-match.
-    if (this.clients.length >= this.maxClients) void this.lock();
+    if (this.match.seatCount >= this.maxClients) void this.lock();
+  }
+
+  /** The connection is gone, but nobody said goodbye: a phone changed networks, or its page was put to sleep or reloaded. */
+  onDrop(client: Client): void {
+    if (!this.match.drop(client.sessionId)) return; // onLeave comes next
+    const back = this.allowReconnection(client, 'manual');
+    // Given up: onLeave comes next.
+    back.catch(() => {});
+    this.held.set(client.sessionId, () => {
+      this.held.delete(client.sessionId);
+      back.reject(new Error('Gone too long'));
+    });
+  }
+
+  onReconnect(client: Client): void {
+    this.held.delete(client.sessionId);
+    this.match.back(client.sessionId);
   }
 
   onLeave(client: Client): void {

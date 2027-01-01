@@ -9,26 +9,7 @@ import { SPELL_GLYPHS } from './spellGlyphs';
 import { COLORS, SUMMONER_COLORS, resourceColor } from './theme';
 import type { AttackButton } from './touchAim';
 import type { TouchButton, TouchControls } from './touchControls';
-
-/**
- * Where each button sits: its center from the bottom right corner, and its width, in units of --u.
- * The abilities ring the attack button within a thumb's reach; what you press less is further out.
- */
-const LAYOUT = {
-  attack: [16, 16, 20],
-  minion: [32.6, 18, 10],
-  turret: [21.4, 31.8, 10],
-  Q: [46.6, 11.2, 15],
-  W: [44.5, 28.1, 15],
-  E: [33.8, 41.4, 15],
-  R: [17.6, 47, 15],
-  D: [61.4, 10.4, 11.5],
-  F: [61.1, 23.5, 11.5],
-  ward: [57.1, 36, 11.5],
-  potion: [49.7, 46.9, 11.5],
-  // Further from every ability than a full drag, so aiming that way never cancels.
-  cancel: [13, 80, 14],
-} as const;
+import { CANCEL, MOVABLE, levelsHeight, placeOf, sizeOf, unitFor, type Movable, type TouchSettings } from './touchLayout';
 
 /** How far a button is dragged for a full push, and the stick, in units of --u. */
 const DRAG = 18;
@@ -36,10 +17,11 @@ const STICK = 13;
 /** Shares of a full push: a smaller move is still a tap, or the stick at rest. */
 const TAP_SLACK = 0.18;
 const STICK_SLACK = 0.14;
-/** Where the stick waits for a thumb, from the bottom left corner. */
-const STICK_HOME: Vec = { x: 22, y: 24 };
-/** The biggest --u gets: on a tablet the buttons stay in a thumb's reach. */
-const MAX_UNIT = 5.4;
+/** A fixed stick is grabbed within this of its middle, in units of --u; further off is a tap on the ground. */
+const STICK_GRAB = 22;
+
+type ButtonId = Exclude<Movable, 'stick'> | 'cancel';
+const BUTTONS: readonly ButtonId[] = [...MOVABLE.filter((id) => id !== 'stick'), 'cancel'];
 
 const GLYPHS = {
   attack: '<path d="M19.5 2.5h2v2L10.8 15.2l1.6 1.6-1.5 1.5-2.3-2.3-3.9 3.9a1.5 1.5 0 0 1-2.1-2.1l3.9-3.9-2.3-2.3 1.5-1.5 1.6 1.6z"/>',
@@ -82,20 +64,19 @@ class Part {
   }
 }
 
-class RoundButton extends Part {
+/** One of the round buttons. Its place and size come from the layout. */
+export class RoundButton extends Part {
   readonly face = document.createElement('span');
   private readonly label: Part;
   private readonly count: Part;
   private icon = '';
 
-  constructor(id: keyof typeof LAYOUT, name: string) {
+  constructor(id: ButtonId, name: string) {
     super(document.createElement('button'));
-    const [x, y, size] = LAYOUT[id];
     (this.el as HTMLButtonElement).type = 'button';
     this.el.className = `th-button th-${id}`;
     this.el.dataset.button = id;
     this.el.setAttribute('aria-label', name);
-    this.el.style.cssText = `--x:${x};--y:${y};--size:${size}`;
     this.face.className = 'th-face';
     const ring = document.createElement('span');
     ring.className = 'th-ring';
@@ -106,6 +87,16 @@ class RoundButton extends Part {
     this.label = new Part(label);
     this.count = new Part(count);
     this.el.append(this.face, ring, label, count);
+    if (id in GLYPHS) this.draw(id, () => svg(GLYPHS[id as keyof typeof GLYPHS]));
+    if (id === 'potion') this.draw(id, () => `<img alt="" src="${dataUri(POTION_ICON)}">`);
+    if (id === 'ward') this.draw(id, () => `<img alt="" src="${dataUri(WARD_ICON)}">`);
+  }
+
+  /** Its center from the bottom right corner, and its width, in units of --u. */
+  put(x: number, y: number, size: number): void {
+    this.css('--x', String(x));
+    this.css('--y', String(y));
+    this.css('--size', String(size));
   }
 
   /** `key` names what `html` makes, which is only made when it changes. */
@@ -142,7 +133,8 @@ export class TouchHud {
   /** How far the screen's left edge is taken up by a notch, in CSS pixels. */
   insetLeft = 0;
   private readonly root = document.createElement('div');
-  private readonly parts = {} as Record<keyof typeof LAYOUT, RoundButton>;
+  private readonly parts = {} as Record<ButtonId, RoundButton>;
+  private readonly levelRow = new Part(document.createElement('div'));
   private readonly base = new Part(document.createElement('div'));
   private readonly aim = new Part(document.createElement('div'));
   private readonly hint = new Part(document.createElement('p'));
@@ -153,12 +145,15 @@ export class TouchHud {
   private readonly score: HTMLButtonElement;
   private readonly fingers = new Map<number, Finger>();
   private unit = 4;
+  /** The stick's own place, from the bottom left corner, in units of --u. */
+  private stickHome: readonly [number, number] = [0, 0];
   private active = false;
 
   constructor(
     canvas: HTMLCanvasElement,
     private readonly controls: TouchControls,
     private readonly view: GameView,
+    private readonly settings: TouchSettings,
     actions: { levelUp: (slot: AbilitySlot) => void; menu: () => void },
   ) {
     const text = t().touch;
@@ -174,23 +169,20 @@ export class TouchHud {
     this.hint.hidden = this.aim.hidden = true;
     this.root.append(zone, this.base.el);
 
-    const names: Record<keyof typeof LAYOUT, string> = {
+    const names: Record<ButtonId, string> = {
       attack: text.attack, minion: text.minions, turret: text.turrets, cancel: text.cancel,
       Q: 'Q', W: 'W', E: 'E', R: 'R', D: 'D', F: 'F', ward: t().hud.ward, potion: t().hud.potion,
     };
-    for (const id of Object.keys(LAYOUT) as (keyof typeof LAYOUT)[]) {
+    for (const id of BUTTONS) {
       const part = new RoundButton(id, names[id]);
       this.parts[id] = part;
-      if (id in GLYPHS) part.draw(id, () => svg(GLYPHS[id as keyof typeof GLYPHS]));
       this.root.append(part.el);
       if (id === 'cancel') continue;
       part.el.addEventListener('pointerdown', (e) => this.press(e, id, part));
     }
     this.parts.cancel.hidden = true;
-    this.parts.potion.draw('potion', () => `<img alt="" src="${dataUri(POTION_ICON)}">`);
-    this.parts.ward.draw('ward', () => `<img alt="" src="${dataUri(WARD_ICON)}">`);
 
-    const levels = document.createElement('div');
+    const levels = this.levelRow.el;
     levels.className = 'th-levels';
     for (const slot of ABILITY_SLOTS) {
       const button = document.createElement('button');
@@ -275,9 +267,14 @@ export class TouchHud {
 
   private resize(): void {
     const { innerWidth: w, innerHeight: h } = window;
-    this.unit = Math.min(h / 100, w * 0.0056, MAX_UNIT);
+    this.unit = unitFor(w, h);
     document.documentElement.style.setProperty('--u', `${this.unit}px`);
     this.insetLeft = parseFloat(getComputedStyle(this.base.el).getPropertyValue('--left')) || 0;
+    const screen = { w: w / this.unit, h: h / this.unit };
+    for (const id of MOVABLE) if (id !== 'stick') this.parts[id].put(...placeOf(id, this.settings, screen), sizeOf(id, this.settings));
+    this.parts.cancel.put(CANCEL.x, CANCEL.y, CANCEL.size);
+    this.levelRow.css('--y', String(levelsHeight(this.settings, screen)));
+    this.stickHome = placeOf('stick', this.settings, screen);
     this.restStick();
   }
 
@@ -293,8 +290,12 @@ export class TouchHud {
   // --- fingers ------------------------------------------------------------
 
   private restStick(): void {
-    this.place(this.base, { x: STICK_HOME.x * this.unit, y: window.innerHeight - STICK_HOME.y * this.unit });
+    this.place(this.base, this.stickRest);
     this.base.flag('down', false);
+  }
+
+  private get stickRest(): Vec {
+    return { x: this.stickHome[0] * this.unit, y: window.innerHeight - this.stickHome[1] * this.unit };
   }
 
   private place(part: Part, at: Vec, knob: Vec = { x: 0, y: 0 }): void {
@@ -312,13 +313,21 @@ export class TouchHud {
 
   private grabStick(e: PointerEvent): void {
     if (this.stickFinger) return;
-    const from = { x: e.clientX, y: e.clientY };
+    const at = { x: e.clientX, y: e.clientY };
+    const rest = this.stickRest;
+    const from = this.settings.stick === 'fixed' ? { x: rest.x + this.insetLeft, y: rest.y } : at;
+    if (Math.hypot(at.x - from.x, at.y - from.y) > STICK_GRAB * this.unit) {
+      this.controls.tapGround(at);
+      return;
+    }
     this.fingers.set(e.pointerId, { on: 'stick', from, pushed: false });
     this.base.flag('down', true);
     this.place(this.base, from);
+    // A fixed stick is pushed at once, toward where the thumb came down.
+    this.move(e);
   }
 
-  private press(e: PointerEvent, id: keyof typeof LAYOUT, part: RoundButton): void {
+  private press(e: PointerEvent, id: ButtonId, part: RoundButton): void {
     const from = { x: e.clientX, y: e.clientY };
     part.el.classList.add('down');
     const attack = id === 'attack' ? 'any' : id === 'minion' || id === 'turret' ? id : null;
@@ -340,7 +349,7 @@ export class TouchHud {
 
     if (finger.on === 'stick') {
       // Past its edge the stick comes along, so turning back answers at once.
-      if (far > full) finger.from = { x: at.x - capped.x, y: at.y - capped.y };
+      if (far > full && this.settings.stick === 'floating') finger.from = { x: at.x - capped.x, y: at.y - capped.y };
       if (push > STICK_SLACK) finger.pushed = true;
       this.controls.stick(push > STICK_SLACK ? v : null);
       this.place(this.base, finger.from, capped);

@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { Client, type Room } from '@colyseus/sdk';
+import { Client, CloseCode, type Room } from '@colyseus/sdk';
 import { PLAYABLE, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 import {
   DEFAULT_PORT,
@@ -16,9 +16,10 @@ import type { LastSeen } from '../sim/knowledge';
 import { clamp, dist, lerpVec, normalize, sub, type Vec } from '../sim/math';
 import type { Sight } from '../sim/sight';
 import { ZoneClock } from './zoneClock';
-import { isChampion, isHiddenFrom, type GameView, type PlayerCommand, type Projectile, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
+import { NO_SCORE, isChampion, isHiddenFrom, type GameView, type PlayerCommand, type Projectile, type Score, type Shadow, type SimEvent, type Team, type Unit, type WindWall, type Zone } from '../sim/world';
 import { CosmeticMissiles } from './cosmetic';
 import { Predictor } from './prediction';
+import { clearRejoin, saveRejoin, type Rejoin } from './rejoin';
 import { Smoothing } from './smoothing';
 import type { Lobby, Session } from './session';
 
@@ -28,6 +29,13 @@ const MAX_FRAMES = 60;
 const SNAP_DISTANCE = 200;
 /** Idle clients still ping this often so the prediction offset tracks latency changes. */
 const CALIBRATE_SECONDS = 1;
+/** The server sends something 30 times a second: this many seconds without is a dead connection, even if nobody has said so. */
+const SILENCE_SECONDS = 4;
+/** And this many for one try at getting back in. */
+const TRY_SECONDS = 8;
+/** When to stop trying: a little after the server has (see HoldTiming). */
+const GIVE_UP_SECONDS = 40;
+const GIVE_UP_HOST_SECONDS = 310;
 /** Your own events that prediction shows instantly; the server's later copies are dropped. */
 const PREDICTED_EVENTS = new Set<SimEvent['type']>([
   'attackStart',
@@ -89,6 +97,8 @@ export interface ConnectOptions {
   /** connect() locks this champion in at once (default: the first playable). */
   champ?: string;
   summoners?: Record<SummonerSlot, SummonerId>;
+  /** Playing by touch, which the other player gets to see. */
+  touch?: boolean;
 }
 
 /**
@@ -109,7 +119,19 @@ export class OnlineSession implements Session, Lobby {
   private from: Frame | null = null;
   private to: Frame | null = null;
   private alpha = 0;
+  /** Out of the room for good. */
   private disconnected = false;
+  /** The connection is lost for the moment; the room keeps the seat for a while. */
+  private dropped = false;
+  /** Seconds since the last word from the server, and since the connection was lost. */
+  private silent = 0;
+  private gone = 0;
+  private readonly linkListeners: ((up: boolean) => void)[] = [];
+  private readonly watch = setInterval(() => this.watchConnection(), 1000);
+  private scores = new Map<number, Score>();
+  private touching: readonly number[] = [];
+  private enemyAway: number | null = null;
+  private over = false;
   private predictor: Predictor | null = null;
   private readonly cosmetic = new CosmeticMissiles();
   private serverProjectiles: Projectile[] = [];
@@ -129,7 +151,7 @@ export class OnlineSession implements Session, Lobby {
   static async join(endpoint: string, how: ConnectOptions = { mode: 'duel' }): Promise<OnlineSession> {
     const client = new Client(endpoint);
     const { mode, summoners } = how;
-    const options: JoinOptions = { summoners };
+    const options: JoinOptions = { summoners, touch: how.touch };
     let room: Room;
     if (mode === 'practice') room = await client.create(ROOM_NAME, { ...options, practice: true, startLevel: how.startLevel });
     else if (mode === 'create') room = await client.create(ROOM_NAME, { ...options, privateRoom: true, startLevel: how.startLevel });
@@ -137,6 +159,15 @@ export class OnlineSession implements Session, Lobby {
     else room = await client.joinOrCreate(ROOM_NAME, options);
     const code = mode === 'create' || mode === 'join' ? room.roomId : null;
     return new OnlineSession(room, mode === 'practice', how.predict ?? true, code);
+  }
+
+  /** Takes back the seat this page had before it was reloaded, in champion select or in the match. */
+  static async rejoin(endpoint: string, { token, practice, code }: Rejoin, predict = true): Promise<OnlineSession> {
+    const session = new OnlineSession(await new Client(endpoint).reconnect(token), practice, predict, code);
+    session.room.send(MSG.rejoin);
+    // Whichever comes first tells which of the two it is.
+    await Promise.race([session.ready, new Promise<void>((resolve) => session.onSelect(() => resolve()))]);
+    return session;
   }
 
   readonly ready: Promise<Session>;
@@ -150,21 +181,49 @@ export class OnlineSession implements Session, Lobby {
     /** The 4-digit code of a code room ("Create a room" / "Join"), or null. */
     readonly roomCode: string | null = null,
   ) {
+    // The SDK reconnects by itself: right away, then every 2 s. How long for is up to watchConnection.
+    Object.assign(room.reconnection, { minUptime: 0, maxDelay: 2000, maxRetries: Infinity });
     // Register every handler before the first await so no early snapshot is dropped.
-    room.onMessage(MSG.snapshot, (s: Snapshot) => this.onSnapshot(s));
+    room.onMessage(MSG.snapshot, (s: Snapshot) => {
+      this.silent = 0;
+      this.onSnapshot(s);
+    });
     room.onMessage(MSG.select, (s: SelectState) => {
+      this.silent = 0;
+      const moved = s.phase !== this.selectState?.phase;
       this.selectState = s;
+      if (moved) this.keepSeat();
       for (const listener of this.selectListeners) listener(s);
     });
-    this.ready = new Promise((resolve, reject) => {
-      room.onLeave(() => {
-        this.disconnected = true;
-        reject(new Error('Left the room before the match started'));
+    // Called again for every try that fails.
+    room.onDrop(() => {
+      this.silent = 0;
+      this.setDropped(true);
+    });
+    room.onReconnect(() => {
+      // The SDK isn't done with this message yet: the new token, and being able to send, come right after.
+      queueMicrotask(() => {
+        this.silent = 0;
+        this.setDropped(false);
+        this.keepSeat();
+        // The match may have started meanwhile.
+        if (!this.predictor) room.send(MSG.rejoin);
       });
+    });
+    this.ready = new Promise((resolve, reject) => {
+      this.giveUp = () => {
+        this.disconnected = true;
+        clearInterval(this.watch);
+        clearRejoin();
+        reject(new Error('Left the room before the match started'));
+      };
+      room.onLeave(() => this.giveUp());
       room.onMessage(MSG.welcome, (w: Welcome) => {
+        if (this.predictor) return;
         this.playerId = w.unitId;
         this.tickRate = w.tickRate;
         this.predictor = new Predictor(w.unitId, w.tickRate);
+        this.keepSeat();
         resolve(this);
       });
     });
@@ -172,21 +231,88 @@ export class OnlineSession implements Session, Lobby {
     this.ready.catch(() => {});
   }
 
+  private giveUp: () => void = () => {};
+
+  get started(): boolean {
+    return this.predictor !== null;
+  }
+
   onSelect(listener: (state: SelectState) => void): void {
     this.selectListeners.push(listener);
   }
 
-  pick(msg: PickMessage): void {
-    if (!this.disconnected) this.room.send(MSG.pick, msg);
+  onLink(listener: (up: boolean) => void): void {
+    this.linkListeners.push(listener);
   }
 
-  leave(): Promise<number> {
-    return this.room.leave();
+  /** What is sent while the connection is lost would only arrive when it no longer makes sense. */
+  private get connected(): boolean {
+    return !this.disconnected && !this.dropped;
+  }
+
+  pick(msg: PickMessage): void {
+    if (this.connected) this.room.send(MSG.pick, msg);
+  }
+
+  setTouch(touch: boolean): void {
+    if (this.connected) this.room.send(MSG.touch, touch);
+  }
+
+  async leave(): Promise<void> {
+    clearRejoin();
+    if (this.connected) await this.room.leave();
+    else this.stopTrying();
   }
 
   send(cmd: PlayerCommand): void {
     // Commands always go through the predictor: it numbers them, even with prediction off.
-    if (this.predictor && !this.disconnected) this.room.send(MSG.command, this.predictor.issue(cmd));
+    if (this.predictor && this.connected) this.room.send(MSG.command, this.predictor.issue(cmd));
+  }
+
+  // --- losing the connection, and getting it back ---------------------------
+
+  get lost(): boolean {
+    return this.disconnected && !this.over;
+  }
+
+  private setDropped(dropped: boolean): void {
+    if (dropped === this.dropped) return;
+    this.dropped = dropped;
+    this.gone = 0;
+    // Measures the clocks' offset again at once.
+    this.calibrateIn = 0;
+    for (const listener of this.linkListeners) listener(!dropped);
+  }
+
+  /** Alone in a room. Without a code nobody's seat is kept there (see Authority.drop). */
+  private get waitingAlone(): boolean {
+    return this.selectState?.phase === 'waiting' && !this.predictor;
+  }
+
+  /** Remembers the way back for a reloaded page, and reconnects if the connection is lost: both only where the seat is kept. */
+  private keepSeat(): void {
+    const kept = !this.over && (!this.waitingAlone || this.roomCode !== null);
+    this.room.reconnection.enabled = kept;
+    if (kept) saveRejoin({ token: this.room.reconnectionToken, practice: this.practice, code: this.roomCode });
+    else clearRejoin();
+  }
+
+  /** Once a second. Counted here rather than by the clock, which goes on while a phone has the page asleep. */
+  private watchConnection(): void {
+    this.silent++;
+    if (this.dropped) {
+      this.gone++;
+      if (this.gone > (this.waitingAlone ? GIVE_UP_HOST_SECONDS : GIVE_UP_SECONDS)) return this.stopTrying();
+    }
+    if (this.silent <= (this.dropped ? TRY_SECONDS : SILENCE_SECONDS) || !this.room.reconnection.enabled) return;
+    // Open or opening, yet nothing comes: start over. Between two tries there is nothing to close.
+    const { ws } = this.room.connection.transport as { ws?: WebSocket };
+    if (ws && ws.readyState <= WebSocket.OPEN) this.room.connection.close(CloseCode.MAY_TRY_RECONNECT);
+  }
+
+  private stopTrying(): void {
+    this.room.reconnection.maxRetries = 0;
+    this.giveUp();
   }
 
   update(dt: number): SimEvent[] {
@@ -220,7 +346,7 @@ export class OnlineSession implements Session, Lobby {
     if (this.predictor) {
       this.predictor.update(dt);
       this.calibrateIn -= dt;
-      if (this.calibrateIn <= 0 && !this.disconnected) {
+      if (this.calibrateIn <= 0 && this.connected) {
         this.room.send(MSG.command, this.predictor.calibration());
         this.calibrateIn = CALIBRATE_SECONDS;
       }
@@ -255,9 +381,18 @@ export class OnlineSession implements Session, Lobby {
     return this.interpolate(this.from?.projectiles.get(p.id), this.to?.projectiles.get(p.id)) ?? p.pos;
   }
 
+  score(unitId: number): Readonly<Score> {
+    return this.scores.get(unitId) ?? NO_SCORE;
+  }
+
+  byTouch(unitId: number): boolean {
+    return this.touching.includes(unitId);
+  }
+
   status(): string {
     const s = t().status;
     if (this.disconnected) return s.disconnected;
+    if (this.dropped) return s.reconnecting;
     const mode = this.practice ? s.practice : s.duel;
     const waiting = this.waitingForOpponent() ? ` · ${s.waiting}` : '';
     const ms = this.predictor?.roundTrip;
@@ -278,6 +413,10 @@ export class OnlineSession implements Session, Lobby {
   private matched = false;
 
   banner(): string | null {
+    const s = t().status;
+    if (this.over || this.disconnected) return null;
+    if (this.dropped) return `${s.connectionLost}\n${s.reconnecting}`;
+    if (this.enemyAway !== null) return `${s.enemyAway}\n${s.enemyAwayNote(this.enemyAway)}`;
     if (!this.waitingForOpponent()) return null;
     return this.roomCode
       ? `${t().status.roomCode(this.roomCode)}\n${t().status.share}`
@@ -309,6 +448,15 @@ export class OnlineSession implements Session, Lobby {
     });
     if (this.frames.length > MAX_FRAMES) this.frames.shift();
     for (const event of s.events) this.pending.push({ tick: s.tick, event });
+    this.scores = new Map(s.scores);
+    this.touching = s.touch ?? [];
+    this.enemyAway = s.enemyAway ?? null;
+    if (s.over && !this.over) {
+      this.over = true;
+      this.keepSeat();
+      // It ended while the connection was lost: the news still has to be told.
+      if (!s.events.some((e) => e.type === 'gameOver')) this.pending.push({ tick: s.tick, event: { type: 'gameOver', ...s.over } });
+    }
     this.predictor?.onSnapshot(s);
     this.showPrediction();
     this.showShadows();

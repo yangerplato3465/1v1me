@@ -244,7 +244,7 @@ describe('wards and everyone else', () => {
     expect(hits.map((e) => e.type === 'damage' && e.amount)).toEqual([1, 1, 1]);
     expect(events.find((e) => e.type === 'death')).toMatchObject({ kind: 'ward', killerId: enemies[0].id, bounty: 10 });
     expect(me.hp).toBe(me.stats.maxHp);
-    expect(world.cs.size).toBe(0);
+    expect([...world.scores.values()].every((s) => s.cs === 0)).toBe(true);
   });
 
   it('an attack on one is dropped when it disappears', () => {

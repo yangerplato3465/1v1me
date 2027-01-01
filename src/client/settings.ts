@@ -1,5 +1,7 @@
 import { parseStartLevel, parseSummoners } from '../net/protocol';
 import { detectLanguage, isLang, type Lang } from './i18n';
+import { GRAPHICS, type GraphicsChoice } from './graphics';
+import { DEFAULT_TOUCH, parseTouch, type TouchSettings } from './touchLayout';
 import { DEFAULT_KEYS, parseKeys, type KeyBindings } from './keys';
 import { ABILITY_SLOTS, DEFAULT_SUMMONERS, PLAYABLE, START_LEVEL, WAYFINDER, type AbilitySlot, type StartLevel, type SummonerId, type SummonerSlot } from '../sim/defs';
 
@@ -48,6 +50,9 @@ export interface Settings {
   musicMuted: boolean;
   /** 0 (off) to 100: everything you hear but the music. */
   sfxVolume: number;
+  graphics: GraphicsChoice;
+  /** The controls on a touch screen. */
+  touch: TouchSettings;
 }
 
 export type CameraLockMode = 'perSide' | 'fixed';
@@ -70,6 +75,8 @@ export const DEFAULT_SETTINGS: Settings = {
   musicVolume: 70,
   musicMuted: false,
   sfxVolume: 80,
+  graphics: 'auto',
+  touch: DEFAULT_TOUCH,
 };
 
 const isCastMode = (v: unknown): v is CastMode => CAST_MODES.some((m) => m.value === v);
@@ -121,6 +128,8 @@ export function loadSettings(): Settings {
     musicVolume: volume('musicVolume'),
     musicMuted: flag('musicMuted'),
     sfxVolume: volume('sfxVolume'),
+    graphics: GRAPHICS.find((g) => g === saved.graphics) ?? DEFAULT_SETTINGS.graphics,
+    touch: parseTouch(saved.touch),
   };
 }
 

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx=".5" cy=".42" r=".75"><stop offset="0" stop-color="#1b4464"/><stop offset=".55" stop-color="#0a2034"/><stop offset="1" stop-color="#010a13"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1c9"/><stop offset=".5" stop-color="#d9b76f"/><stop offset="1" stop-color="#8f6a2c"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <g transform="translate(256 256) scale(0.86) translate(-256 -256)">
+    <g transform="translate(256 256) scale(-1 1) rotate(45)">
+      <path d="M-21 -226 0 -262 21 -226V96H-21z" fill="#e0525e"/><path d="M0 -262 21 -226V96H0z" fill="#9c2a3a"/><path d="M-5 -222 0 -232 5 -222V84H-5z" fill="#ffc2c6" opacity=".75"/>
+      <path d="M-74 92h148l14 15-14 15H-74l-14-15z" fill="url(#gold)"/><path d="M-13 122h26v62h-26z" fill="#4a3520"/><path d="M-13 134h26M-13 150h26M-13 166h26" stroke="#c8aa6e" stroke-width="5"/><circle cy="200" r="22" fill="url(#gold)"/>
+    </g>
+    <g transform="translate(256 256) scale(1 1) rotate(45)">
+      <path d="M-21 -226 0 -262 21 -226V96H-21z" fill="#4aa3ff"/><path d="M0 -262 21 -226V96H0z" fill="#1f62b8"/><path d="M-5 -222 0 -232 5 -222V84H-5z" fill="#d6ecff" opacity=".75"/>
+      <path d="M-74 92h148l14 15-14 15H-74l-14-15z" fill="url(#gold)"/><path d="M-13 122h26v62h-26z" fill="#4a3520"/><path d="M-13 134h26M-13 150h26M-13 166h26" stroke="#c8aa6e" stroke-width="5"/><circle cy="200" r="22" fill="url(#gold)"/>
+    </g>
+  </g>
+</svg>
